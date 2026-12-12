@@ -3,6 +3,10 @@ run-name: Taoxue · ${{ inputs.mode }}
 on:
   workflow_dispatch:
     inputs:
+      smoke:
+        description: 在 iPhone 17 和 iPad 模拟器检查启动并保存截图
+        type: boolean
+        default: false
       mode:
         description: 构建方式（signed 需要证书及包含设备的描述文件）
         required: true
@@ -63,3 +67,14 @@ jobs:
           retention-days: 3
           if-no-files-found: error
           compression-level: 0
+      - name: Check phone and tablet launch
+        if: inputs.smoke
+        timeout-minutes: 6
+        run: bash ci/smoke.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && inputs.smoke && steps.package.outcome == 'success'
+        with:
+          name: Taoxue-simulator
+          path: build/screens/*.png
+          if-no-files-found: warn
+          retention-days: 3

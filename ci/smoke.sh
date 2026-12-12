@@ -1,0 +1,47 @@
+#!/bin/bash
+# Build one simulator binary, then launch it on a phone and tablet in sequence.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p build/screens
+out="$PWD/build/screens"
+tmp=$(mktemp -d)
+device=""
+cleanup() {
+  if [[ -n "$device" ]]; then xcrun simctl shutdown "$device" || true; fi
+  rm -rf "$tmp"
+}
+trap cleanup EXIT
+xcrun simctl list devices available -j > "$tmp/devices.json"
+python3 - "$tmp/devices.json" > "$tmp/targets" <<'PY'
+import json,sys
+groups=json.load(open(sys.argv[1]))['devices']
+versions=sorted((k for k in groups if '.iOS-' in k),key=lambda k:tuple(map(int,k.split('.iOS-')[1].split('-'))),reverse=True)
+devices=[d for version in versions for d in groups[version] if d['isAvailable']]
+for label,prefix in [('iPhone-17','iPhone 17'),('iPad','iPad')]:
+    match=next((d for d in devices if d['name']==prefix),None)
+    if not match:
+        match=next((d for d in devices if d['name'].startswith(prefix+' ')),None)
+    if not match:
+        sys.exit('No available simulator for '+label)
+    print(match['udid'],label,match['name'])
+PY
+xcodebuild -quiet -project Taoxue.xcodeproj -scheme Taoxue -configuration Debug \
+  -destination 'generic/platform=iOS Simulator' -derivedDataPath "$tmp/DD" \
+  ONLY_ACTIVE_ARCH=NO ARCHS="$(uname -m)" build
+app="$tmp/DD/Build/Products/Debug-iphonesimulator/Taoxue.app"
+bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
+while read -r device label model; do
+  echo "Launch test: $model ($device)"
+  xcrun simctl bootstatus "$device" -b
+  xcrun simctl install "$device" "$app"
+  launch=$(xcrun simctl launch "$device" "$bundle" -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN)
+  pid=${launch##* }
+  sleep 6
+  kill -0 "$pid"
+  xcrun simctl io "$device" screenshot "$out/$label.png"
+  kill -0 "$pid"
+  xcrun simctl terminate "$device" "$bundle"
+  xcrun simctl shutdown "$device"
+  device=""
+done < "$tmp/targets"
+test -s "$out/iPhone-17.png" && test -s "$out/iPad.png"

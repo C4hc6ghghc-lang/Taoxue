@@ -61,7 +61,7 @@ app="$tmp/Payload/Taoxue.app"
 ditto "$tmp/Taoxue.xcarchive/Products/Applications/Taoxue.app" "$app"
 test -x "$app/Taoxue"
 test -f "$app/Assets.car"
-lipo -verify_arch arm64 "$app/Taoxue"
+xcrun lipo "$app/Taoxue" -verify_arch arm64
 if [[ "$mode" == signed ]]; then
   test -f "$app/embedded.mobileprovision"
   codesign --verify --deep --strict "$app"
