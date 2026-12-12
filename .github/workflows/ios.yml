@@ -1,0 +1,53 @@
+name: Taoxue iOS IPA
+run-name: Taoxue · ${{ inputs.mode }}
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 构建方式（signed 需要证书及包含设备的描述文件）
+        required: true
+        default: unsigned
+        type: choice
+        options: [unsigned, signed]
+permissions:
+  contents: read
+concurrency:
+  group: taoxue-ios
+  cancel-in-progress: false
+jobs:
+  ipa:
+    if: github.event.repository.private == true && github.ref_name == github.event.repository.default_branch
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Select installed Xcode and run native core checks
+        run: |
+          set -euo pipefail
+          developer=$(python3 - <<'PY'
+          import glob, re
+          apps = [p for p in glob.glob('/Applications/Xcode_*.app') if re.search(r'Xcode_\d+(\.\d+)*\.app$', p)]
+          print(max(apps, key=lambda p: tuple(map(int, re.findall(r'\d+',p)))) + '/Contents/Developer')
+          PY
+          )
+          export DEVELOPER_DIR="$developer"
+          echo "DEVELOPER_DIR=$developer" >> "$GITHUB_ENV"
+          xcodebuild -version
+          MACOSX_DEPLOYMENT_TARGET=14.0 bash ci/core.sh
+      - name: Compile and package device application
+        env:
+          MODE: ${{ inputs.mode }}
+          BUNDLE_ID: ${{ vars.BUNDLE_ID }}
+          P12_BASE64: ${{ inputs.mode == 'signed' && secrets.P12_BASE64 || '' }}
+          P12_PASSWORD: ${{ inputs.mode == 'signed' && secrets.P12_PASSWORD || '' }}
+          PROFILE_BASE64: ${{ inputs.mode == 'signed' && secrets.PROFILE_BASE64 || '' }}
+        run: bash ci/ipa.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Taoxue-${{ inputs.mode }}
+          path: build/Taoxue-*.ipa
+          retention-days: 3
+          if-no-files-found: error
+          compression-level: 0

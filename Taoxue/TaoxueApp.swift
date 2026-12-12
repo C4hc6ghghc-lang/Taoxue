@@ -1,29 +1,41 @@
 import SpriteKit
 import SwiftUI
+import UIKit
 import UserNotifications
 
-private let phrases = ["休息了吗？","有没有好好学习呀？","累不累呀？","要不要休息一小会儿？","喝口水吧，我等你回来。","今天也在努力呢！"]
+private let phrases = ["休息了吗？", "有没有好好学习呀？", "累不累呀？", "要不要休息一小会儿？", "喝口水吧，我等你回来。", "今天也在努力呢！"]
 extension Store {
     func notify() {
         let center = UNUserNotificationCenter.current()
         center.removeAllPendingNotificationRequests()
-        guard library.journal.active?.running == true else { library.journal.nextReminder = nil; return }
+        guard library.journal.active?.running == true else {
+            library.journal.nextReminder = nil
+            return
+        }
         let now = Date.now
-        let first = now.addingTimeInterval(.random(in:1800...4500))
+        let first = now.addingTimeInterval(.random(in: 1800...4500))
         library.journal.nextReminder = first
         guard library.preferences.remind else { return }
         Task {
             do {
-                let allowed = try await center.requestAuthorization(options:[.alert,.sound])
-                guard allowed else { library.preferences.remind = false; error = "请在系统设置中允许涛学发送通知。"; return }
+                let allowed = try await center.requestAuthorization(options: [.alert, .sound])
+                guard allowed else {
+                    library.preferences.remind = false
+                    error = "请在系统设置中允许涛学发送通知。"
+                    return
+                }
                 var due = first
                 for n in 0..<36 {
                     guard library.journal.nextReminder == first && library.preferences.remind else { return }
                     let content = UNMutableNotificationContent()
-                    content.title = "小橘"; content.body = phrases.randomElement()!; content.sound = .default
-                    let trigger = UNTimeIntervalNotificationTrigger(timeInterval:max(1,due.timeIntervalSinceNow),repeats:false)
-                    try await center.add(UNNotificationRequest(identifier:"taoxue-\(n)",content:content,trigger:trigger))
-                    due.addTimeInterval(.random(in:1800...4500))
+                    content.title = "小橘"
+                    content.body = phrases.randomElement()!
+                    content.sound = .default
+                    let trigger = UNTimeIntervalNotificationTrigger(
+                        timeInterval: max(1, due.timeIntervalSinceNow), repeats: false)
+                    try await center.add(
+                        UNNotificationRequest(identifier: "taoxue-\(n)", content: content, trigger: trigger))
+                    due.addTimeInterval(.random(in: 1800...4500))
                 }
             } catch { self.error = error.localizedDescription }
         }
@@ -31,71 +43,81 @@ extension Store {
     func tick() {
         guard loaded else { return }
         var journal = library.journal
-        if journal.celebrate(.now,calendar:.current) {
+        if journal.celebrate(.now, calendar: .current) {
             library.journal.celebrated = journal.celebrated
-            flush(); say("我好爱你呀！❤️❤️❤️",party:true)
+            flush()
+            say("我好爱你呀！❤️❤️❤️", party: true)
         } else if journal.active?.running == true, let next = journal.nextReminder, next <= Date.now {
-            say(phrases.randomElement()!,party:false); notify()
+            say(phrases.randomElement()!, party: false)
+            notify()
         }
     }
-    func say(_ text:String,party:Bool) {
-        hearts = party; bubble = text
-        DispatchQueue.main.asyncAfter(deadline:.now()+7) { [weak self] in
-            if self?.bubble == text { self?.bubble = ""; self?.hearts = false }
+    func say(_ text: String, party: Bool) {
+        hearts = party
+        bubble = text
+        DispatchQueue.main.asyncAfter(deadline: .now() + 7) { [weak self] in
+            if self?.bubble == text {
+                self?.bubble = ""
+                self?.hearts = false
+            }
         }
     }
 }
-@main struct TaoxueApp:App {
+@main struct TaoxueApp: App {
     @StateObject private var store = Store()
     var body: some Scene {
         WindowGroup {
-            Home().environmentObject(store).tint(.sea).environment(\.locale,Locale(identifier:"zh_CN"))
+            Home().environmentObject(store).tint(Color.sea).environment(\.locale, Locale(identifier: "zh_CN"))
         }
     }
 }
-struct Home:View {
-    @EnvironmentObject var store:Store
+struct Home: View {
+    @EnvironmentObject var store: Store
     @Environment(\.scenePhase) private var phase
     @State private var tab = 0
-    var body:some View {
+    var body: some View {
         Group {
             if store.loaded {
-                TabView(selection:$tab) {
-                    BookShelf().tabItem { Label("书桌",systemImage:"book.closed") }.tag(0)
-                    LibraryView().tabItem { Label("资料库",systemImage:"books.vertical") }.tag(1)
-                    FocusView(tab:$tab).tabItem { Label("专注",systemImage:"sun.horizon") }.tag(2)
-                    Statistics().tabItem { Label("统计",systemImage:"chart.bar") }.tag(3)
+                TabView(selection: $tab) {
+                    BookShelf().tabItem { Label("书桌", systemImage: "book.closed") }.tag(0)
+                    LibraryView().tabItem { Label("资料库", systemImage: "books.vertical") }.tag(1)
+                    FocusView().tabItem { Label("专注", systemImage: "sun.horizon") }.tag(2)
+                    Statistics().tabItem { Label("统计", systemImage: "chart.bar") }.tag(3)
                 }.overlay {
                     if store.hearts && tab != 2 {
                         Celebration().allowsHitTesting(false)
                     }
                 }
             } else {
-                ContentUnavailableView("本地资料读取失败",systemImage:"externaldrive.badge.exclamationmark",description:Text("已保留原始文件。请检查可用存储空间或应用版本。"))
+                ContentUnavailableView(
+                    "本地资料读取失败", systemImage: "externaldrive.badge.exclamationmark",
+                    description: Text("已保留原始文件。请检查可用存储空间或应用版本。"))
             }
         }
-        .sheet(isPresented:store.shareBinding) { SharePanel(urls:store.share) }
-        .alert("涛学",isPresented:Binding(get:{ store.error != nil },set:{ if !$0 { store.error = nil } })) {
+        .alert("涛学", isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })) {
             Button("知道了") { store.error = nil }
-        } message: { Text(store.error ?? "") }
-        .onChange(of:phase) { _,new in
+        } message: {
+            Text(store.error ?? "")
+        }
+        .onChange(of: phase) { _, new in
             if new == .active { store.tick() } else { store.flush() }
         }
         .task {
             while !Task.isCancelled {
                 if phase == .active { store.tick() }
-                do { try await Task.sleep(for:.seconds(5)) } catch { return }
+                do { try await Task.sleep(for: .seconds(5)) } catch { return }
             }
         }
     }
 }
-struct Celebration:View {
+struct Celebration: View {
     @StateObject var pet = PetState()
-    var body:some View {
+    var body: some View {
         VStack {
-            Text("我好爱你呀！❤️❤️❤️").padding().background(.regularMaterial,in:Capsule())
-            SpriteView(scene:pet.scene,preferredFramesPerSecond:30,options:[.allowsTransparency]).frame(width:150,height:158)
-        }.overlay { BurstView(point:CGPoint(x:0.5,y:0.5),kind:.hearts) }
-            .onAppear { pet.scene.react(party:true) }
+            Text("我好爱你呀！❤️❤️❤️").padding().background(.regularMaterial, in: Capsule())
+            SpriteView(scene: pet.scene, preferredFramesPerSecond: 30, options: [.allowsTransparency]).frame(
+                width: 150, height: 158)
+        }.overlay { BurstView(point: CGPoint(x: 0.5, y: 0.5), kind: .hearts) }
+            .onAppear { pet.scene.react(party: true) }
     }
 }

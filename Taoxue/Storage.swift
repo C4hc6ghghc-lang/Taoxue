@@ -9,9 +9,10 @@ enum Failure: String, LocalizedError {
 
 struct Disk {
     #if CORE_TEST
-    static let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        static let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     #else
-    static let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Taoxue")
+        static let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Taoxue")
     #endif
     static var index: URL { root.appendingPathComponent("library.json") }
     static func url(_ file: String) -> URL { root.appendingPathComponent(file) }
@@ -37,13 +38,17 @@ struct Disk {
 extension Library {
     func validated() throws -> Self {
         guard version == 1, books.allSatisfy({ $0.pages.indices.contains($0.current) }),
-              Set(books.map(\.id)).count == books.count, Set(files.map(\.id)).count == files.count,
-              blobs.allSatisfy({ !$0.contains("/") && UUID(uuidString: String($0.prefix(36))) != nil }) else { throw Failure.corrupt }
+            Set(books.map(\.id)).count == books.count, Set(files.map(\.id)).count == files.count,
+            blobs.allSatisfy({ !$0.contains("/") && UUID(uuidString: String($0.prefix(36))) != nil })
+        else { throw Failure.corrupt }
         for p in books.flatMap(\.pages) {
             guard (240...3000).contains(p.paper.width), (240...3000).contains(p.paper.height),
-                  (8...120).contains(p.paper.step), p.objects.allSatisfy({
-                      (1...12000).contains($0.width) && (1...12000).contains($0.height) && (5...200).contains($0.style.size)
-                  }) else { throw Failure.corrupt }
+                (8...120).contains(p.paper.step),
+                p.objects.allSatisfy({
+                    (1...12000).contains($0.width) && (1...12000).contains($0.height)
+                        && (5...200).contains($0.style.size)
+                })
+            else { throw Failure.corrupt }
         }
         return self
     }

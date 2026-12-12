@@ -1,16 +1,44 @@
 import Foundation
 
 enum Subject: String, Codable, CaseIterable {
-    case chinese = "语文", math = "数学", english = "英语", physics = "物理", chemistry = "化学", biology = "生物"
+    case chinese = "语文"
+    case math = "数学"
+    case english = "英语"
+    case physics = "物理"
+    case chemistry = "化学"
+    case biology = "生物"
 }
 enum Pattern: String, Codable, CaseIterable {
-    case grid = "方格", dots = "点阵", ruled = "横线", blank = "空白"
+    case grid = "方格"
+    case dots = "点阵"
+    case ruled = "横线"
+    case blank = "空白"
 }
 enum Campus: String, Codable, CaseIterable {
-    case fd = "复旦大学", sj = "上海交通大学", zj = "浙江大学"
-    var code: String { switch self { case .fd: "fd"; case .sj: "sj"; case .zj: "zj" } }
-    var english: String { switch self { case .fd: "FUDAN UNIVERSITY"; case .sj: "SHANGHAI JIAO TONG UNIVERSITY"; case .zj: "ZHEJIANG UNIVERSITY" } }
-    var color: Int { switch self { case .fd: 0x104587; case .sj: 0xAB1E30; case .zj: 0x003F88 } }
+    case fd = "复旦大学"
+    case sj = "上海交通大学"
+    case zj = "浙江大学"
+    var code: String {
+        switch self {
+        case .fd: "fd"
+        case .sj: "sj"
+        case .zj: "zj"
+        }
+    }
+    var english: String {
+        switch self {
+        case .fd: "FUDAN UNIVERSITY"
+        case .sj: "SHANGHAI JIAO TONG UNIVERSITY"
+        case .zj: "ZHEJIANG UNIVERSITY"
+        }
+    }
+    var color: Int {
+        switch self {
+        case .fd: 0x104587
+        case .sj: 0xAB1E30
+        case .zj: 0x003F88
+        }
+    }
 }
 struct Paper: Codable, Equatable {
     var width = 794.0, height = 1123.0

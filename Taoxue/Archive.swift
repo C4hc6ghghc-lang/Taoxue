@@ -6,13 +6,16 @@ enum Package {
         let signature: String
         let backup: Bool
         let library: Library
-        let sizes: [String:UInt64]
+        let sizes: [String: UInt64]
     }
-    private static func copy(_ source: FileHandle, to sink: FileHandle, size: UInt64) throws {
+    private static func copy(_ source: FileHandle, to sink: FileHandle, size: UInt64, crc: inout CRC32) throws {
         var left = size
         while left > 0 {
-            guard let data = try source.read(upToCount:Int(min(left,1<<20))), !data.isEmpty else { throw Failure.corrupt }
-            try sink.write(contentsOf:data)
+            guard let data = try source.read(upToCount: Int(min(left, 1 << 20))), !data.isEmpty else {
+                throw Failure.corrupt
+            }
+            crc.update(data)
+            try sink.write(contentsOf: data)
             left -= UInt64(data.count)
         }
     }
@@ -20,55 +23,67 @@ enum Package {
         var contents = input
         if let book {
             let ids = Set(book.pages.flatMap(\.objects).compactMap(\.reference))
-            contents = Library(books:[book],files:input.files.filter { ids.contains($0.id) })
+            contents = Library(books: [book], files: input.files.filter { ids.contains($0.id) })
         }
-        var sizes = [String:UInt64]()
+        var sizes = [String: UInt64]()
         for name in contents.blobs {
-            let size = try Disk.url(name).resourceValues(forKeys:[.fileSizeKey]).fileSize
+            let size = try Disk.url(name).resourceValues(forKeys: [.fileSizeKey]).fileSize
             guard let size else { throw Failure.corrupt }
             sizes[name] = UInt64(size)
         }
-        let header = Header(signature:"TAOXUE-1",backup:book == nil,library:contents,sizes:sizes)
+        let header = Header(signature: "TAOXUE-1", backup: book == nil, library: contents, sizes: sizes)
         let data = try JSONEncoder().encode(header)
         let url = try Disk.temp(book.map { $0.name + ".taoxue" } ?? "涛学备份.taobackup")
-        try Data(String(format:"%016llu", UInt64(data.count)).utf8).write(to:url)
-        let target = try FileHandle(forWritingTo:url)
+        try Data(String(format: "%016llu", UInt64(data.count)).utf8).write(to: url)
+        let target = try FileHandle(forWritingTo: url)
         defer { try? target.close() }
         try target.seekToEnd()
-        try target.write(contentsOf:data)
+        var crc = CRC32()
+        crc.update(data)
+        try target.write(contentsOf: data)
         for name in sizes.keys.sorted() {
-            let input = try FileHandle(forReadingFrom:Disk.url(name))
+            let input = try FileHandle(forReadingFrom: Disk.url(name))
             defer { try? input.close() }
-            try copy(input,to:target,size:sizes[name]!)
+            try copy(input, to: target, size: sizes[name]!, crc: &crc)
         }
+        try target.write(contentsOf: crc.trailer)
         return url
     }
     static func read(_ url: URL, backup: Bool) throws -> Library {
-        let input = try FileHandle(forReadingFrom:url)
+        let input = try FileHandle(forReadingFrom: url)
         defer { try? input.close() }
-        guard let prefix = try input.read(upToCount:16), prefix.count == 16,
-              let n = Int(String(decoding:prefix,as:UTF8.self)), (1...134217728).contains(n),
-              let bytes = try input.read(upToCount:n), bytes.count == n else { throw Failure.corrupt }
-        let header = try JSONDecoder().decode(Header.self,from:bytes)
+        guard let prefix = try input.read(upToCount: 16), prefix.count == 16,
+            let n = Int(String(decoding: prefix, as: UTF8.self)), (1...134_217_728).contains(n),
+            let bytes = try input.read(upToCount: n), bytes.count == n
+        else { throw Failure.corrupt }
+        let header = try JSONDecoder().decode(Header.self, from: bytes)
         var result = try header.library.validated()
         guard header.signature == "TAOXUE-1", header.backup == backup, Set(header.sizes.keys) == result.blobs,
-              backup || result.books.count == 1 else { throw Failure.corrupt }
-        var mapping = [String:String]()
+            backup || result.books.count == 1
+        else { throw Failure.corrupt }
+        var crc = CRC32()
+        crc.update(bytes)
+        var mapping = [String: String]()
         var complete = false
-        defer { if !complete { for name in mapping.values { try? FileManager.default.removeItem(at:Disk.url(name)) } } }
-        for name in header.sizes.keys.sorted() {
-            let destination = try Disk.put(Data(),(name as NSString).pathExtension)
-            mapping[name] = destination
-            let target = try FileHandle(forWritingTo:Disk.url(destination))
-            defer { try? target.close() }
-            try copy(input,to:target,size:header.sizes[name]!)
+        defer {
+            if !complete { for name in mapping.values { try? FileManager.default.removeItem(at: Disk.url(name)) } }
         }
-        guard (try input.read(upToCount:1) ?? Data()).isEmpty else { throw Failure.corrupt }
-        var references = [UUID:UUID]()
+        for name in header.sizes.keys.sorted() {
+            let destination = try Disk.put(Data(), (name as NSString).pathExtension)
+            mapping[name] = destination
+            let target = try FileHandle(forWritingTo: Disk.url(destination))
+            defer { try? target.close() }
+            try copy(input, to: target, size: header.sizes[name]!, crc: &crc)
+        }
+        guard try input.read(upToCount: 8) == crc.trailer, (try input.read(upToCount: 1) ?? Data()).isEmpty else {
+            throw Failure.corrupt
+        }
+        var references = [UUID: UUID]()
         for i in result.files.indices {
             var file = result.files[i]
             let id = backup ? file.id : UUID()
-            references[file.id] = id; file.id = id
+            references[file.id] = id
+            file.id = id
             file.file = mapping[file.file]!
             file.pdf = file.pdf.flatMap { mapping[$0] }
             result.files[i] = file
@@ -97,4 +112,19 @@ enum Package {
         complete = true
         return result
     }
+}
+
+// Accidental corruption detection for both the editable archive and Office ZIP entries.
+struct CRC32 {
+    private static let crcTable: [UInt32] = (0..<256).map { i in
+        var v = UInt32(i)
+        for _ in 0..<8 { v = (v >> 1) ^ ((v & 1) == 0 ? 0 : 0xedb8_8320) }
+        return v
+    }
+    private var state = UInt32.max
+    mutating func update(_ data: Data) {
+        state = data.reduce(state) { ($0 >> 8) ^ Self.crcTable[Int(($0 ^ UInt32($1)) & 255)] }
+    }
+    var value: UInt32 { ~state }
+    var trailer: Data { Data(String(format: "%08x", value).utf8) }
 }
