@@ -2,14 +2,14 @@
 
 iPhone 与 iPad 的原生离线学习工程，部署目标为 iOS / iPadOS 17.0 及以上。入口是 `Taoxue.xcodeproj` 的共享方案 `Taoxue`。不需要 CocoaPods、第三方服务密钥或付费 AI 接口。
 
-**工程状态**　原有六阶段提交已上传至私有仓库。GitHub Actions 使用 Xcode 编译，具体产物和签名状态见对应运行的 Artifacts。尚未经过模拟器和真机验收。
+**工程状态**　原有六阶段提交已上传至私有仓库。GitHub Actions 使用 Xcode 编译，具体产物和签名状态见对应运行的 Artifacts。[第 3 次构建](https://github.com/C4hc6ghghc-lang/Taoxue/actions/runs/48976722275) 已生成未签名的涛学 1.0 (3) IPA，iPhone 17 与 iPad Pro 13 英寸（M5）模拟器启动检查通过。[截图与验证记录](CHECKS.md) 中列有待真机验收项目。
 
 ## 无需自己的 Mac
 
 1. 打开 [涛学构建页面](https://github.com/C4hc6ghghc-lang/Taoxue/actions/workflows/ios.yml)，确认使用默认分支。
 2. 构建模式 `unsigned` 不读取签名材料，`signed` 要求完整配置，`auto` 在三项签名 Secret 齐全时使用签名构建，否则生成未签名包。证书无效或不匹配会导致签名失败。
 3. 在个人或组织的 **Billing and licensing** 核对 Actions 余量并设置超额停止使用。私有仓库的标准 macOS Runner 也会消耗额度。工作流不会查询账户账单或承诺零费用。
-4. 在仓库的 Actions → **Taoxue iOS IPA** → Run workflow 选择默认分支和 `unsigned`，首次先检验编译。工作流只允许私有仓库默认分支，使用标准 `macos-15`，自动选择预装的较新正式版 Xcode。一个任务最长 20 分钟，推送和 PR 不自动触发。
+4. 在仓库的 Actions → **Taoxue iOS IPA** → Run workflow 选择默认分支和 `unsigned`，首次先检验编译。工作流只允许私有仓库默认分支，使用标准 `macos-15`，自动选择预装的较新正式版 Xcode。一个任务最长 20 分钟，推送和 PR 不自动触发。可选的 smoke 启动测试会额外编译模拟器版本并上传两台设备的截图，默认关闭以节省额度。
 5. 运行成功后，在该次运行页面的 Artifacts 中下载压缩包并解压。产物保存 3 天。未签名产物 `Taoxue-unsigned.ipa` 是 arm64 真机程序包，**不能直接安装**。出现红色失败时，先查第一个 Xcode `error:` 或签名报错，修正后再运行以节省额度。
 
 ## 构建可安装版本
