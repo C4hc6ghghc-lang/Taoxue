@@ -42,7 +42,7 @@ final class OrangeScene: SKScene {
     private let bodyNode = SKNode(), head = SKNode(), tail = SKNode()
     private let left = SKNode(), right = SKNode(), eyes = SKNode(), lids = SKNode()
     private let book = SKNode(), pencil = SKNode(), mouth = SKNode()
-    private var pose = Pose.sit, next = 0.0, since = 0.0, time = 0.0
+    private var pose = Pose.sit, nextPoseTime = 0.0, since = 0.0, time = 0.0
     private let orange = 0xFFAA47, cream = 0xFFF1CD, stripe = 0xD96D21, brown = 0x5E351C
     var writing = false, studying = false
     init(petSize: CGSize = CGSize(width: 200, height: 210)) {
@@ -156,18 +156,18 @@ final class OrangeScene: SKScene {
     private func play(_ new: Pose, _ seconds: Double) {
         pose = new
         since = time
-        next = time + seconds
+        nextPoseTime = time + seconds
     }
     func react(held: Bool = false, party: Bool = false) {
         play(held ? .held : (party ? .party : .happy), held ? 90 : (party ? 6 : 1.8))
     }
     override func update(_ currentTime: TimeInterval) {
-        if time == 0 && next > 0 {
+        if time == 0 && nextPoseTime > 0 {
             since = currentTime
-            next += currentTime
+            nextPoseTime += currentTime
         }
         time = currentTime
-        if time >= next {
+        if time >= nextPoseTime {
             var choices: [Pose] = [.sit, .walk, .yawn, .stretch]
             if studying { choices += [.read, .write, .read] } else { choices += [.sleep, .sit] }
             if writing { choices += [.write, .write] }

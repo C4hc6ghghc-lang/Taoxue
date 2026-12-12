@@ -2,12 +2,12 @@
 
 iPhone 与 iPad 的原生离线学习工程，部署目标为 iOS / iPadOS 17.0 及以上。入口是 `Taoxue.xcodeproj` 的共享方案 `Taoxue`。不需要 CocoaPods、第三方服务密钥或付费 AI 接口。
 
-**交付状态**　当前包包含开发源码、Xcode 工程、素材、核心逻辑测试和 GitHub Actions 工作流。Linux 上的 Swift 检查已经执行。尚未取得私有仓库的写入权限，未在 Xcode 上编译，也没有经过模拟器和真机验收。当前包没有已签名 IPA。
+**工程状态**　原有六阶段提交已上传至私有仓库。GitHub Actions 使用 Xcode 编译，具体产物和签名状态见对应运行的 Artifacts。尚未经过模拟器和真机验收。
 
 ## 无需自己的 Mac
 
-1. 在 [GitHub 新建仓库](https://github.com/new) 时填写 `Taoxue`，选择 **Private**。使用空仓库最方便。授权用于开发的 GitHub 连接访问该仓库，包括写入内容和 Actions 工作流。开发者可以在获得授权后推送工程。
-2. 如果自行上传，请将压缩包解压后的工程内容放在仓库根目录。检查根目录中同时存在 `.github/workflows/ios.yml`、`ci`、`Taoxue.xcodeproj`、`Taoxue`、`Tests`。只把 ZIP 放进仓库不能触发构建。浏览器如果隐藏点目录，可在 GitHub 的 Add file → Create new file 以完整路径单独创建工作流，粘贴原文件内容。
+1. 打开 [涛学构建页面](https://github.com/C4hc6ghghc-lang/Taoxue/actions/workflows/ios.yml)，确认使用默认分支。
+2. 构建模式 `unsigned` 不读取签名材料，`signed` 要求完整配置，`auto` 在三项签名 Secret 齐全时使用签名构建，否则生成未签名包。证书无效或不匹配会导致签名失败。
 3. 在个人或组织的 **Billing and licensing** 核对 Actions 余量并设置超额停止使用。私有仓库的标准 macOS Runner 也会消耗额度。工作流不会查询账户账单或承诺零费用。
 4. 在仓库的 Actions → **Taoxue iOS IPA** → Run workflow 选择默认分支和 `unsigned`，首次先检验编译。工作流只允许私有仓库默认分支，使用标准 `macos-15`，自动选择预装的较新正式版 Xcode。一个任务最长 20 分钟，推送和 PR 不自动触发。
 5. 运行成功后，在该次运行页面的 Artifacts 中下载压缩包并解压。产物保存 3 天。未签名产物 `Taoxue-unsigned.ipa` 是 arm64 真机程序包，**不能直接安装**。出现红色失败时，先查第一个 Xcode `error:` 或签名报错，修正后再运行以节省额度。

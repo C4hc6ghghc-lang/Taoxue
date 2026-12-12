@@ -216,76 +216,94 @@ struct Reader: View {
             VStack {
                 if let pdf, !original {
                     PDFReader(document: pdf, index: $index)
-                    HStack {
-                        Button("上一页") { index -= 1 }.disabled(index == 0)
-                        Slider(
-                            value: Binding(get: { Double(index) }, set: { index = Int($0) }),
-                            in: 0...Double(max(1, pdf.pageCount - 1)), step: 1
-                        ).disabled(pdf.pageCount < 2)
-                        Text("\(index+1)/\(pdf.pageCount)").font(.caption.monospacedDigit())
-                        Button("下一页") { index += 1 }.disabled(index + 1 >= pdf.pageCount)
-                    }.padding(.horizontal)
+                    pageControls(pdf.pageCount)
                 } else {
                     Preview(url: Disk.url(file.file))
                 }
-                if insert != nil {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack {
-                            Button("资料标签") {
-                                send(
-                                    .element(
-                                        Element(
-                                            kind: .link, value: file.name, reference: file.id, width: 244,
-                                            height: 54)))
-                            }
-                            if let pdf, !original, let page = pdf.page(at: index) {
-                                Button("当前页") {
-                                    let b = page.bounds(for: .cropBox)
-                                    let ratio = page.rotation % 180 == 0 ? b.height / b.width : b.width / b.height
-                                    send(
-                                        .element(
-                                            Element(
-                                                kind: .page, reference: file.id, page: index, width: 380,
-                                                height: min(12000, 380 * ratio))))
-                                }
-                                Button("框选局部") { crop = true }
-                                Button("插入整份") { send(.document(file, pdf.pageCount)) }
-                            }
-                        }.buttonStyle(.bordered).padding(.horizontal)
+                if insert != nil { citationBar }
+            }
+            .navigationTitle(file.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("关闭") {
+                        if let closePane { closePane() } else { dismiss() }
                     }
                 }
-            }.navigationTitle(file.name).navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("关闭") { if let closePane { closePane() } else { dismiss() } }
-                    }
-                    if file.pdf != nil && pdf != nil { Button(original ? "分页" : "原件") { original.toggle() } }
-                }
-                .onAppear {
-                    if Disk.url(file.preview).pathExtension.lowercased() == "pdf",
-                        let doc = PDFDocument(url: Disk.url(file.preview)), doc.pageCount > 0, !doc.isLocked
-                    {
-                        pdf = doc
+                ToolbarItem(placement: .primaryAction) {
+                    if file.pdf != nil && pdf != nil {
+                        Button(original ? "分页" : "原件") { original.toggle() }
                     }
                 }
-                .sheet(isPresented: $crop) {
-                    if let page = pdf?.page(at: index) {
-                        CropPage(image: page.thumbnail(of: CGSize(width: 2000, height: 2600), for: .cropBox)) {
-                            bytes, size in
-                            store.attempt {
-                                let name = try Disk.put(bytes, "png")
-                                crop = false
-                                send(
-                                    .element(
-                                        Element(
-                                            kind: .photo, value: name, reference: file.id, page: index, width: 330,
-                                            height: min(12000, 330 * size.height / size.width))))
-                            }
-                        }
-                    }
-                }
+            }
+            .onAppear(perform: openDocument)
+            .sheet(isPresented: $crop) { cropSheet }
         }
     }
+
+    private func openDocument() {
+        let url = Disk.url(file.preview)
+        guard url.pathExtension.lowercased() == "pdf", let doc = PDFDocument(url: url),
+            doc.pageCount > 0, !doc.isLocked else { return }
+        pdf = doc
+    }
+
+    private func pageControls(_ count: Int) -> some View {
+        let position = Binding<Double>(
+            get: { Double(index) },
+            set: { index = max(0, min(count - 1, Int($0))) })
+        return HStack {
+            Button("上一页") { index -= 1 }.disabled(index == 0)
+            Slider(value: position, in: 0...Double(max(1, count - 1)), step: 1)
+                .disabled(count < 2)
+            Text("\(index + 1)/\(count)").font(.caption.monospacedDigit())
+            Button("下一页") { index += 1 }.disabled(index + 1 >= count)
+        }.padding(.horizontal)
+    }
+
+    private var citationBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack {
+                Button("资料标签") {
+                    let link = Element(kind: .link, value: file.name, reference: file.id, width: 244, height: 54)
+                    send(.element(link))
+                }
+                if let pdf, !original, let page = pdf.page(at: index) {
+                    Button("当前页") { sendPage(page) }
+                    Button("框选局部") { crop = true }
+                    Button("插入整份") { send(.document(file, pdf.pageCount)) }
+                }
+            }.buttonStyle(.bordered).padding(.horizontal)
+        }
+    }
+
+    private func sendPage(_ page: PDFPage) {
+        let box = page.bounds(for: .cropBox)
+        guard box.width > 0, box.height > 0 else { return }
+        let ratio = page.rotation % 180 == 0 ? box.height / box.width : box.width / box.height
+        let element = Element(kind: .page, reference: file.id, page: index, width: 380,
+                              height: min(12000, 380 * Double(ratio)))
+        send(.element(element))
+    }
+
+    @ViewBuilder private var cropSheet: some View {
+        if let page = pdf?.page(at: index) {
+            let image = page.thumbnail(of: CGSize(width: 2000, height: 2600), for: .cropBox)
+            CropPage(image: image, save: sendCrop)
+        }
+    }
+
+    private func sendCrop(_ bytes: Data, _ size: CGSize) {
+        guard size.width > 0 else { return }
+        store.attempt {
+            let name = try Disk.put(bytes, "png")
+            let element = Element(kind: .photo, value: name, reference: file.id, page: index, width: 330,
+                                  height: min(12000, 330 * Double(size.height / size.width)))
+            crop = false
+            send(.element(element))
+        }
+    }
+
     func send(_ citation: Citation) {
         if closePane == nil { dismiss() }
         insert?(citation)
