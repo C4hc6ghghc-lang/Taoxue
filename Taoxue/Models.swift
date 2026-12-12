@@ -1,0 +1,79 @@
+import Foundation
+
+enum Subject: String, Codable, CaseIterable {
+    case chinese = "语文", math = "数学", english = "英语", physics = "物理", chemistry = "化学", biology = "生物"
+}
+enum Pattern: String, Codable, CaseIterable {
+    case grid = "方格", dots = "点阵", ruled = "横线", blank = "空白"
+}
+enum Campus: String, Codable, CaseIterable {
+    case fd = "复旦大学", sj = "上海交通大学", zj = "浙江大学"
+    var code: String { switch self { case .fd: "fd"; case .sj: "sj"; case .zj: "zj" } }
+    var english: String { switch self { case .fd: "FUDAN UNIVERSITY"; case .sj: "SHANGHAI JIAO TONG UNIVERSITY"; case .zj: "ZHEJIANG UNIVERSITY" } }
+    var color: Int { switch self { case .fd: 0x104587; case .sj: 0xAB1E30; case .zj: 0x003F88 } }
+}
+struct Paper: Codable, Equatable {
+    var width = 794.0, height = 1123.0
+    var pattern = Pattern.grid
+    var step = 24.0, opacity = 0.31
+    var base = 0xFFFEFA, line = 0x6E999C
+    var school: Campus?
+    var markX = 0.5, markY = 0.53, markSize = 0.48, markOpacity = 0.075
+    var size: CGSize { CGSize(width: width, height: height) }
+}
+struct Typography: Codable, Equatable {
+    var font = "系统", size = 25.0, color = 0x162C3B, weight = 0.0
+    var bold = false, italic = false, underline = false, strike = false, highlight = false
+    var spacing = 4.0, paragraph = 6.0, kern = 0.0, alignment = 0
+}
+struct Element: Codable, Identifiable, Equatable {
+    enum Kind: String, Codable { case text, photo, link, page }
+    var id = UUID()
+    var kind: Kind
+    var value = ""
+    var reference: UUID?
+    var page = 0
+    var x = 30.0, y = 90.0, width = 300.0, height = 86.0, angle = 0.0
+    var style = Typography()
+}
+struct Leaf: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var title = "", star = false
+    var paper = Paper()
+    var ink: String?
+    var objects: [Element] = []
+}
+struct Book: Codable, Identifiable {
+    var id = UUID()
+    var name: String
+    var draft = true, archived = false
+    var subject: Subject?
+    var cover: String?
+    var pages = [Leaf()]
+    var current = 0
+}
+struct Material: Codable, Identifiable {
+    var id = UUID()
+    var name: String, file: String
+    var pdf: String?
+    var category = "", tags = "", archived = false
+    var preview: String { pdf ?? file }
+}
+struct Library: Codable {
+    var version = 1
+    var books: [Book] = []
+    var files: [Material] = []
+    var journal = Journal()
+    var preferences = Preferences()
+    var blobs: Set<String> {
+        var result = Set(files.flatMap { [$0.file, $0.preview] })
+        for book in books {
+            if let cover = book.cover { result.insert(cover) }
+            for p in book.pages {
+                if let ink = p.ink { result.insert(ink) }
+                for e in p.objects where e.kind == .photo { result.insert(e.value) }
+            }
+        }
+        return result
+    }
+}
