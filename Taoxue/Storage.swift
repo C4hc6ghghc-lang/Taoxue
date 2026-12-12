@@ -8,7 +8,11 @@ enum Failure: String, LocalizedError {
 }
 
 struct Disk {
+    #if CORE_TEST
+    static let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    #else
     static let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Taoxue")
+    #endif
     static var index: URL { root.appendingPathComponent("library.json") }
     static func url(_ file: String) -> URL { root.appendingPathComponent(file) }
     static func temp(_ name: String) throws -> URL {

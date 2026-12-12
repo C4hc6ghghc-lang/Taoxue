@@ -1,0 +1,18 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+swiftc -parse Taoxue/*.swift
+swiftc -D CORE_TEST Taoxue/{Journal,Preferences,Word,Storage,Models,Archive}.swift Tests/main.swift -o "$dir/core"
+"$dir/core" Taoxue/Assets.xcassets/fd.imageset/fd.jpg "$dir/notes.docx"
+python3 - "$dir/notes.docx" <<'PY'
+from zipfile import ZipFile
+import sys,xml.etree.ElementTree as ET
+with ZipFile(sys.argv[1]) as z:
+    assert not z.testzip()
+    for name in z.namelist():
+        if not name.endswith('.jpg'): ET.fromstring(z.read(name))
+    assert len(z.namelist()) == 6
+    print('✓ Word 双页 ZIP、CRC 与 XML')
+PY
