@@ -1,4 +1,3 @@
-import SpriteKit
 import SwiftUI
 import UIKit
 import UserNotifications
@@ -67,24 +66,24 @@ extension Store {
     @StateObject private var store = Store()
     var body: some Scene {
         WindowGroup {
-            Home().environmentObject(store).tint(Color.sea).environment(\.locale, Locale(identifier: "zh_CN"))
+            Home().environmentObject(store).themed(store.library.preferences.look).preferredColorScheme(.light)
+                .environment(\.locale, Locale(identifier: "zh_CN"))
         }
     }
 }
 struct Home: View {
     @EnvironmentObject var store: Store
     @Environment(\.scenePhase) private var phase
-    @State private var tab = 0
     var body: some View {
         Group {
             if store.loaded {
-                TabView(selection: $tab) {
+                TabView(selection: $store.tab) {
                     BookShelf().tabItem { Label("书桌", systemImage: "book.closed") }.tag(0)
                     LibraryView().tabItem { Label("资料库", systemImage: "books.vertical") }.tag(1)
                     FocusView().tabItem { Label("专注", systemImage: "sun.horizon") }.tag(2)
                     Statistics().tabItem { Label("统计", systemImage: "chart.bar") }.tag(3)
                 }.overlay {
-                    if store.hearts && tab != 2 {
+                    if store.hearts && store.tab != 2 {
                         Celebration().allowsHitTesting(false)
                     }
                 }
@@ -115,9 +114,9 @@ struct Celebration: View {
     var body: some View {
         VStack {
             Text("我好爱你呀！❤️❤️❤️").padding().background(.regularMaterial, in: Capsule())
-            SpriteView(scene: pet.scene, preferredFramesPerSecond: 30, options: [.allowsTransparency]).frame(
+            OrangeView(state: pet).frame(
                 width: 150, height: 158)
         }.overlay { BurstView(point: CGPoint(x: 0.5, y: 0.5), kind: .hearts) }
-            .onAppear { pet.scene.react(party: true) }
+            .onAppear { pet.react(party: true) }
     }
 }

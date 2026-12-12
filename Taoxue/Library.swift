@@ -7,6 +7,7 @@ import VisionKit
 
 struct LibraryView: View {
     @EnvironmentObject var store: Store
+    @Environment(\.palette) private var colors
     @State private var picking = false
     @State private var scanning = false
     @State private var archived = false
@@ -58,16 +59,16 @@ struct LibraryView: View {
                                     } label: {
                                         Label {
                                             VStack(alignment: .leading) {
-                                                Text(file.name).foregroundStyle(.primary)
+                                                Text(file.name).foregroundStyle(colors.ink)
                                                 Text(
                                                     Disk.url(file.file).pathExtension.uppercased() + "  "
                                                         + file.tags
                                                 ).font(.caption).foregroundStyle(.secondary)
                                             }
                                         } icon: {
-                                            Image(systemName: "doc.richtext").foregroundStyle(Color.sea)
+                                            Image(systemName: "doc.richtext").foregroundStyle(colors.accent)
                                         }
-                                    }.buttonStyle(.plain)
+                                    }.buttonStyle(TaoButton())
                                     Spacer()
                                     Menu {
                                         Button("编辑资料") { editing = file }
@@ -82,6 +83,7 @@ struct LibraryView: View {
                 }
             }
         }
+        .scrollContentBackground(.hidden).background(colors.page.ignoresSafeArea())
         .sheet(item: $editing) { f in MaterialForm(file: f) }
         .sheet(item: $reader) { f in Reader(file: f, insert: insert) }
         .sheet(isPresented: $scanning) {
@@ -244,7 +246,8 @@ struct Reader: View {
     private func openDocument() {
         let url = Disk.url(file.preview)
         guard url.pathExtension.lowercased() == "pdf", let doc = PDFDocument(url: url),
-            doc.pageCount > 0, !doc.isLocked else { return }
+            doc.pageCount > 0, !doc.isLocked
+        else { return }
         pdf = doc
     }
 
@@ -273,7 +276,7 @@ struct Reader: View {
                     Button("框选局部") { crop = true }
                     Button("插入整份") { send(.document(file, pdf.pageCount)) }
                 }
-            }.buttonStyle(.bordered).padding(.horizontal)
+            }.buttonStyle(TaoButton()).padding(.horizontal)
         }
     }
 
@@ -281,8 +284,9 @@ struct Reader: View {
         let box = page.bounds(for: .cropBox)
         guard box.width > 0, box.height > 0 else { return }
         let ratio = page.rotation % 180 == 0 ? box.height / box.width : box.width / box.height
-        let element = Element(kind: .page, reference: file.id, page: index, width: 380,
-                              height: min(12000, 380 * Double(ratio)))
+        let element = Element(
+            kind: .page, reference: file.id, page: index, width: 380,
+            height: min(12000, 380 * Double(ratio)))
         send(.element(element))
     }
 
@@ -297,8 +301,9 @@ struct Reader: View {
         guard size.width > 0 else { return }
         store.attempt {
             let name = try Disk.put(bytes, "png")
-            let element = Element(kind: .photo, value: name, reference: file.id, page: index, width: 330,
-                                  height: min(12000, 330 * Double(size.height / size.width)))
+            let element = Element(
+                kind: .photo, value: name, reference: file.id, page: index, width: 330,
+                height: min(12000, 330 * Double(size.height / size.width)))
             crop = false
             send(.element(element))
         }
@@ -310,6 +315,7 @@ struct Reader: View {
     }
 }
 struct CropPage: View {
+    @Environment(\.palette) private var colors
     let image: UIImage
     let save: (Data, CGSize) -> Void
     @State private var region = CGRect.zero
@@ -322,8 +328,10 @@ struct CropPage: View {
                 let h = image.size.height * scale
                 ZStack(alignment: .topLeading) {
                     Image(uiImage: image).resizable().frame(width: w, height: h)
-                    Rectangle().fill(Color.sea.opacity(0.18)).overlay(Rectangle().stroke(Color.sea, lineWidth: 2))
-                        .frame(width: region.width, height: region.height).offset(x: region.minX, y: region.minY)
+                    Rectangle().fill(colors.accent.opacity(0.18)).overlay(
+                        Rectangle().stroke(colors.accent, lineWidth: 2)
+                    )
+                    .frame(width: region.width, height: region.height).offset(x: region.minX, y: region.minY)
                 }.gesture(
                     DragGesture(minimumDistance: 1).onChanged { value in
                         let r = CGRect(
@@ -341,7 +349,7 @@ struct CropPage: View {
                     let data = UIImage(cgImage: part).pngData()
                 else { return }
                 save(data, CGSize(width: part.width, height: part.height))
-            }.buttonStyle(.borderedProminent).disabled(region.width < 3 || region.height < 3)
+            }.buttonStyle(TaoButton(selected: true)).disabled(region.width < 3 || region.height < 3)
         }.padding()
     }
     @State private var pixelRegion = CGRect.zero

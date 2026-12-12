@@ -9,6 +9,11 @@ struct Editor: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) var dismiss
     @Environment(\.horizontalSizeClass) private var size
+    @Environment(\.palette) private var colors
+    @State private var timer = false
+    @State private var eraserWidth = 12.0
+    @State private var penWidth = 3.0
+    @State private var appearance = false
     @StateObject var link = CanvasLink()
     @State private var tools = Tools()
     @State private var typing: Element?
@@ -28,12 +33,14 @@ struct Editor: View {
         NavigationStack {
             HStack(spacing: 0) {
                 VStack(spacing: 0) {
-                    toolbar
+                    VStack(spacing: 4) {
+                        actions
+                        toolbar
+                        selectionTools
+                    }.padding(.vertical, 4).background(colors.bar)
                     Divider()
-                    surface
-                    Divider()
-                    footer
-                }
+                    surface.frame(maxWidth: .infinity, maxHeight: .infinity)
+                }.frame(maxWidth: .infinity)
                 if library && size == .regular {
                     Divider()
                     if let side {
@@ -43,33 +50,10 @@ struct Editor: View {
                         LibraryView(insert: insert, sideReader: { side = $0 }).frame(width: 325)
                     }
                 }
-            }.navigationTitle(book.name).navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("返回") { dismiss() } }
-                    ToolbarItemGroup(placement: .primaryAction) {
-                        Button("资料库", systemImage: "books.vertical") { library.toggle() }
-                        Menu {
-                            Button("纸张设置", systemImage: "doc") { paper = true }
-                            Button("目录与书签", systemImage: "list.bullet") {
-                                store.flush()
-                                contents = true
-                            }
-                            Button("小橘", systemImage: "cat") {
-                                store.library.preferences.editorCat.visible.toggle()
-                            }
-                            Menu("导出与分享") {
-                                ForEach(Output.allCases, id: \.self) { output in
-                                    Button(output.title) { store.export(book, format: output) }
-                                }
-                                Button("保存全部页到相册") { store.export(book, format: .jpg, album: true) }
-                            }
-                            Button("清空本页", role: .destructive) { clear = true }
-                        } label: {
-                            Image(systemName: "ellipsis.circle")
-                        }
-                    }
-                }
-        }.sheet(isPresented: $paper) { PaperSheet(paper: $book.pages[book.current].paper) }
+            }.background(colors.page.ignoresSafeArea()).toolbar(.hidden, for: .navigationBar)
+        }.themed(colors).sheet(isPresented: $timer) { TimerPanel() }
+            .sheet(isPresented: $appearance) { AppearanceSettings(palette: $store.library.preferences.look) }
+            .sheet(isPresented: $paper) { PaperSheet(paper: $book.pages[book.current].paper) }
             .sheet(isPresented: $contents) { Contents(book: $book) }
             .sheet(item: $typing) { item in
                 TextSheet(item: item) {
@@ -110,9 +94,13 @@ struct Editor: View {
                     } catch { store.error = error.localizedDescription }
                 }
             }
-            .onAppear { store.use(book.name, kind: .book) }
+            .onAppear {
+                store.library.preferences.recentBook = book.id
+                store.use(book.name, kind: .book)
+            }
             .onDisappear { store.flush() }
             .onChange(of: leaf.id) { _, _ in
+                link.drawing = false
                 link.selected = nil
                 store.flush()
             }
@@ -120,7 +108,8 @@ struct Editor: View {
     var surface: some View {
         let p = leaf
         return CanvasHost(
-            page: p, files: store.library.files, tools: tools, link: link,
+            index: book.current, count: book.pages.count, turn: turn, page: p, files: store.library.files,
+            tools: tools, link: link,
             saved: { drawing in
                 store.stage(drawing, page: p.id)
             }, update: apply,
@@ -136,54 +125,165 @@ struct Editor: View {
                 }
             }, edit: { typing = $0 }, failure: { store.error = $0.localizedDescription }
         )
-        .id(p.id).background(Color(uiColor: .secondarySystemBackground))
+        .background(colors.page)
         .overlay { if let sparks { BurstView(point: sparks, kind: .gather).allowsHitTesting(false) } }
-        .overlay { Companion(layout: $store.library.preferences.editorCat, writing: true) }
+        .overlay {
+            Companion(
+                layout: $store.library.preferences.editorCat, writing: true,
+                paused: link.drawing || library || timer || paper || contents || appearance)
+        }
         .clipped()
     }
     func choose(_ mode: Instrument) {
         link.board?.finishText()
+        if tools.mode == .eraser { eraserWidth = tools.width } else { penWidth = tools.width }
+        tools.width = mode == .eraser ? eraserWidth : penWidth
         tools.mode = mode
         if mode != .select { link.selected = nil }
     }
+    func turn(_ delta: Int) {
+        let target = book.current + delta
+        guard book.pages.indices.contains(target) else { return }
+        link.board?.finishText()
+        link.selected = nil
+        store.flush()
+        book.current = target
+    }
+    func leave(_ destination: Int) {
+        link.board?.finishText()
+        store.flush()
+        dismiss()
+        store.tab = destination
+    }
+    func navigationLabel(_ title: String, _ symbol: String) -> some View {
+        VStack(spacing: 2) {
+            Image(systemName: symbol).font(.system(size: 14, weight: .medium)).frame(height: 16).foregroundStyle(
+                colors.icon)
+            Text(title).font(.system(size: 10, weight: .medium)).foregroundStyle(colors.ink).lineLimit(1)
+                .minimumScaleFactor(0.75)
+        }.frame(maxWidth: .infinity, minHeight: 37)
+    }
+    func action(_ caption: String, _ symbol: String, _ perform: @escaping () -> Void) -> some View {
+        Button(action: perform) {
+            navigationLabel(caption, symbol)
+        }.accessibilityLabel(caption)
+    }
+    var actions: some View {
+        HStack(spacing: 3) {
+            action("书桌", "chevron.backward") { leave(0) }
+            action("撤销", "arrow.uturn.backward") { link.board?.ink.undoManager?.undo() }
+            action("重做", "arrow.uturn.forward") { link.board?.ink.undoManager?.redo() }
+            if size == .regular {
+                Text(book.name).lineLimit(1).font(.headline).frame(maxWidth: 200)
+            }
+            action("上一页", "chevron.left") { turn(-1) }.disabled(book.current == 0)
+            Button {
+                link.board?.finishText()
+                store.flush()
+                contents = true
+            } label: {
+                Text("\(book.current+1) / \(book.pages.count)").monospacedDigit().font(.caption.bold())
+                    .frame(minWidth: 54, minHeight: 36)
+            }.accessibilityLabel("目录与书签，第\(book.current+1)页")
+            action("下一页", "chevron.right") { turn(1) }.disabled(book.current + 1 == book.pages.count)
+            action("加页", "plus.square") { add([Leaf(paper: leaf.paper)]) }
+            action("资料库", library ? "books.vertical.fill" : "books.vertical") { library.toggle() }
+            Menu {
+                Text(book.name)
+                Button("学习计时", systemImage: "timer") { timer = true }
+                Button("回到专注", systemImage: "sun.horizon") { leave(2) }
+                Button("学习统计", systemImage: "chart.bar") { leave(3) }
+                Button("外观", systemImage: "paintpalette") { appearance = true }
+                Button("纸张设置", systemImage: "doc") { paper = true }
+                Button("目录与书签", systemImage: "list.bullet") {
+                    store.flush()
+                    contents = true
+                }
+                Button("小橘", systemImage: "cat") {
+                    store.library.preferences.editorCat.visible.toggle()
+                }
+                Menu("导出与分享") {
+                    ForEach(Output.allCases, id: \.self) { output in
+                        Button(output.title) { store.export(book, format: output) }
+                    }
+                    Button("保存全部页到相册") { store.export(book, format: .jpg, album: true) }
+                }
+                Button("清空本页", role: .destructive) { clear = true }
+            } label: {
+                navigationLabel("更多", "ellipsis")
+            }.accessibilityLabel("更多")
+        }.font(.system(size: 15, weight: .medium)).buttonStyle(TaoButton(compact: true, radius: 13)).padding(
+            .horizontal, 5)
+    }
+    func toolLabel(_ name: String, _ symbol: String, selected: Bool = false) -> some View {
+        VStack(spacing: 3) {
+            Image(systemName: symbol).font(.system(size: 17, weight: .medium)).frame(height: 20)
+                .foregroundStyle(selected ? colors.contrast : colors.icon)
+            Text(name).font(.system(size: 11, weight: .medium)).lineLimit(1)
+                .foregroundStyle(selected ? colors.contrast : colors.ink)
+        }.frame(minWidth: name.count > 3 ? 58 : 45, minHeight: 49)
+    }
+    func tool(_ mode: Instrument) -> some View {
+        let active = mode == tools.mode
+        return Button {
+            if active && mode == .move {
+                link.board?.fitPaper()
+            } else if active && [.pen, .pencil, .gel, .highlight, .eraser].contains(mode) {
+                settings.toggle()
+            } else {
+                choose(mode)
+            }
+        } label: {
+            toolLabel(mode.rawValue, mode.symbol, selected: active)
+        }.buttonStyle(TaoButton(selected: active, compact: true, radius: 15))
+            .accessibilityAddTraits(active ? .isSelected : [])
+            .accessibilityHint(mode == .move ? "单指拖动，双指缩放，再点一次铺满宽度" : "再次轻点笔或橡皮擦调整参数")
+    }
     var toolbar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 5) {
-                ForEach(Instrument.allCases, id: \.self) { instrument in
+        HStack(spacing: 5) {
+            tool(.move)
+            Divider().frame(height: 28)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 5) {
+                    ForEach(Instrument.allCases.filter { $0 != .move }, id: \.self) { mode in tool(mode) }
                     Button {
-                        choose(instrument)
+                        settings.toggle()
                     } label: {
-                        Image(systemName: instrument.symbol).frame(width: 39, height: 40)
-                            .background(
-                                tools.mode == instrument ? Color.sea.opacity(0.15) : Color.clear,
-                                in: RoundedRectangle(cornerRadius: 10))
-                    }.accessibilityLabel(instrument.rawValue)
-                }
-                Divider()
-                Button {
-                    settings.toggle()
-                } label: {
-                    Circle().fill(toolsColor).frame(width: 25, height: 25).padding(6)
-                }
-                .popover(isPresented: $settings) {
-                    VStack {
+                        VStack(spacing: 3) {
+                            Circle().fill(toolsColor).frame(width: 19, height: 19)
+                                .overlay(Circle().stroke(colors.ink.opacity(0.26)))
+                            Text("笔色").font(.system(size: 11, weight: .medium))
+                        }.frame(width: 45, height: 49)
+                    }
+                    Button {
+                        choose(.select)
+                        link.board?.beginText(located(Element(kind: .text)))
+                    } label: {
+                        toolLabel("文字", "textformat")
+                    }
+                    PhotosPicker(selection: $photo, matching: .images) { toolLabel("图片", "photo") }
+                }.buttonStyle(TaoButton(compact: true, radius: 15))
+            }
+        }.padding(.horizontal, 5)
+            .popover(isPresented: $settings) {
+                VStack(spacing: 16) {
+                    HStack {
+                        Text(tools.mode.rawValue).font(.headline)
+                        Spacer()
+                        Button("完成") { settings = false }
+                    }
+                    if tools.mode != .eraser {
                         ColorPicker("笔色", selection: $tools.color.color, supportsOpacity: false)
-                        Adjust("粗细", $tools.width, 0.5...40)
-                        Toggle("仅用 Apple Pencil 书写", isOn: $tools.pencilOnly)
-                    }.padding().frame(width: 292).presentationCompactAdaptation(.popover)
-                }
-                Button("添加文字", systemImage: "textformat") {
-                    choose(.select)
-                    link.board?.beginText(located(Element(kind: .text)))
-                }
-                PhotosPicker(selection: $photo, matching: .images) { Image(systemName: "photo").padding(8) }
-            }.labelStyle(.iconOnly).padding(.horizontal, 10).padding(.vertical, 4)
-        }
+                    }
+                    Adjust("粗细", $tools.width, tools.mode == .eraser ? 8...40 : 0.5...40)
+                    Toggle("仅用 Apple Pencil 书写", isOn: $tools.pencilOnly)
+                }.padding().frame(width: 292).presentationCompactAdaptation(.popover)
+            }
     }
     var toolsColor: Color { Color(uiColor: UIColor(rgb: tools.color)) }
-    @ViewBuilder var footer: some View {
+    @ViewBuilder var selectionTools: some View {
         if let selected, tools.mode == .select {
-            HStack(spacing: 24) {
+            HStack(spacing: 6) {
                 Button("缩小") { scale(selected, by: 0.88) }
                 Button("放大") { scale(selected, by: 1.14) }
                 Button("旋转", systemImage: "rotate.right") {
@@ -196,7 +296,7 @@ struct Editor: View {
                     book.pages[book.current].objects.removeAll { $0.id == selected.id }
                     link.selected = nil
                 }
-            }.font(.subheadline).padding(.top, 8)
+            }.font(.caption.weight(.medium)).lineLimit(1).minimumScaleFactor(0.75)
         }
         if tools.mode == .size {
             HStack {
@@ -205,17 +305,6 @@ struct Editor: View {
                 Button("放大") { link.resizeInk(1.14) }
             }.padding(.top, 8)
         }
-        HStack(spacing: 17) {
-            Button("撤销", systemImage: "arrow.uturn.backward") { link.board?.ink.undoManager?.undo() }
-            Button("重做", systemImage: "arrow.uturn.forward") { link.board?.ink.undoManager?.redo() }
-            Spacer()
-            Button("上一页", systemImage: "chevron.left") { book.current -= 1 }.disabled(book.current == 0)
-            Button("\(book.current+1) / \(book.pages.count)") { contents = true }.monospacedDigit()
-            Button("下一页", systemImage: "chevron.right") { book.current += 1 }.disabled(
-                book.current == book.pages.count - 1)
-            Spacer()
-            Button("添加页面", systemImage: "plus.square") { add([Leaf(paper: leaf.paper)]) }
-        }.labelStyle(.iconOnly).padding()
     }
     func apply(_ e: Element) {
         if e.kind == .text && e.value.isEmpty {
@@ -250,6 +339,9 @@ struct Editor: View {
     }
     func add(_ pages: [Leaf]) {
         guard !pages.isEmpty else { return }
+        link.board?.finishText()
+        link.selected = nil
+        store.flush()
         let i = book.current + 1
         book.pages.insert(contentsOf: pages, at: i)
         book.current = i
@@ -263,6 +355,12 @@ struct Editor: View {
             apply(item)
             choose(.select)
             link.selected = item.id
+            var point = CGPoint(x: 0.5, y: 0.5)
+            if let board = link.board, board.bounds.width > 0, board.bounds.height > 0 {
+                let c = board.backdrop.convert(CGPoint(x: item.rect.midX, y: item.rect.midY), to: board)
+                point = CGPoint(x: c.x / board.bounds.width, y: c.y / board.bounds.height)
+            }
+            gather(at: point)
         case .document(let file, let count):
             preparing = true
             Task {
@@ -273,11 +371,14 @@ struct Editor: View {
                     }.value
                     add(pages)
                     choose(.pen)
+                    gather(at: CGPoint(x: 0.5, y: 0.5))
                 } catch { store.error = error.localizedDescription }
             }
         }
-        sparks = CGPoint(x: 0.5, y: 0.5)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.85) { sparks = nil }
+    }
+    private func gather(at point: CGPoint) {
+        sparks = point
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.85) { if sparks == point { sparks = nil } }
     }
 }
 extension Material {

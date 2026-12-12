@@ -12,7 +12,7 @@ enum Instrument: String, CaseIterable {
     case lasso = "套索"
     case size = "缩放笔迹"
     case select = "对象"
-    case move = "移动"
+    case move = "移动纸张"
     var symbol: String {
         switch self {
         case .pen: "fountainpen.tip"
@@ -29,7 +29,7 @@ enum Instrument: String, CaseIterable {
 }
 struct Tools: Equatable {
     var mode = Instrument.pen
-    var width = 3.0, color = 0x162C3B, pencilOnly = false
+    var width = 3.0, color = 0x111111, pencilOnly = false
     var pk: PKTool {
         let ink: PKInk.InkType
         switch mode {
@@ -48,6 +48,7 @@ struct Tools: Equatable {
 @MainActor final class CanvasLink: ObservableObject {
     weak var board: Board?
     @Published var selected: UUID?
+    @Published var drawing = false
     var center: CGPoint { board?.centerOnPage ?? .zero }
     func resizeInk(_ factor: CGFloat) { board?.resizeInk(factor) }
 }
@@ -56,6 +57,7 @@ final class Backing: UIView {
     var files: [Material] = []
     var cache: [UUID: UIImage] = [:]
     var selected: UUID?
+    var highlight = UIColor.black { didSet { if highlight != oldValue { setNeedsDisplay() } } }
     var region = CGRect.null
     func refresh(_ new: Leaf, _ materials: [Material], _ id: UUID?) {
         let previous = page
@@ -89,7 +91,7 @@ final class Backing: UIView {
         for e in page.objects {
             if e.kind != .page || cache[e.id] != nil { Render.object(e, files, c, cached: cache[e.id]) }
         }
-        c.setStrokeColor(UIColor.systemTeal.cgColor)
+        c.setStrokeColor(highlight.cgColor)
         c.setLineWidth(2)
         c.setLineDash(phase: 0, lengths: [8, 5])
         if let e = page.objects.first(where: { $0.id == selected }) {
@@ -124,7 +126,15 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
         clipsToBounds = true
         addSubview(backdrop)
         addSubview(ink)
+        backdrop.layer.shadowColor = UIColor.black.cgColor
+        backdrop.layer.shadowOpacity = 0.14
+        backdrop.layer.shadowRadius = 4
+        backdrop.layer.shadowOffset = CGSize(width: 0, height: 2)
         ink.backgroundColor = .clear
+        ink.delaysContentTouches = false
+        ink.alwaysBounceHorizontal = true
+        ink.showsHorizontalScrollIndicator = false
+        ink.showsVerticalScrollIndicator = false
         ink.isOpaque = false
         ink.overrideUserInterfaceStyle = .light
         ink.contentInsetAdjustmentBehavior = .never
@@ -154,7 +164,7 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
         view.font = UIFont.systemFont(ofSize: max(16, item.style.size * ink.zoomScale))
         view.textColor = UIColor(rgb: item.style.color)
         view.backgroundColor = UIColor.white.withAlphaComponent(0.94)
-        view.layer.borderColor = UIColor.systemTeal.cgColor
+        view.layer.borderColor = backdrop.highlight.cgColor
         view.layer.borderWidth = 1
         view.layer.cornerRadius = 4
         let bar = UIToolbar()
@@ -235,42 +245,64 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
         }
     }
     private var configured = false
+    private var layingOut = false
+    func fitPaper() {
+        previousSize = .zero
+        setNeedsLayout()
+        layoutIfNeeded()
+    }
     override func layoutSubviews() {
         super.layoutSubviews()
         guard bounds.width > 0, bounds.height > 0, pageSize.width > 0, previousSize != bounds.size else { return }
+        let first = previousSize == .zero
+        let oldCenter = centerOnPage
+        let oldFit = max(0.05, (previousSize.width - 6) / pageSize.width)
+        let ratio = first ? 1 : ink.zoomScale / oldFit
         previousSize = bounds.size
+        layingOut = true
         ink.frame = bounds
         ink.minimumZoomScale = 0.01
         ink.maximumZoomScale = 8
         ink.zoomScale = 1
         ink.contentSize = pageSize
         backdrop.bounds = CGRect(origin: .zero, size: pageSize)
-        backdrop.contentScaleFactor = min(2, 3200 / max(pageSize.width, pageSize.height))
-        let fit = max(0.05, (bounds.width - 24) / pageSize.width)
-        ink.minimumZoomScale = min(fit, bounds.height / pageSize.height) * 0.7
-        ink.zoomScale = min(8, fit)
+        backdrop.layer.shadowPath = UIBezierPath(rect: backdrop.bounds).cgPath
+        backdrop.contentScaleFactor = min(3, 3600 / max(pageSize.width, pageSize.height))
+        let fit = max(0.05, (bounds.width - 6) / pageSize.width)
+        ink.minimumZoomScale = min(fit, bounds.height / pageSize.height) * 0.6
+        ink.zoomScale = min(8, max(ink.minimumZoomScale, fit * ratio))
+        layingOut = false
         align()
-        ink.contentOffset = CGPoint(x: -ink.contentInset.left, y: -ink.contentInset.top)
+        let offset = CGPoint(
+            x: oldCenter.x * ink.zoomScale - bounds.midX, y: oldCenter.y * ink.zoomScale - bounds.midY)
+        ink.contentOffset = first ? CGPoint(x: (pageSize.width * ink.zoomScale - bounds.width) / 2, y: -3) : offset
         sync()
     }
     func align() {
-        let dx = max(0, (bounds.width - pageSize.width * ink.zoomScale) / 2)
-        let dy = max(12, (bounds.height - pageSize.height * ink.zoomScale) / 2)
-        let inset = UIEdgeInsets(top: dy, left: dx, bottom: dy, right: dx)
+        guard !layingOut else { return }
+        let paperWidth = pageSize.width * ink.zoomScale
+        let paperHeight = pageSize.height * ink.zoomScale
+        let dx = max(bounds.width * 0.36, (bounds.width - paperWidth) / 2)
+        let dy = max(bounds.height * 0.33, (bounds.height - paperHeight) / 2)
+        let inset = UIEdgeInsets(top: dy, left: dx, bottom: max(dy, bounds.height - paperHeight - 3), right: dx)
         if ink.contentInset != inset { ink.contentInset = inset }
     }
     func sync() {
+        guard !layingOut else { return }
         backdrop.transform = CGAffineTransform(scaleX: ink.zoomScale, y: ink.zoomScale)
         backdrop.center = CGPoint(
             x: pageSize.width * ink.zoomScale / 2 - ink.contentOffset.x,
             y: pageSize.height * ink.zoomScale / 2 - ink.contentOffset.y)
         positionText()
+        (superview as? PageStack)?.positionCorners()
     }
     func scrollViewDidScroll(_ scrollView: UIScrollView) { sync() }
     func scrollViewDidZoom(_ scrollView: UIScrollView) {
         align()
         sync()
     }
+    func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) { link?.drawing = true }
+    func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) { link?.drawing = false }
     func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) { saved?(canvasView.drawing) }
     func hit(_ pos: CGPoint) -> Element? {
         backdrop.page.objects.reversed().first { e in
@@ -327,7 +359,144 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
         ink.drawing = drawing
     }
 }
+/// Only the small folds intercept a finger. Pencil input passes straight through.
+private final class PaperFold: UIView {
+    let forward: Bool
+    let flap = CAShapeLayer()
+    var turn: (() -> Void)?
+    private var start = CGPoint.zero
+    init(forward: Bool) {
+        self.forward = forward
+        super.init(frame: CGRect(x: 0, y: 0, width: 40, height: 40))
+        isAccessibilityElement = true
+        accessibilityTraits = .button
+        accessibilityLabel = forward ? "下一页" : "上一页"
+        layer.addSublayer(flap)
+        flap.fillColor = UIColor(white: 0.92, alpha: 0.98).cgColor
+        flap.strokeColor = UIColor(white: 0.3, alpha: 0.24).cgColor
+        flap.lineWidth = 0.6
+        flap.shadowColor = UIColor.black.cgColor
+        flap.shadowOpacity = 0.23
+        flap.shadowRadius = 4
+        flap.shadowOffset = CGSize(width: forward ? -2 : 2, height: -2)
+        fold(0)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func accessibilityActivate() -> Bool {
+        turn?()
+        return true
+    }
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        if event?.allTouches?.contains(where: { $0.type == .pencil }) == true { return false }
+        return super.point(inside: point, with: event)
+    }
+    private func fold(_ extent: CGFloat) {
+        let d: CGFloat = forward ? -1 : 1
+        let x: CGFloat = forward ? bounds.width : 0
+        let y = bounds.height
+        let edge = 21 + min(95, max(0, extent * 0.82))
+        let p = UIBezierPath()
+        p.move(to: CGPoint(x: x + d * edge, y: y))
+        p.addQuadCurve(
+            to: CGPoint(x: x + d * edge * 0.87, y: y - edge * 0.87),
+            controlPoint: CGPoint(x: x + d * edge * 0.71, y: y - edge * 0.39))
+        p.addQuadCurve(
+            to: CGPoint(x: x, y: y - edge), controlPoint: CGPoint(x: x + d * edge * 0.4, y: y - edge * 0.74))
+        p.close()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        flap.path = p.cgPath
+        CATransaction.commit()
+    }
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        start = touches.first?.location(in: superview) ?? .zero
+        fold(14)
+    }
+    private func progress(_ p: CGPoint) -> CGFloat {
+        (forward ? start.x - p.x : p.x - start.x) + max(0, start.y - p.y) * 0.72
+    }
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if let p = touches.first?.location(in: superview) { fold(progress(p)) }
+    }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        fold(0)
+        guard let p = touches.first?.location(in: superview) else { return }
+        if progress(p) > 25 || hypot(start.x - p.x, start.y - p.y) < 9 { turn?() }
+    }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { fold(0) }
+}
+
+final class PageStack: UIView {
+    private let left = PaperFold(forward: false)
+    private let right = PaperFold(forward: true)
+    private var pageID: UUID?
+    private var index = 0
+    private var board: Board?
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        clipsToBounds = true
+        addSubview(left)
+        addSubview(right)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        board?.frame = bounds
+        positionCorners()
+    }
+    func positionCorners() {
+        guard let rect = board?.backdrop.frame else { return }
+        let y = max(0, min(bounds.maxY, rect.maxY) - 40)
+        left.frame.origin = CGPoint(x: max(0, rect.minX), y: y)
+        right.frame.origin = CGPoint(x: min(bounds.maxX, rect.maxX) - 40, y: y)
+    }
+    func show(_ host: CanvasHost) {
+        let change = pageID != host.page.id
+        let previous = board
+        let forward = host.index > index
+        if change {
+            previous?.ink.delegate = nil
+            let fresh = Board(page: host.page, link: host.link, failure: host.failure)
+            fresh.frame = bounds
+            board = fresh
+            pageID = host.page.id
+        }
+        guard let board else { return }
+        board.saved = host.saved
+        board.update = host.update
+        board.open = host.open
+        board.edit = host.edit
+        board.backgroundColor = UIColor(rgb: host.palette.background)
+        board.backdrop.highlight = UIColor(rgb: host.palette.selection)
+        board.configure(host.tools, page: host.page, files: host.files)
+        left.isHidden = host.index == 0
+        right.isHidden = host.index + 1 >= host.count
+        let turn = host.turn
+        left.turn = { turn(-1) }
+        right.turn = { turn(1) }
+        if change {
+            board.layoutIfNeeded()
+            if let previous, host.index != index, window != nil, !UIAccessibility.isReduceMotionEnabled {
+                let curl: UIView.AnimationOptions = forward ? .transitionCurlUp : .transitionCurlDown
+                UIView.transition(with: self, duration: 0.46, options: [curl, .beginFromCurrentState]) {
+                    previous.removeFromSuperview()
+                    self.insertSubview(board, at: 0)
+                }
+            } else {
+                previous?.removeFromSuperview()
+                insertSubview(board, at: 0)
+            }
+            positionCorners()
+        }
+        index = host.index
+    }
+}
+
 struct CanvasHost: UIViewRepresentable {
+    let index: Int
+    let count: Int
+    let turn: (Int) -> Void
+    @Environment(\.palette) var palette
     let page: Leaf
     let files: [Material]
     let tools: Tools
@@ -337,12 +506,6 @@ struct CanvasHost: UIViewRepresentable {
     let open: (UUID) -> Void
     let edit: (Element) -> Void
     let failure: (Error) -> Void
-    func makeUIView(context: Context) -> Board { Board(page: page, link: link, failure: failure) }
-    func updateUIView(_ board: Board, context: Context) {
-        board.saved = saved
-        board.update = update
-        board.open = open
-        board.edit = edit
-        board.configure(tools, page: page, files: files)
-    }
+    func makeUIView(context: Context) -> PageStack { PageStack(frame: .zero) }
+    func updateUIView(_ stack: PageStack, context: Context) { stack.show(self) }
 }

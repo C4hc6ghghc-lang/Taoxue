@@ -118,6 +118,7 @@ struct DayPoint: Identifiable {
     var seconds: Double
 }
 struct Statistics: View {
+    @Environment(\.palette) private var colors
     @EnvironmentObject var store: Store
     @State private var period = 0
     @State private var editing: Study?
@@ -147,12 +148,12 @@ struct Statistics: View {
                         VStack(alignment: .leading, spacing: 11) {
                             Text(duration(stats.total)).font(.title.bold()).monospacedDigit()
                             Text("\(stats.records.count) 次专注  ·  新增 \(stats.pages) 页")
-                            ProgressView(value: min(1, (daily.last?.seconds ?? 0) / Report.goal)).tint(.mint)
+                            ProgressView(value: min(1, (daily.last?.seconds ?? 0) / Report.goal)).tint(.white)
                             Text("今日目标  \(duration(daily.last?.seconds ?? 0)) / 6 小时").font(.caption)
                         }.padding(22).frame(maxWidth: .infinity, alignment: .leading).foregroundStyle(.white)
                             .background(
                                 LinearGradient(
-                                    colors: [.sea, Color(uiColor: UIColor(rgb: 0x103849))],
+                                    colors: [colors.accent, Color(white: 0.25)],
                                     startPoint: .topLeading, endPoint: .bottomTrailing),
                                 in: RoundedRectangle(cornerRadius: 22))
                         Button {
@@ -164,13 +165,13 @@ struct Statistics: View {
                         } label: {
                             Label("一键总结 · 今天", systemImage: "sparkles").frame(maxWidth: .infinity).padding(6)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(TaoButton(selected: true))
                         charts(stats)
                         Text("近七日 · 小时").font(.headline)
                         Chart(daily) { d in
                             LineMark(x: .value("日期", d.id, unit: .day), y: .value("小时", d.seconds / 3600)).symbol(
                                 .circle
-                            ).foregroundStyle(Color.sea)
+                            ).foregroundStyle(colors.accent)
                             RuleMark(y: .value("目标", 6)).foregroundStyle(.orange.opacity(0.5))
                         }.frame(height: 160)
                         if !stats.files.isEmpty { Text("资料 · " + stats.files.sorted().joined(separator: "、")) }
@@ -189,12 +190,12 @@ struct Statistics: View {
                                         "有效 " + duration(s.effective(now)) + " · 总计 "
                                             + duration((s.end ?? now).timeIntervalSince(s.start)))
                                 }.font(.footnote).frame(maxWidth: .infinity, alignment: .leading).padding()
-                                    .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14))
-                            }.buttonStyle(.plain)
+
+                            }.buttonStyle(TaoButton(compact: true, radius: 16))
                         }
                     }.padding(20).frame(maxWidth: 800)
                 }
-            }.navigationTitle("学习统计")
+            }.background(colors.page.ignoresSafeArea()).navigationTitle("学习统计")
                 .toolbar {
                     Button("计时", systemImage: "timer") { timer = true }
                     Button("补录") {

@@ -3,9 +3,13 @@ import SwiftUI
 import UIKit
 
 struct BookShelf: View {
+    @Environment(\.palette) private var colors
+    @State private var appearances = false
+    @State private var timer = false
     @EnvironmentObject var store: Store
     @State private var archived = false
     @State private var editing: Book?
+    @State private var created: Book?
     @State private var opened: Book?
     @State private var draft = true
     @State private var subject: Subject?
@@ -18,6 +22,7 @@ struct BookShelf: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 20) {
+                    if !archived { shortcuts }
                     Picker("空间", selection: $draft) {
                         Text("草稿纸").tag(true)
                         Text("笔记本").tag(false)
@@ -43,13 +48,18 @@ struct BookShelf: View {
                                 VStack(spacing: 12) {
                                     Image(systemName: "plus").font(.largeTitle.weight(.thin))
                                     Text(draft ? "新建草稿纸" : "新建笔记本").font(.subheadline)
-                                }.frame(maxWidth: .infinity).frame(height: 193)
-                                    .background(Color.sea.opacity(0.045))
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 15).stroke(
-                                            Color.sea.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [6, 4]))
+                                }.foregroundStyle(colors.icon).frame(maxWidth: .infinity).frame(height: 193)
+                                    .background(
+                                        LinearGradient(
+                                            colors: [colors.bar, colors.accent.opacity(0.065)],
+                                            startPoint: .topLeading, endPoint: .bottomTrailing),
+                                        in: RoundedRectangle(cornerRadius: 18)
                                     )
-                            }
+                                    .overlay(alignment: .topLeading) {
+                                        Image(systemName: draft ? "doc" : "book.closed")
+                                            .foregroundStyle(colors.accent.opacity(0.42)).padding(16)
+                                    }
+                            }.buttonStyle(TaoButton(compact: true, radius: 18))
                         }
                         ForEach(books) { book in
                             VStack(alignment: .leading, spacing: 6) {
@@ -57,7 +67,7 @@ struct BookShelf: View {
                                     opened = book
                                 } label: {
                                     Cover(book: book)
-                                }
+                                }.buttonStyle(TaoButton(compact: true, radius: 12))
                                 HStack {
                                     VStack(alignment: .leading) {
                                         Text(book.name).font(.headline).lineLimit(1)
@@ -75,18 +85,32 @@ struct BookShelf: View {
                             }
                         }
                     }
-                }.padding(22)
-            }.navigationTitle("涛学")
+                }.frame(maxWidth: 1100).padding(.horizontal, 18).padding(.bottom, 24)
+            }.background(colors.page.ignoresSafeArea()).navigationTitle("涛学")
+                .onChange(of: store.resumeID, initial: true) { _, id in resume(id) }
+                .onChange(of: store.tab) { _, tab in if tab == 0 { resume(store.resumeID) } }
+                .sheet(isPresented: $appearances) { AppearanceSettings(palette: $store.library.preferences.look) }
+                .sheet(isPresented: $timer) { TimerPanel() }
                 .toolbar {
+                    Button("外观", systemImage: "paintpalette") { appearances = true }
                     Button("完整备份", systemImage: "externaldrive.badge.plus") { store.export(nil) }
                 }
-                .sheet(item: $editing) { book in
+                .sheet(
+                    item: $editing,
+                    onDismiss: {
+                        if let created {
+                            opened = created
+                            self.created = nil
+                        }
+                    }
+                ) { book in
                     BookForm(book: book) { result in
                         if let b = store.book(result.id) {
                             b.wrappedValue = result
                         } else {
                             store.library.books.insert(result, at: 0)
                             store.use(result.name, kind: .newPage)
+                            created = result
                         }
                         draft = result.draft
                         archived = result.archived
@@ -98,8 +122,70 @@ struct BookShelf: View {
                 }
         }
     }
+    private func resume(_ id: UUID?) {
+        guard store.tab == 0, let id, let book = store.library.books.first(where: { $0.id == id }) else { return }
+        store.resumeID = nil
+        opened = book
+    }
+    var shortcuts: some View {
+        VStack(spacing: 12) {
+            if let book = store.recent {
+                Button {
+                    opened = book
+                } label: {
+                    HStack(spacing: 15) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 12).fill(colors.accent).frame(width: 54, height: 65)
+                            if let school = book.pages[book.current].paper.school {
+                                Image(school.code + "Seal").resizable().scaledToFit().frame(width: 37, height: 37)
+                                    .padding(3).background(.white, in: Circle())
+                            } else {
+                                Image(systemName: "book.closed").font(.title2).foregroundStyle(colors.contrast)
+                            }
+                        }
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("继续上次书写").font(.caption).foregroundStyle(colors.ink.opacity(0.62))
+                            Text(book.name).font(.headline).lineLimit(1).foregroundStyle(colors.ink)
+                            Text("第 \(book.current+1) 页  /  共 \(book.pages.count) 页").font(
+                                .caption.monospacedDigit())
+                        }
+                        Spacer()
+                        Image(systemName: "arrow.up.right").font(.headline)
+                    }.padding(16)
+                }.buttonStyle(TaoButton(compact: true, radius: 23))
+            }
+            HStack(spacing: 9) {
+                Button {
+                    timer = true
+                } label: {
+                    if let session = store.library.journal.active {
+                        TimelineView(.periodic(from: .now, by: 1)) { tick in
+                            Label(
+                                clockText(session.effective(tick.date)),
+                                systemImage: session.running ? "timer" : "pause"
+                            )
+                            .monospacedDigit().frame(maxWidth: .infinity)
+                        }
+                    } else {
+                        Label("计时", systemImage: "timer").frame(maxWidth: .infinity)
+                    }
+                }.buttonStyle(TaoButton(selected: true))
+                Button {
+                    store.tab = 2
+                } label: {
+                    Label("专注", systemImage: "sun.horizon").frame(maxWidth: .infinity)
+                }
+                Button {
+                    store.tab = 1
+                } label: {
+                    Label("资料", systemImage: "books.vertical").frame(maxWidth: .infinity)
+                }
+            }.font(.subheadline.weight(.medium)).lineLimit(1).minimumScaleFactor(0.65)
+        }
+    }
 }
 struct Cover: View {
+    @Environment(\.palette) private var colors
     let book: Book
     var body: some View {
         ZStack {
@@ -111,8 +197,8 @@ struct Cover: View {
             } else {
                 LinearGradient(
                     colors: book.draft
-                        ? [Color.sea, Color(uiColor: UIColor(rgb: 0x0C454D))]
-                        : [Color(uiColor: UIColor(rgb: 0x536FAD)), Color(uiColor: UIColor(rgb: 0x182F58))],
+                        ? [Color(white: 0.34), Color(white: 0.065)]
+                        : [colors.accent, Color(white: 0.22)],
                     startPoint: .topLeading, endPoint: .bottomTrailing)
                 VStack(alignment: .leading, spacing: 12) {
                     Text(book.draft ? "DRAFT" : "NOTES").font(.caption2.weight(.bold)).tracking(2)
@@ -186,14 +272,14 @@ struct Contents: View {
                                 book.current = i
                                 dismiss()
                             }
-                            .buttonStyle(.bordered).tint(i == book.current ? Color.sea : .gray)
+                            .buttonStyle(TaoButton(selected: i == book.current))
                             TextField(
                                 "第 \(i+1) 页", text: Binding(get: { p.title }, set: { book.pages[i].title = $0 }))
                             Button {
                                 book.pages[i].star.toggle()
                             } label: {
                                 Image(systemName: p.star ? "bookmark.fill" : "bookmark")
-                            }.buttonStyle(.borderless)
+                            }.buttonStyle(TaoButton())
                             if book.draft {
                                 Menu {
                                     ForEach(store.library.books.filter { !$0.draft }) { target in

@@ -1,21 +1,41 @@
-# 涛学素材记录
+# 涛学 1.1 素材记录
 
-工程所用图片均位于 Taoxue/Assets.xcassets。图标以海浪、书页和朝阳为主题生成。小橘在 Companion.swift 中由 SpriteKit 绘制，肢体、眼睑、尾巴、书本和铅笔分别控制。粒子与天气在应用内绘制。
+## 校园和小橘
 
-## 校门场景
+专注房间通过 SceneKit 从四份 TXM1 数据加载立体网格。金属、窗户、水面、枝叶、砖石、灯具和校名使用独立材质批次。选校卡片上的三张 JPEG 是从网格渲染的缩略图，只在进入场景之前使用。草稿纸抬头、校门标牌和选校卡片使用相同的校名笔形。
 
-依据下列照片参考生成动漫插画，进行了构图重绘、光照与植被调整。照片未直接打包。插画属于艺术化处理，不保证与现场每个建筑细节或文字完全一致。相应插画按下列许可提供，许可说明不延伸到本工程代码及校徽。
+| 模型 | 三角形 | 参考资料 |
+| --- | ---: | --- |
+| 复旦邯郸 | 38,650 | [邯郸校门外观](https://commons.wikimedia.org/wiki/File:FuDanUni.jpg) |
+| 交大徐汇 | 104,600 | [徐汇校门与石狮](https://commons.wikimedia.org/wiki/File:SJTU_Xuhui_Campus_Gate.JPG) |
+| 浙大紫金港 | 42,896 | [紫金港南门](https://commons.wikimedia.org/wiki/File:South_Gate_of_Zhejiang_University_Zijingang_Campus.jpg) |
+| 小橘 | 75,836 | 原创橘白幼猫。身体以连续距离场成形，使用 26 根骨骼、每个顶点最多四个关节权重，尾巴使用九节曲线骨链。 |
 
-|插画|照片来源与作者|许可|
-|---|---|---|
-|fd · 复旦大学江湾校区|[MNXANL](https://commons.wikimedia.org/wiki/File:201704_Gate_of_Fudan_University_Jiangwan_Campus.jpg)|[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)|
-|sj · 上海交通大学徐汇校区|[Jucember](https://commons.wikimedia.org/wiki/File:SJTU_Xuhui_Campus_Gate.JPG)|[CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)|
-|zj · 浙江大学玉泉校区|[Peter Potrowl](https://commons.wikimedia.org/wiki/File:Yuquan_campus_30.jpg)|[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)|
+模型按公开照片和用户提供的微缩景观风格参考制作。照片未打包进应用。尺寸、路面、树木、道具与远处楼房有艺术化取舍，未经实地测绘。小橘使用程序着色的条纹、绒面纹理、立体五官和书本、铅笔模型。角色与动作均独立制作。
 
-## 校徽
+## 校名与校徽
 
-以下公开文件由 SVG 转换成 PNG，用于大学信笺抬头和中央水印。校名使用系统字体排版。校徽、校名及有关标识的权利归各自权利人所有。本工程未获得院校背书或商业使用许可。对外分发前请核实授权和校方规范。
+使用校方展示的标准字，裁去多余留白并保留字迹轮廓。英文校名另行排版。校徽沿用原工程资源，作为抬头与水印。
 
-- [复旦大学](https://upload.wikimedia.org/wikipedia/commons/4/44/Fudan_University_Logo.svg)
-- [上海交通大学](https://upload.wikimedia.org/wikipedia/zh/d/d5/SJTU_emblem.svg)
-- [浙江大学](https://upload.wikimedia.org/wikipedia/en/1/16/Zhejiang_University_Logo.svg)
+| 学校 | 校名字样 | 校徽 |
+| --- | --- | --- |
+| 复旦大学 | [复旦大学标识系统](https://www.fudan.edu.cn/bsxt/list.htm) · [标准字原图](https://www.fudan.edu.cn/_upload/article/images/8b/14/0021a9024c508f60cebe54801f06/e7dbe702-22d8-4469-aa43-f72a20681a02.png) | [SVG 来源](https://upload.wikimedia.org/wikipedia/commons/4/44/Fudan_University_Logo.svg) |
+| 上海交通大学 | [视觉形象识别系统 A2-03 标准字墨稿](https://vi.sjtu.edu.cn/index.php/articles/base/2) | [SVG 来源](https://upload.wikimedia.org/wikipedia/zh/d/d5/SJTU_emblem.svg) |
+| 浙江大学 | [浙江大学校名](https://www.zju.edu.cn/xm/list.htm) · [原图](https://www.zju.edu.cn/_upload/tpl/0b/bf/3007/template3007/static/media/name.3c75b9de357a403a9e65.png) | [SVG 来源](https://upload.wikimedia.org/wikipedia/en/1/16/Zhejiang_University_Logo.svg) |
+
+校徽、校名及相关标识的权利归各自权利人所有。公开的标识规范不代表院校背书或商业许可。对外分发前应核实校方要求。
+
+## 本地资源制作
+
+源文件位于 `ArtSource`，最终资源已放在 `Taoxue/Assets.xcassets`。Xcode 打包不依赖 Python 或 Blender。重新制作模型需要 Python、NumPy、SciPy、scikit-image 和 Pillow。预览脚本在 Blender 4.x 的 Cycles 中读取同一份数据。
+
+```sh
+python ArtSource/world.py
+python ArtSource/orange.py
+blender -b -P ArtSource/preview.py -- fdModel /tmp/handan.png -14 20
+blender -b -P ArtSource/preview.py -- sjModel /tmp/xuhui.png -14 20
+blender -b -P ArtSource/preview.py -- zjModel /tmp/zijingang.png -14 20
+blender -b -P ArtSource/preview.py -- Orange /tmp/orange.png -5 6
+```
+
+网格数据为小端序。TXM1 后接四字节清单长度、JSON 清单和分批网格。每个顶点包括位置、法线、UV 与 RGBA，每个三角形由三个 32 位索引组成。骨骼批次还包含四路 16 位关节编号和浮点权重。读取规则见 `Mesh.swift`，绑定、材质与灯光见 `Stage.swift`。离线预览与 iOS 的光照、阴影、颜色和抗锯齿可能有差异。

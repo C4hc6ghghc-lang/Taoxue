@@ -4,6 +4,13 @@ import UIKit
 
 @MainActor final class Store: ObservableObject {
     @Published var library = Library() { didSet { schedule() } }
+    @Published var tab = 0
+    @Published var resumeID: UUID?
+    var recent: Book? { library.books.first { $0.id == library.preferences.recentBook && !$0.archived } }
+    func resume(_ book: Book) {
+        resumeID = book.id
+        tab = 0
+    }
     @Published var error: String?
     @Published var bubble = ""
     @Published var hearts = false
@@ -98,9 +105,6 @@ extension Binding where Value == Int {
         Binding<Color>(
             get: { Color(uiColor: UIColor(rgb: wrappedValue)) }, set: { wrappedValue = UIColor($0).rgb })
     }
-}
-extension Color {
-    static let sea = Color(red: 0.04, green: 0.46, blue: 0.45)
 }
 struct Adjust: View {
     let name: String

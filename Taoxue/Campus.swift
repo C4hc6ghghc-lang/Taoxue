@@ -13,24 +13,23 @@ extension Render {
         logo?.draw(
             in: CGRect(x: w * p.markX - length / 2, y: h * p.markY - length / 2, width: length, height: length),
             blendMode: .normal, alpha: p.markOpacity)
-        let title = school.rawValue as NSString
+        guard
+            let title = UIImage(named: school.code + "Title")?.withTintColor(color, renderingMode: .alwaysOriginal)
+        else { return 146 * u }
+        let a = 54 * u * title.size.width / title.size.height
         let subtitle = school.english as NSString
-        let font = UIFont(name: "STKaitiSC-Bold", size: 39 * u) ?? .systemFont(ofSize: 36 * u, weight: .bold)
-        let attr: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color, .kern: 4 * u]
         let sub: [NSAttributedString.Key: Any] = [
             .font: UIFont(name: "TimesNewRomanPS-BoldMT", size: 12 * u) ?? .systemFont(ofSize: 12 * u),
             .foregroundColor: color, .kern: u,
         ]
-        let a = title.size(withAttributes: attr).width
         let b = subtitle.size(withAttributes: sub).width
         let left = (w - max(a, b) - 92 * u) / 2
         let mid = left + 92 * u + max(a, b) / 2
         logo?.draw(in: CGRect(x: left, y: 29 * u, width: 76 * u, height: 76 * u))
-        title.draw(at: CGPoint(x: mid - a / 2, y: 31 * u), withAttributes: attr)
-        subtitle.draw(at: CGPoint(x: mid - b / 2, y: 81 * u), withAttributes: sub)
+        title.draw(in: CGRect(x: mid - a / 2, y: 24 * u, width: a, height: 54 * u))
+        subtitle.draw(at: CGPoint(x: mid - b / 2, y: 87 * u), withAttributes: sub)
         c.setFillColor(color.cgColor)
-        c.fill(CGRect(x: w * 0.053, y: 123 * u, width: w * 0.894, height: 2.4 * u))
-        c.fill(CGRect(x: w * 0.053, y: 128 * u, width: w * 0.894, height: 0.8 * u))
+        c.fill(CGRect(x: w * 0.053, y: 123 * u, width: w * 0.894, height: 1.8 * u))
         return 146 * u
     }
 }
@@ -74,69 +73,39 @@ struct Floating<Content: View>: View {
         }
     }
 }
-struct WeatherLayer: View {
-    let weather: Weather
-    var body: some View {
-        if weather != .sun {
-            let snow = weather == .snow
-            TimelineView(.animation(minimumInterval: 1 / 24)) { tick in
-                Canvas { context, size in
-                    let time = tick.date.timeIntervalSinceReferenceDate
-                    for i in 1...130 {
-                        let k = Double(i)
-                        let speed = (snow ? 30.0 : 420.0) + Double(i % 7) * (snow ? 5 : 40)
-                        let y = (time * speed + 133 * k).truncatingRemainder(dividingBy: size.height + 25)
-                        let x = (k * 173 + 30 * sin(k + time * 0.7) - (snow ? 0 : y * 0.16)).truncatingRemainder(
-                            dividingBy: size.width + 10)
-                        let rect = CGRect(x: x, y: y, width: Double(i % 4 + 2), height: Double(i % 4 + 2))
-                        if snow {
-                            context.fill(Path(ellipseIn: rect), with: .color(.white.opacity(0.8)))
-                        } else {
-                            var path = Path()
-                            path.move(to: CGPoint(x: x, y: y))
-                            path.addLine(to: CGPoint(x: x - 3, y: y + 19))
-                            context.stroke(path, with: .color(.white.opacity(0.45)), lineWidth: 1)
-                        }
-                    }
-                }
-            }.allowsHitTesting(false)
+extension Campus {
+    var place: String {
+        switch self {
+        case .fd: "邯郸校区"
+        case .sj: "徐汇校区"
+        case .zj: "紫金港校区"
         }
     }
 }
-struct Landscape: View {
-    let campus: Campus
+
+private struct Sky: View {
     let light: Light
     let weather: Weather
-    var tint: Color {
-        switch light {
-        case .day: .clear
-        case .dawn: Color(uiColor: UIColor(rgb: 0xFFE5C0)).opacity(0.25)
-        case .dusk: Color(uiColor: UIColor(rgb: 0xFF8349)).opacity(0.45)
-        case .night: Color(uiColor: UIColor(rgb: 0x0D2052)).opacity(0.75)
-        }
-    }
     var body: some View {
-        GeometryReader { geo in
-            ZStack {
-                Image(campus.code).resizable().scaledToFill().frame(width: geo.size.width, height: geo.size.height)
-                    .clipped()
-                    .saturation(weather == .sun ? 1 : 0.49)
-                    .brightness(light == .night ? -0.22 : 0)
-                LinearGradient(colors: [tint, tint.opacity(0.5), tint], startPoint: .top, endPoint: .bottom)
-                if light == .night || light == .dusk {
-                    RadialGradient(
-                        colors: [.yellow.opacity(0.25), .clear], center: UnitPoint(x: 0.5, y: 0.61),
-                        startRadius: 1, endRadius: 180
-                    ).blendMode(.screen)
-                }
-                if weather == .rain { Color.indigo.opacity(0.23) }
-                if weather == .snow { Color.white.opacity(0.27) }
-                WeatherLayer(weather: weather)
-            }
-        }.ignoresSafeArea().allowsHitTesting(false)
+        let hues: [Int]
+        switch light {
+        case .dawn: hues = [0x9AC8E4, 0xFFEECD, 0xF9C0A7]
+        case .day: hues = [0x92D2F7, 0xE1F4FE, 0xBDDFE5]
+        case .dusk: hues = [0x696DAD, 0xFFBE91, 0xD88A72]
+        case .night: hues = [0x070D27, 0x253B66, 0x111938]
+        }
+        return LinearGradient(
+            colors: hues.map { Color(uiColor: UIColor(rgb: $0)) }, startPoint: .top, endPoint: .bottom
+        )
+        .overlay(
+            weather == .rain
+                ? Color.indigo.opacity(0.24) : (weather == .snow ? Color.white.opacity(0.34) : Color.clear)
+        )
+        .ignoresSafeArea()
     }
 }
 struct FocusView: View {
+    @Environment(\.palette) private var colors
     @EnvironmentObject var store: Store
     @State private var campus: Campus?
     @State private var burst = false
@@ -150,7 +119,11 @@ struct FocusView: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
-                        Text("你要进入哪一所大学？").font(.title.bold()).padding(.vertical, 14)
+                        HStack {
+                            Text("专注").font(.largeTitle.bold())
+                            Spacer()
+                            Button("计时", systemImage: "timer") { timer = true }
+                        }.padding(.top, 12)
                         ForEach(Campus.allCases, id: \.self) { school in
                             Button {
                                 burst = true
@@ -159,30 +132,35 @@ struct FocusView: View {
                             } label: {
                                 ZStack(alignment: .bottomLeading) {
                                     GeometryReader { size in
-                                        Image(school.code).resizable().scaledToFill().frame(
+                                        Image(school.code).resizable().scaledToFit().frame(
                                             width: size.size.width, height: size.size.height
-                                        ).clipped()
+                                        ).background(Color(uiColor: UIColor(rgb: 0xc5d7e6))).clipped()
                                     }
                                     LinearGradient(
                                         colors: [.clear, .black.opacity(0.67)], startPoint: .center,
                                         endPoint: .bottom)
                                     HStack {
                                         VStack(alignment: .leading) {
-                                            Text(school.rawValue).font(.title2.bold())
+                                            HStack(alignment: .lastTextBaseline) {
+                                                Image(school.code + "Title").renderingMode(.template).resizable()
+                                                    .scaledToFit().frame(height: 34)
+                                                Text(school.place).font(.caption.weight(.semibold))
+                                            }
                                             Text(school.english).font(.caption2).tracking(1)
                                         }
                                         Spacer()
                                         Image(systemName: "arrow.up.right.circle.fill").font(.title)
                                     }.foregroundStyle(.white).padding(17)
-                                }.frame(height: 186).clipShape(RoundedRectangle(cornerRadius: 21))
-                            }.buttonStyle(.plain)
+                                }.frame(height: 233).clipShape(RoundedRectangle(cornerRadius: 23))
+                            }.buttonStyle(TaoButton(compact: true, radius: 23)).accessibilityLabel(
+                                school.rawValue + school.place)
                         }
-                    }.padding(.horizontal, 20).frame(maxWidth: 760)
+                    }.padding(.horizontal, 20).padding(.bottom).frame(maxWidth: 760)
                 }
             }
             if campus == nil && store.hearts { Celebration().allowsHitTesting(false) }
             if burst { BurstView(point: CGPoint(x: 0.5, y: 0.5), kind: .gather).allowsHitTesting(false) }
-        }.sheet(isPresented: $timer) { TimerPanel() }
+        }.background(colors.page.ignoresSafeArea()).sheet(isPresented: $timer) { TimerPanel() }
     }
 }
 struct FocusRoom: View {
@@ -191,11 +169,15 @@ struct FocusRoom: View {
     @Binding var options: Preferences
     @Binding var timer: Bool
     var leave: () -> Void
-    @State private var notes = false
-    @State private var files = false
     var body: some View {
         ZStack {
-            Landscape(campus: campus, light: options.light, weather: options.weather)
+            Sky(light: options.light, weather: options.weather).animation(
+                .easeInOut(duration: 0.68), value: options.light)
+            Landscape(
+                campus: campus, light: options.light, weather: options.weather, visible: store.tab == 2 && !timer
+            )
+            .id(campus)
+            .shadow(color: .black.opacity(0.19), radius: 18, x: 1, y: 16)
             TimelineView(.periodic(from: .now, by: 1)) { tick in
                 ZStack {
                     if options.clock.visible {
@@ -214,11 +196,11 @@ struct FocusRoom: View {
                                     Label(
                                         s.subject.rawValue + "  " + clockText(s.effective(tick.date)),
                                         systemImage: s.running ? "timer" : "pause.fill"
-                                    ).monospacedDigit().panel()
+                                    ).monospacedDigit()
                                 } else {
-                                    Label("开始学习", systemImage: "play.fill").panel()
+                                    Label("开始学习", systemImage: "play.fill")
                                 }
-                            }.buttonStyle(.plain)
+                            }.buttonStyle(TaoButton())
                         }
                     }
                     if options.exam.visible {
@@ -228,26 +210,30 @@ struct FocusRoom: View {
                     }
                 }
             }
-            Companion(layout: $options.cat, writing: false)
+            Companion(layout: $options.cat, writing: false, paused: timer)
             VStack {
                 HStack {
-                    Button(action: leave) { Label(campus.rawValue, systemImage: "chevron.left") }
+                    Button(action: leave) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "chevron.left")
+                            Image(campus.code + "Title").renderingMode(.template).resizable().scaledToFit().frame(
+                                height: 27)
+                        }
+                    }.accessibilityLabel("离开" + campus.rawValue)
                     Spacer()
                     Button("计时", systemImage: "timer") { timer = true }.labelStyle(.iconOnly)
                     optionsMenu
-                }.panel()
+                }
                 Spacer()
-                HStack(spacing: 26) {
-                    Button("书桌", systemImage: "book") { notes = true }
-                    Button("资料库", systemImage: "books.vertical") { files = true }
-                }.panel()
-            }.padding()
-        }.fullScreenCover(isPresented: $notes) {
-            VStack(spacing: 0) {
-                Button("返回专注") { notes = false }.padding(.top)
-                BookShelf()
-            }
-        }.sheet(isPresented: $files) { LibraryView() }
+                HStack(spacing: 10) {
+                    Button("书桌", systemImage: "book") { store.tab = 0 }
+                    if let recent = store.recent {
+                        Button("续写", systemImage: "pencil.tip") { store.resume(recent) }
+                    }
+                    Button("资料库", systemImage: "books.vertical") { store.tab = 1 }
+                }.font(.subheadline.weight(.medium))
+            }.padding(.horizontal, 14).padding(.vertical, 8)
+        }
     }
     var optionsMenu: some View {
         Menu {
@@ -262,7 +248,7 @@ struct FocusRoom: View {
             Toggle("高考倒计时", isOn: $options.exam.visible)
             Toggle("小橘", isOn: $options.cat.visible)
         } label: {
-            Image(systemName: "slider.horizontal.3").padding(.leading, 14)
+            Image(systemName: "slider.horizontal.3").accessibilityLabel("场景设置")
         }
     }
     func remaining(_ date: Date) -> Int {
@@ -270,11 +256,5 @@ struct FocusRoom: View {
         c.timeZone = TimeZone(identifier: "Asia/Shanghai")!
         let goal = c.date(from: DateComponents(year: 2027, month: 6, day: 7))!
         return max(0, c.dateComponents([.day], from: c.startOfDay(for: date), to: goal).day ?? 0)
-    }
-}
-extension View {
-    func panel() -> some View {
-        padding(.horizontal, 17).padding(.vertical, 12).foregroundStyle(.white)
-            .background(.black.opacity(0.42), in: RoundedRectangle(cornerRadius: 21))
     }
 }

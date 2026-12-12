@@ -1,4 +1,4 @@
-import SpriteKit
+import SceneKit
 import SwiftUI
 import UIKit
 
@@ -6,210 +6,155 @@ enum BurstKind { case gather, scatter, hearts }
 struct BurstView: View {
     let point: CGPoint
     let kind: BurstKind
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    @State private var start = Date()
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 40)) { tick in
+        TimelineView(.animation(minimumInterval: 1 / 60)) { tick in
             Canvas { context, size in
-                let t = min(1, max(0, tick.date.timeIntervalSince(start) / (kind == .hearts ? 2.4 : 0.82)))
-                guard t < 1 else { return }
-                let colors: [Color] = [.white, .mint, .yellow, .cyan, .pink, .orange]
-                for i in 0..<80 {
-                    let k = Double(i)
-                    let a = k * 2.4
-                    let r = (kind == .gather ? pow(1 - t, 2) : 1 - pow(1 - t, 2)) * (40 + Double(i % 15) * 7)
-                    let x = size.width * point.x + r * cos(a + t)
-                    let y = size.height * point.y + r * sin(a + t) - (kind == .hearts ? t * 70 : 0)
-                    let s = (2 + Double(i % 4)) * sin(.pi * t)
-                    if kind == .hearts {
-                        if i % 3 == 0 {
-                            context.opacity = sin(.pi * t)
-                            context.draw(
-                                Text("♥").font(.system(size: 19)).foregroundColor(i % 2 == 0 ? .pink : .red),
-                                at: CGPoint(x: x, y: y))
-                        }
-                    } else {
-                        context.fill(
-                            Path(ellipseIn: CGRect(x: x, y: y, width: s, height: s)), with: .color(colors[i % 6]))
-                    }
+                let duration = kind == .hearts ? 2.4 : 0.82
+                let time = tick.date.timeIntervalSince(start) / duration
+                guard time >= 0 && time < 1 && !reduce else { return }
+                let origin = CGPoint(x: size.width * point.x, y: size.height * point.y)
+                paint(&context, origin, time)
+            }
+        }.allowsHitTesting(false).accessibilityHidden(true)
+    }
+    private func paint(_ context: inout GraphicsContext, _ center: CGPoint, _ t: Double) {
+        let colors: [Color] = [.white, .orange, .yellow, .pink, .white, .cyan]
+        let hearts = kind == .hearts
+        let extent = kind == .gather ? (1 - t) * (1 - t) : t * (2 - t)
+        let r = 13 + extent * 72
+        context.stroke(
+            Path(ellipseIn: CGRect(x: center.x - r, y: center.y - r, width: 2 * r, height: 2 * r)),
+            with: .color(Color.white.opacity(0.55 * sin(.pi * t))), lineWidth: 1.8)
+        for i in 0..<(hearts ? 48 : 68) {
+            let k = Double(i)
+            let u = (t - Double(i % 9) * 0.024) / 0.80
+            guard u > 0 && u < 1 else { continue }
+            let v = kind == .gather ? 1 - u : u
+            let angle = k * 2.39996 + v * 1.37
+            let radius = (1 - pow(1 - v, 3)) * (33 + Double(i % 13) * 8)
+            let x = center.x + cos(angle) * radius
+            let y = center.y + sin(angle) * radius * 0.79 - (hearts ? u * 138 : u * 14)
+            let dot = CGPoint(x: x, y: y)
+            let edge = sin(u * .pi)
+            let s = (2.3 + Double(i % 5)) * edge
+            let hue = colors[i % colors.count]
+            context.opacity = edge
+            if hearts && i % 2 == 0 {
+                context.draw(
+                    Text("♥").font(.system(size: 10 + s * 2.4)).foregroundColor(i % 4 == 0 ? .pink : .red), at: dot
+                )
+            } else if i % 3 == 0 {
+                let halo = CGRect(x: x - s * 1.8, y: y - s * 1.8, width: s * 3.6, height: s * 3.6)
+                let fade = Gradient(colors: [hue.opacity(0.9), hue.opacity(0)])
+                context.fill(
+                    Path(ellipseIn: halo),
+                    with: .radialGradient(fade, center: dot, startRadius: 0, endRadius: s * 1.8))
+                var star = Path()
+                for j in 0..<8 {
+                    let a = Double(j) * Double.pi / 4 + u
+                    let d = j % 2 == 0 ? s : s * 0.22
+                    let p = CGPoint(x: x + d * cos(a), y: y + d * sin(a))
+                    if j == 0 { star.move(to: p) } else { star.addLine(to: p) }
                 }
+                star.closeSubpath()
+                context.fill(star, with: .color(.white))
+            } else {
+                let tail = CGPoint(x: x + sin(angle) * s * 1.45, y: y - cos(angle) * s * 1.45)
+                var path = Path()
+                path.move(to: tail)
+                path.addLine(to: dot)
+                context.stroke(
+                    path,
+                    with: .linearGradient(
+                        Gradient(colors: [hue.opacity(0), hue]), startPoint: tail, endPoint: dot),
+                    style: StrokeStyle(lineWidth: s * 0.56, lineCap: .round))
             }
         }
     }
-    @State private var start = Date()
 }
 
-private enum Pose { case sit, read, write, walk, sleep, yawn, stretch, happy, held, party }
-final class OrangeScene: SKScene {
-    private let bodyNode = SKNode(), head = SKNode(), tail = SKNode()
-    private let left = SKNode(), right = SKNode(), eyes = SKNode(), lids = SKNode()
-    private let book = SKNode(), pencil = SKNode(), mouth = SKNode()
-    private var pose = Pose.sit, nextPoseTime = 0.0, since = 0.0, time = 0.0
-    private let orange = 0xFFAA47, cream = 0xFFF1CD, stripe = 0xD96D21, brown = 0x5E351C
-    var writing = false, studying = false
-    init(petSize: CGSize = CGSize(width: 200, height: 210)) {
-        super.init(size: petSize)
-        scaleMode = .aspectFit
-        backgroundColor = .clear
-        build()
-    }
-    required init?(coder: NSCoder) { fatalError() }
-    @discardableResult private func oval(
-        _ parent: SKNode, _ x: Double, _ y: Double, _ w: Double, _ h: Double, _ fill: Int, _ border: Double = 0
-    ) -> SKShapeNode {
-        let node = SKShapeNode(ellipseOf: CGSize(width: w, height: h))
-        node.fillColor = UIColor(rgb: fill)
-        node.strokeColor = UIColor(rgb: brown)
-        node.lineWidth = border
-        node.position = CGPoint(x: x, y: y)
-        parent.addChild(node)
-        return node
-    }
-    private func line(
-        _ parent: SKNode, _ a: CGPoint, _ b: CGPoint, _ through: CGPoint, _ color: Int, _ width: Double
-    ) {
-        let path = CGMutablePath()
-        path.move(to: a)
-        path.addQuadCurve(to: b, control: through)
-        let node = SKShapeNode(path: path)
-        node.lineCap = .round
-        node.strokeColor = UIColor(rgb: color)
-        node.lineWidth = width
-        parent.addChild(node)
-    }
-    private func ear(_ direction: Double, _ inner: Bool) {
-        let path = CGMutablePath()
-        let d = direction
-        let inset = inner ? 7.0 : 0.0
-        path.move(to: CGPoint(x: d * (13 + inset), y: 28))
-        path.addQuadCurve(
-            to: CGPoint(x: d * (45 - inset), y: 55 - inset), control: CGPoint(x: d * 39, y: 66 - inset))
-        path.addQuadCurve(to: CGPoint(x: d * (50 - inset), y: 15), control: CGPoint(x: d * (53 - inset), y: 41))
-        path.closeSubpath()
-        let node = SKShapeNode(path: path)
-        node.fillColor = UIColor(rgb: inner ? 0xFFAC9A : orange)
-        node.lineWidth = inner ? 0 : 2.6
-        node.strokeColor = UIColor(rgb: brown)
-        head.addChild(node)
-    }
-    private func build() {
-        oval(self, 100, 20, 133, 19, 0x442617).alpha = 0.18
-        addChild(bodyNode)
-        bodyNode.addChild(tail)
-        tail.position = CGPoint(x: 28, y: 5)
-        let a = CGPoint.zero
-        let b = CGPoint(x: 38, y: 47)
-        let c = CGPoint(x: 69, y: 2)
-        line(tail, a, b, c, brown, 22)
-        line(tail, a, b, c, orange, 17)
-        oval(tail, 42, 17, 17, 8, stripe).zRotation = -0.7
-        oval(tail, 45, 30, 17, 8, stripe)
-        oval(tail, 38, 47, 17, 17, cream)
-        oval(bodyNode, 0, 34, 82, 80, orange, 2.5)
-        oval(bodyNode, 0, 29, 54, 59, cream)
-        for d in [-1.0, 1.0] {
-            oval(bodyNode, d * 28, 4, 32, 20, cream, 2.3)
-            ear(d, false)
-            ear(d, true)
-        }
-        bodyNode.addChild(head)
-        oval(head, 0, 0, 113, 89, orange, 2.6)
-        oval(head, 0, -18, 90, 50, cream)
-        for d in [-1.0, 1.0] {
-            oval(head, 16 * d, 33, 8, 17, stripe).zRotation = -d * 0.36
-            oval(head, d * 35, -12, 19, 10, 0xFFAE88).alpha = 0.87
-            oval(eyes, d * 22, 1, 16, 21, brown)
-            oval(eyes, d * 22 - 2, 6, 6, 7, 0xFFFFFF)
-            oval(eyes, d * 22 + 2, -4, 3, 3, 0xE6AC55)
-            line(lids, CGPoint(x: d * 14, y: 0), CGPoint(x: d * 30, y: 1), CGPoint(x: d * 22, y: 10), brown, 3)
-            for i in 0...1 {
-                let y = -6.0 - Double(i) * 9
-                line(
-                    head, CGPoint(x: d * 45, y: y), CGPoint(x: d * 61, y: y + 3 - Double(i) * 6),
-                    CGPoint(x: d * 55, y: y), brown, 1.6)
-            }
-            line(head, CGPoint(x: 0, y: -12), CGPoint(x: d * 9, y: -13), CGPoint(x: d * 4, y: -20), brown, 2.4)
-        }
-        head.addChild(eyes)
-        head.addChild(lids)
-        oval(head, 0, 34, 9, 21, stripe)
-        oval(head, 0, -10, 10, 7, brown)
-        head.addChild(mouth)
-        oval(mouth, 0, -21, 14, 16, brown)
-        oval(mouth, 0, -25, 9, 5, 0xFF8276)
-        bodyNode.addChild(book)
-        for d in [-1.0, 1.0] {
-            let cover = SKShapeNode(rectOf: CGSize(width: 40, height: 31), cornerRadius: 4)
-            cover.position = CGPoint(x: d * 19, y: 18)
-            cover.zRotation = d * 0.21
-            cover.fillColor = UIColor(rgb: 0x198E86)
-            cover.strokeColor = UIColor(rgb: brown)
-            cover.lineWidth = 2
-            book.addChild(cover)
-            line(cover, CGPoint(x: -15, y: 13), CGPoint(x: 15, y: 13), CGPoint(x: 0, y: 14), cream, 3)
-            let paw = d < 0 ? left : right
-            bodyNode.addChild(paw)
-            oval(paw, 0, 0, 20, 23, cream, 2)
-        }
-        right.addChild(pencil)
-        line(pencil, CGPoint(x: -9, y: -7), CGPoint(x: 12, y: 26), CGPoint(x: 3, y: 10), brown, 6)
-        line(pencil, CGPoint(x: -6, y: -3), CGPoint(x: 12, y: 26), CGPoint(x: 4, y: 11), 0xFFD44D, 4)
-    }
-    private func play(_ new: Pose, _ seconds: Double) {
-        pose = new
-        since = time
-        nextPoseTime = time + seconds
+@MainActor final class PetState: ObservableObject {
+    var writing = false
+    var studying = false
+    fileprivate var pose = Pose.sit
+    fileprivate var since = CACurrentMediaTime()
+    fileprivate var until = CACurrentMediaTime() + 3
+    fileprivate func play(_ next: Pose, _ duration: Double) {
+        pose = next
+        since = CACurrentMediaTime()
+        until = since + duration
     }
     func react(held: Bool = false, party: Bool = false) {
         play(held ? .held : (party ? .party : .happy), held ? 90 : (party ? 6 : 1.8))
     }
-    override func update(_ currentTime: TimeInterval) {
-        if time == 0 && nextPoseTime > 0 {
-            since = currentTime
-            nextPoseTime += currentTime
-        }
-        time = currentTime
-        if time >= nextPoseTime {
-            var choices: [Pose] = [.sit, .walk, .yawn, .stretch]
-            if studying { choices += [.read, .write, .read] } else { choices += [.sleep, .sit] }
-            if writing { choices += [.write, .write] }
-            let new = choices.randomElement() ?? .sit
-            play(new, [.stretch, .yawn].contains(new) ? 2.6 : Double.random(in: 5...11))
-        }
-        let t = time - since
-        let breath = sin(time * 2.5)
-        let walk = pose == .walk
-        let jump = pose == .party || pose == .happy
-        let sleep = pose == .sleep
-        let held = pose == .held
-        let stretch = pose == .stretch
-        let busy = pose == .read || pose == .write
-        let stride = walk ? sin(t * 10) : 0
-        bodyNode.position = CGPoint(
-            x: 100 + (walk ? sin(t * 1.4) * 18 : 0), y: 25 + (jump ? abs(sin(t * 7)) * 22 : abs(stride) * 4))
-        bodyNode.yScale = (sleep ? 0.69 : (stretch ? 0.88 : 1)) + breath * 0.018
-        bodyNode.xScale = stretch ? 1.13 : 1
-        bodyNode.zRotation = held ? sin(t * 7) * 0.17 : 0
-        head.position = CGPoint(x: jump ? sin(t * 6) * 5 : 0, y: (sleep ? 52 : (busy ? 77 : 85)) + breath * 1.7)
-        head.zRotation = sleep ? -0.21 : (busy ? sin(t * 2) * 0.07 : sin(t * 1.8) * 0.045)
-        tail.zRotation = sin(time * (jump ? 9 : 2)) * 0.36
-        eyes.isHidden = sleep || jump || pose == .yawn || time.truncatingRemainder(dividingBy: 4.4) < 0.15
-        lids.isHidden = !eyes.isHidden
-        mouth.isHidden = !(jump || pose == .yawn)
-        mouth.yScale = pose == .yawn ? 1.2 : 0.87
-        book.isHidden = !busy
-        pencil.isHidden = pose != .write
-        let x = held || stretch || jump ? 46.0 : (busy ? 34.0 : 19.0)
-        let y = jump ? 55.0 : (held ? 3 : (stretch ? 0 : 20))
-        left.position = CGPoint(x: -x, y: y + stride * 9)
-        right.position = CGPoint(x: x + (pose == .write ? sin(t * 10) * 6 : 0), y: y - stride * 9)
-        pencil.zRotation = sin(t * 8) * 0.24
+    fileprivate func choose() {
+        var choices: [Pose] = [.sit, .walk, .stretch, .yawn]
+        choices += studying ? [.read, .read, .write] : [.sleep, .sit]
+        if writing { choices += [.write, .write, .read] }
+        let next = choices.randomElement() ?? .sit
+        play(next, [.stretch, .yawn].contains(next) ? 3.1 : Double.random(in: 5...11))
     }
 }
-@MainActor final class PetState: ObservableObject {
-    let scene = OrangeScene(petSize: CGSize(width: 200, height: 210))
+
+@MainActor final class OrangeStage: Stage {
+    let state: PetState
+    init(state: PetState) {
+        self.state = state
+        super.init(asset: "Orange")
+        cameraNode.position = SCNVector3(-0.2, 2.51, 13.1)
+        cameraNode.look(at: SCNVector3(0.08, 1.64, 0))
+        object?.finishes["Glow"]?.emission.contents = UIColor(white: 0.6, alpha: 1)
+        isUserInteractionEnabled = false
+        animate(at: CACurrentMediaTime())
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    private var motion = PetMotion()
+    override func animate(at time: Double) {
+        guard let object else { return }
+        if time >= state.until { state.choose() }
+        let f = motion.frame(at: time, pose: state.pose, since: state.since)
+        let parts = object.groups
+        SCNTransaction.begin()
+        SCNTransaction.disableActions = true
+        object.root.simdPosition = f.offset
+        for (name, angle) in f.bends { object.joints[name]?.simdEulerAngles = angle }
+        let closed = f.closed
+        let busy = f.book
+        let write = f.quill
+        parts["eyes"]?.scale.y = max(0.06, 1 - closed)
+        parts["eyes"]?.isHidden = closed > 0.74
+        parts["lids"]?.isHidden = closed <= 0.74
+        parts["yawn"]?.isHidden = !f.mouth
+        parts["happy"]?.isHidden = !f.blush
+        parts["book"]?.isHidden = busy < 0.05
+        parts["book"]?.opacity = CGFloat(busy)
+        parts["book"]?.eulerAngles.x = f.tilt
+        parts["quill"]?.isHidden = write < 0.05
+        parts["quill"]?.opacity = CGFloat(write)
+        parts["quill"]?.eulerAngles.z = f.stroke
+        parts["quill"]?.position.x = f.pencilX
+        SCNTransaction.commit()
+        setNeedsDisplay()
+    }
+}
+struct OrangeView: UIViewRepresentable {
+    let state: PetState
+    var visible = true
+    var paused = false
+    @Environment(\.scenePhase) private var phase
+    func makeUIView(context: Context) -> OrangeStage { OrangeStage(state: state) }
+    func updateUIView(_ view: OrangeStage, context: Context) {
+        view.suspendFrames = paused
+        view.active = visible && phase == .active
+    }
+    static func dismantleUIView(_ view: OrangeStage, coordinator: ()) { view.active = false }
 }
 struct Companion: View {
     @Binding var layout: Position
     var writing: Bool
+    var paused = false
     @EnvironmentObject var store: Store
     @StateObject private var state = PetState()
     @State private var effect: BurstKind?
@@ -223,13 +168,14 @@ struct Companion: View {
                     onDrag: { value in
                         if held != value {
                             held = value
-                            state.scene.react(held: value)
+                            state.react(held: value)
                         }
                     }
                 ) {
-                    SpriteView(scene: state.scene, preferredFramesPerSecond: 30, options: [.allowsTransparency])
-                        .frame(width: 124, height: 130).allowsHitTesting(false)
-                        .background(Color.clear.contentShape(Rectangle()).onTapGesture { state.scene.react() })
+                    OrangeView(state: state, visible: writing || store.tab == 2, paused: paused)
+                        .frame(width: 124, height: 130)
+                        .overlay { Color.clear.contentShape(Rectangle()).onTapGesture { state.react() } }
+                        .accessibilityLabel("小橘").accessibilityAddTraits(.isButton)
                         .overlay(alignment: .top) {
                             if !store.bubble.isEmpty {
                                 Text(store.bubble).font(.caption.bold()).fixedSize(
@@ -240,10 +186,10 @@ struct Companion: View {
                             }
                         }
                         .onAppear {
-                            state.scene.writing = writing
-                            state.scene.studying = studying
+                            state.writing = writing
+                            state.studying = studying
                         }
-                        .onChange(of: studying) { _, value in state.scene.studying = value }
+                        .onChange(of: studying) { _, value in state.studying = value }
                 }.transition(.scale.combined(with: .opacity))
             }
             if let effect {
@@ -255,7 +201,7 @@ struct Companion: View {
         .onChange(of: layout.visible) { _, new in show(new ? .gather : .scatter) }
         .onChange(of: store.bubble) { _, text in
             if !text.isEmpty {
-                state.scene.react(party: store.hearts)
+                state.react(party: store.hearts)
                 if store.hearts { show(.hearts) }
             }
         }

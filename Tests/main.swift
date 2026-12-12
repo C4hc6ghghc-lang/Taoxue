@@ -90,3 +90,84 @@ if CommandLine.arguments.count == 3 {
     }
     try writer.finish()
 }
+
+// The optional 1.1 fields must be absent in the legacy fixture.
+let legacyData = try JSONEncoder().encode(library)
+let legacyString = String(decoding: legacyData, as: UTF8.self)
+let oldIndex = try JSONDecoder().decode(Library.self, from: legacyData).validated()
+check(
+    !legacyString.contains("appearance") && !legacyString.contains("recentBook")
+        && oldIndex.preferences.look == Palette() && oldIndex.books[0].pages.first == page
+        && oldIndex.preferences.clock.visible == false, "兼容不含 1.1 设置的旧索引和笔迹引用")
+library.preferences.look.symbols = 0x324A5A
+library.preferences.look.glass = false
+library.preferences.recentBook = b.id
+try Disk.save(library)
+let modern = try Disk.load()
+check(
+    modern.preferences.look == library.preferences.look && modern.preferences.recentBook == b.id,
+    "自定义色调、玻璃开关和最近笔记重启恢复")
+let modernBackup = try Package.write(library)
+defer { try? FileManager.default.removeItem(at: modernBackup.deletingLastPathComponent()) }
+let imported = try Package.read(modernBackup, backup: true)
+check(
+    imported.preferences.look == library.preferences.look
+        && imported.preferences.recentBook == imported.books.first?.id, "1.1 备份保留外观与续写位置")
+for name in ["fdModel", "sjModel", "zjModel", "Orange"] {
+    let path = URL(fileURLWithPath: "Taoxue/Assets.xcassets/\(name).dataset/\(name).txm")
+    let raw = try Data(contentsOf: path)
+    let model = try Mesh(data: raw)
+    let count = model.batches.reduce(0) { $0 + $1.part.indices / 3 }
+    for part in model.batches {
+        let nv = part.part.vertices
+        part.triangles.withUnsafeBytes { buf in
+            precondition(buf.bindMemory(to: UInt32.self).allSatisfy({ Int($0) < nv }))
+        }
+        part.vertices.withUnsafeBytes { buf in
+            precondition(buf.bindMemory(to: Float.self).allSatisfy({ $0.isFinite }))
+        }
+        if part.part.skin {
+            let bones = model.manifest.bones.count
+            part.joints.withUnsafeBytes { buf in
+                precondition(buf.bindMemory(to: UInt16.self).allSatisfy({ Int($0) < bones }))
+            }
+            part.weights.withUnsafeBytes { buf in
+                let w = buf.bindMemory(to: Float.self)
+                for i in 0..<nv {
+                    let start = i * 4
+                    let sum = w[start..<(start + 4)].reduce(0, +)
+                    precondition(abs(1 - sum) < 0.0001)
+                }
+            }
+        }
+    }
+    if name == "Orange" {
+        var animator = PetMotion()
+        var clock = 0.0
+        let bones = Set(model.manifest.bones.map(\.name))
+        precondition(bones.count == 26 && model.batches.contains { $0.part.skin })
+        for pose in Pose.allCases {
+            let start = clock
+            var frame = PetFrame()
+            for _ in 0..<42 {
+                frame = animator.frame(at: clock, pose: pose, since: start)
+                clock += 1.0 / 30
+                precondition(Set(frame.bends.keys) == bones)
+                precondition(frame.bends.values.allSatisfy({ $0.x.isFinite && $0.y.isFinite && $0.z.isFinite }))
+            }
+            precondition((frame.book > 0.9) == (pose == .read || pose == .write))
+            precondition((frame.quill > 0.9) == (pose == .write))
+            precondition(frame.blush == (pose == .party || pose == .happy))
+            precondition(frame.mouth == (pose == .yawn || pose == .happy || pose == .party))
+        }
+        print("✓ 小橘骨骼索引、归一权重及十种动作过渡")
+    } else {
+        let title = String(name.prefix(2)) + "Title"
+        precondition(model.batches.contains { $0.part.material == title } && !model.manifest.lamps.isEmpty)
+    }
+    do {
+        _ = try Mesh(data: Data(raw.dropLast()))
+        fatalError("截断未被检测")
+    } catch Failure.corrupt {}
+    print("✓", name, count, "个三角形，网格解析、索引范围及截断检查")
+}
