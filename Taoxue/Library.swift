@@ -1,0 +1,239 @@
+import SwiftUI
+import PhotosUI
+import VisionKit
+import PDFKit
+
+struct LibraryView: View {
+    @EnvironmentObject var store: Store
+    @State private var picking = false, scanning = false, archived = false, busy = false
+    @State private var photo: PhotosPickerItem?
+    @State private var editing: Material?, reader: Material?, restore: URL?
+    @State private var filter = ""
+    var insert: ((Citation) -> Void)?
+    var results: [Material] {
+        store.library.files.filter { f in
+            f.archived == archived && (filter.isEmpty || [f.name,f.category,f.tags].joined().localizedCaseInsensitiveContains(filter))
+        }
+    }
+    var body: some View {
+        VStack(spacing:0) {
+            HStack {
+                Text("资料库").font(.title2.bold())
+                Spacer()
+                Button(archived ? "全部资料" : "已归档") { archived.toggle() }
+                Menu {
+                    Button("文件与源文件",systemImage:"folder") { picking = true }
+                    PhotosPicker(selection:$photo,matching:.images) { Label("相册",systemImage:"photo") }
+                    if VNDocumentCameraViewController.isSupported {
+                        Button("扫描文档",systemImage:"doc.viewfinder") { scanning = true }
+                    }
+                } label: { Image(systemName:"plus.circle.fill").font(.title2) }.disabled(busy)
+            }.padding()
+            TextField("搜索资料、分类或标签",text:$filter).textFieldStyle(.roundedBorder).padding(.horizontal)
+            if busy { ProgressView("正在处理资料…").padding() }
+            if results.isEmpty {
+                ContentUnavailableView("没有匹配的资料",systemImage:"doc.on.doc",description:Text("通过右上角 ＋ 导入文件、照片或扫描件"))
+            } else {
+                List {
+                    ForEach(Set(results.map(\.category)).sorted(),id:\.self) { category in
+                        Section(category.isEmpty ? "未分类" : category) {
+                            ForEach(results.filter { $0.category == category }) { file in
+                                HStack {
+                                    Button {
+                                        store.use(file.name,kind:.file); reader = file
+                                    } label: {
+                                        Label {
+                                            VStack(alignment:.leading) {
+                                                Text(file.name).foregroundStyle(.primary)
+                                                Text(Disk.url(file.file).pathExtension.uppercased()+"  "+file.tags).font(.caption).foregroundStyle(.secondary)
+                                            }
+                                        } icon: { Image(systemName:"doc.richtext").foregroundStyle(Color.sea) }
+                                    }.buttonStyle(.plain)
+                                    Spacer()
+                                    Menu {
+                                        Button("编辑资料") { editing = file }
+                                        Button("分享原件") { store.share = [Disk.url(file.file)] }
+                                    } label: { Image(systemName:"ellipsis.circle").padding(6) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .sheet(item:$editing) { f in MaterialForm(file:f) }
+        .sheet(item:$reader) { f in Reader(file:f,insert:insert) }
+        .sheet(isPresented:$scanning) {
+            Scanner { result in
+                scanning = false
+                guard let result else { return }
+                store.attempt {
+                    let scan = try result.get()
+                    let file = try Import.images(scan.pageCount) { scan.imageOfPage(at:$0) }
+                    store.library.files.append(Material(name:scan.title.isEmpty ? "扫描文档" : scan.title,file:file))
+                }
+            }
+        }
+        .fileImporter(isPresented:$picking,allowedContentTypes:[.data],allowsMultipleSelection:true) { result in
+            Task {
+                busy = true; defer { busy = false }
+                do {
+                    for url in try result.get() {
+                        let access = url.startAccessingSecurityScopedResource()
+                        defer { if access { url.stopAccessingSecurityScopedResource() } }
+                        let ext = url.pathExtension.lowercased()
+                        let name = UUID().uuidString+"."+ext
+                        let target = Disk.url(name)
+                        try await Task.detached {
+                            try FileManager.default.copyItem(at:url,to:target)
+                        }.value
+                        if ext == "taobackup" { restore = target; continue }
+                        if ext == "taoxue" { try await store.receive(target,backup:false); continue }
+                        let item = await Import.material(url.deletingPathExtension().lastPathComponent,file:name)
+                        store.library.files.append(item)
+                    }
+                } catch { store.error = error.localizedDescription }
+            }
+        }
+        .alert("用备份替换全部本地数据？",isPresented:Binding(get:{ restore != nil },set:{ if !$0 { restore = nil } })) {
+            Button("取消",role:.cancel) {}
+            Button("恢复",role:.destructive) {
+                guard let url = restore else { return }
+                Task { do { try await store.receive(url,backup:true) } catch { store.error = error.localizedDescription } }
+            }
+        } message: { Text("将替换笔记、资料、计时和设置。请先导出当前备份。") }
+        .onChange(of:photo) { _,item in
+            Task {
+                do {
+                    guard let data = try await item?.loadTransferable(type:Data.self) else { return }
+                    let ext = item?.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
+                    let file = try Disk.put(data,ext)
+                    let material = await Import.material("图片 · "+Date().formatted(),file:file)
+                    store.library.files.append(material); photo = nil
+                } catch { store.error = error.localizedDescription }
+            }
+        }
+    }
+}
+
+struct MaterialForm: View {
+    @EnvironmentObject var store:Store
+    @Environment(\.dismiss) var dismiss
+    @State var file: Material
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("资料名",text:$file.name); TextField("分类",text:$file.category)
+                TextField("标签",text:$file.tags); Toggle("归档",isOn:$file.archived)
+            }.navigationTitle("整理资料").toolbar {
+                Button("保存") {
+                    if let i = store.library.files.firstIndex(where: { $0.id == file.id }) { store.library.files[i] = file }
+                    dismiss()
+                }.disabled(file.name.isEmpty)
+            }
+        }
+    }
+}
+
+enum Citation { case element(Element), document(Material,Int) }
+struct PDFReader: UIViewRepresentable {
+    let document: PDFDocument
+    @Binding var index: Int
+    func makeUIView(context:Context) -> PDFView {
+        let view = PDFView()
+        view.displayMode = .singlePage; view.autoScales = true; view.document = document
+        return view
+    }
+    func updateUIView(_ view:PDFView,context:Context) {
+        if let p = document.page(at:index), view.currentPage !== p { view.go(to:p); view.autoScales = true }
+    }
+}
+struct Reader: View {
+    @Environment(\.dismiss) var dismiss
+    @EnvironmentObject var store: Store
+    var file: Material
+    var insert: ((Citation) -> Void)?
+    @State private var pdf: PDFDocument?
+    @State private var index = 0, crop = false, original = false
+    var body: some View {
+        NavigationStack {
+            VStack {
+                if let pdf, !original {
+                    PDFReader(document:pdf,index:$index)
+                    HStack {
+                        Button("上一页") { index -= 1 }.disabled(index == 0)
+                        Slider(value:Binding(get:{ Double(index) },set:{ index = Int($0) }),in:0...Double(max(1,pdf.pageCount-1)),step:1).disabled(pdf.pageCount < 2)
+                        Text("\(index+1)/\(pdf.pageCount)").font(.caption.monospacedDigit())
+                        Button("下一页") { index += 1 }.disabled(index+1 >= pdf.pageCount)
+                    }.padding(.horizontal)
+                } else { Preview(url:Disk.url(file.file)) }
+                if insert != nil {
+                    ScrollView(.horizontal,showsIndicators:false) {
+                        HStack {
+                            Button("资料标签") { send(.element(Element(kind:.link,value:file.name,reference:file.id,width:244,height:54))) }
+                            if let pdf, !original, let page = pdf.page(at:index) {
+                                Button("当前页") {
+                                    let b = page.bounds(for:.cropBox)
+                                    let ratio = page.rotation % 180 == 0 ? b.height/b.width : b.width/b.height
+                                    send(.element(Element(kind:.page,reference:file.id,page:index,width:380,height:min(12000,380*ratio))))
+                                }
+                                Button("框选局部") { crop = true }
+                                Button("插入整份") { send(.document(file,pdf.pageCount)) }
+                            }
+                        }.buttonStyle(.bordered).padding(.horizontal)
+                    }
+                }
+            }.navigationTitle(file.name).navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement:.cancellationAction) { Button("关闭") { dismiss() } }
+                if file.pdf != nil && pdf != nil { Button(original ? "分页" : "原件") { original.toggle() } }
+            }
+            .onAppear {
+                if Disk.url(file.preview).pathExtension.lowercased() == "pdf",
+                   let doc = PDFDocument(url:Disk.url(file.preview)),doc.pageCount > 0,!doc.isLocked { pdf = doc }
+            }
+            .sheet(isPresented:$crop) {
+                if let page = pdf?.page(at:index) {
+                    CropPage(image:page.thumbnail(of:CGSize(width:2000,height:2600),for:.cropBox)) { bytes,size in
+                        store.attempt {
+                            let name = try Disk.put(bytes,"png")
+                            crop = false
+                            send(.element(Element(kind:.photo,value:name,reference:file.id,page:index,width:330,height:min(12000,330*size.height/size.width))))
+                        }
+                    }
+                }
+            }
+        }
+    }
+    func send(_ citation:Citation) { dismiss(); insert?(citation) }
+}
+struct CropPage: View {
+    let image: UIImage
+    let save: (Data,CGSize) -> Void
+    @State private var region = CGRect.zero
+    var body: some View {
+        VStack {
+            Text("在页面上拖出选框").font(.headline)
+            GeometryReader { proxy in
+                let scale = min(proxy.size.width/image.size.width,proxy.size.height/image.size.height)
+                let w = image.size.width*scale, h = image.size.height*scale
+                ZStack(alignment:.topLeading) {
+                    Image(uiImage:image).resizable().frame(width:w,height:h)
+                    Rectangle().fill(Color.sea.opacity(0.18)).overlay(Rectangle().stroke(Color.sea,lineWidth:2))
+                        .frame(width:region.width,height:region.height).offset(x:region.minX,y:region.minY)
+                }.gesture(DragGesture(minimumDistance:1).onChanged { value in
+                    let r = CGRect(origin:value.startLocation,size:CGSize(width:value.translation.width,height:value.translation.height))
+                    let area = r.standardized.intersection(CGRect(x:0,y:0,width:w,height:h))
+                    region = area.isNull ? .zero : area
+                    pixelRegion = region.applying(CGAffineTransform(scaleX:image.scale/scale,y:image.scale/scale))
+                }).frame(maxWidth:.infinity,maxHeight:.infinity)
+            }
+            Button("插入选区") {
+                guard let cg = image.cgImage, let part = cg.cropping(to:pixelRegion),
+                      let data = UIImage(cgImage:part).pngData() else { return }
+                save(data,CGSize(width:part.width,height:part.height))
+            }.buttonStyle(.borderedProminent).disabled(region.width < 3 || region.height < 3)
+        }.padding()
+    }
+    @State private var pixelRegion = CGRect.zero
+}

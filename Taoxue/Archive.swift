@@ -1,0 +1,100 @@
+import Foundation
+
+// Header and payloads are length-prefixed. File names from an archive never become write targets.
+enum Package {
+    private struct Header: Codable {
+        let signature: String
+        let backup: Bool
+        let library: Library
+        let sizes: [String:UInt64]
+    }
+    private static func copy(_ source: FileHandle, to sink: FileHandle, size: UInt64) throws {
+        var left = size
+        while left > 0 {
+            guard let data = try source.read(upToCount:Int(min(left,1<<20))), !data.isEmpty else { throw Failure.corrupt }
+            try sink.write(contentsOf:data)
+            left -= UInt64(data.count)
+        }
+    }
+    static func write(_ input: Library, book: Book? = nil) throws -> URL {
+        var contents = input
+        if let book {
+            let ids = Set(book.pages.flatMap(\.objects).compactMap(\.reference))
+            contents = Library(books:[book],files:input.files.filter { ids.contains($0.id) })
+        }
+        var sizes = [String:UInt64]()
+        for name in contents.blobs {
+            let size = try Disk.url(name).resourceValues(forKeys:[.fileSizeKey]).fileSize
+            guard let size else { throw Failure.corrupt }
+            sizes[name] = UInt64(size)
+        }
+        let header = Header(signature:"TAOXUE-1",backup:book == nil,library:contents,sizes:sizes)
+        let data = try JSONEncoder().encode(header)
+        let url = try Disk.temp(book.map { $0.name + ".taoxue" } ?? "涛学备份.taobackup")
+        try Data(String(format:"%016llu", UInt64(data.count)).utf8).write(to:url)
+        let target = try FileHandle(forWritingTo:url)
+        defer { try? target.close() }
+        try target.seekToEnd()
+        try target.write(contentsOf:data)
+        for name in sizes.keys.sorted() {
+            let input = try FileHandle(forReadingFrom:Disk.url(name))
+            defer { try? input.close() }
+            try copy(input,to:target,size:sizes[name]!)
+        }
+        return url
+    }
+    static func read(_ url: URL, backup: Bool) throws -> Library {
+        let input = try FileHandle(forReadingFrom:url)
+        defer { try? input.close() }
+        guard let prefix = try input.read(upToCount:16), prefix.count == 16,
+              let n = Int(String(decoding:prefix,as:UTF8.self)), (1...134217728).contains(n),
+              let bytes = try input.read(upToCount:n), bytes.count == n else { throw Failure.corrupt }
+        let header = try JSONDecoder().decode(Header.self,from:bytes)
+        var result = try header.library.validated()
+        guard header.signature == "TAOXUE-1", header.backup == backup, Set(header.sizes.keys) == result.blobs,
+              backup || result.books.count == 1 else { throw Failure.corrupt }
+        var mapping = [String:String]()
+        var complete = false
+        defer { if !complete { for name in mapping.values { try? FileManager.default.removeItem(at:Disk.url(name)) } } }
+        for name in header.sizes.keys.sorted() {
+            let destination = try Disk.put(Data(),(name as NSString).pathExtension)
+            mapping[name] = destination
+            let target = try FileHandle(forWritingTo:Disk.url(destination))
+            defer { try? target.close() }
+            try copy(input,to:target,size:header.sizes[name]!)
+        }
+        guard (try input.read(upToCount:1) ?? Data()).isEmpty else { throw Failure.corrupt }
+        var references = [UUID:UUID]()
+        for i in result.files.indices {
+            var file = result.files[i]
+            let id = backup ? file.id : UUID()
+            references[file.id] = id; file.id = id
+            file.file = mapping[file.file]!
+            file.pdf = file.pdf.flatMap { mapping[$0] }
+            result.files[i] = file
+        }
+        for i in result.books.indices {
+            var book = result.books[i]
+            if !backup { book.id = UUID() }
+            book.cover = book.cover.flatMap { mapping[$0] }
+            for j in book.pages.indices {
+                var page = book.pages[j]
+                if !backup { page.id = UUID() }
+                page.ink = page.ink.flatMap { mapping[$0] }
+                for k in page.objects.indices {
+                    var e = page.objects[k]
+                    if e.kind == .photo { e.value = mapping[e.value]! }
+                    if let id = e.reference {
+                        guard let new = references[id] else { throw Failure.corrupt }
+                        e.reference = new
+                    }
+                    page.objects[k] = e
+                }
+                book.pages[j] = page
+            }
+            result.books[i] = book
+        }
+        complete = true
+        return result
+    }
+}
