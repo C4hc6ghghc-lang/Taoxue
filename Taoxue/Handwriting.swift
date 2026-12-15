@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+    import CoreGraphics
+#endif
 
 /// Geometry-only adjustments for a recent burst of writing. All coordinates are in paper space.
 enum Handwriting {

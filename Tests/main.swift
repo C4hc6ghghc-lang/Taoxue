@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+    import CoreGraphics
+#endif
 
 func check(_ test: Bool, _ message: String) {
     precondition(test, message)

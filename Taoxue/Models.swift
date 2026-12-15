@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+    import CoreGraphics
+#endif
 
 enum Subject: String, Codable, CaseIterable {
     case chinese = "语文"
