@@ -161,8 +161,15 @@ struct Editor: View {
     }
     @ViewBuilder var pane: some View {
         if let side {
-            Reader(file: side.file, insert: insert, closePane: { self.side = nil }, startPage: side.page)
-                .id(side.id)
+            Reader(
+                file: side.file, insert: insert,
+                closePane: {
+                    self.side = nil
+                    library = false
+                },
+                startPage: side.page, backToFiles: { self.side = nil }
+            )
+            .id(side.id)
         } else {
             LibraryView(insert: insert, sideReader: { side = PageDestination(file: $0) })
         }
@@ -261,7 +268,7 @@ struct Editor: View {
             action("书桌", "chevron.backward") { leave(0) }
             action("撤销", "arrow.uturn.backward") { link.board?.undoInk() }
             action("重做", "arrow.uturn.forward") { link.board?.undoInk(redo: true) }
-            if size == .regular {
+            if size == .regular && !library {
                 Text(book.name).lineLimit(1).font(.headline).frame(maxWidth: 200)
             }
             action("上一页", "chevron.left") { turn(-1) }.disabled(book.current == 0)
@@ -275,7 +282,7 @@ struct Editor: View {
             }.accessibilityLabel("目录与书签，第\(book.current+1)页")
             action("下一页", "chevron.right") { turn(1) }.disabled(book.current + 1 == book.pages.count)
             action("加页", "plus.square") { add([Leaf(paper: leaf.paper)]) }
-            action("资料库", library ? "books.vertical.fill" : "books.vertical") { library.toggle() }
+            action(library ? "收起" : "资料库", library ? "books.vertical.fill" : "books.vertical") { library.toggle() }
             Menu {
                 Text(book.name)
                 Button("学习计时", systemImage: "timer") { timer = true }

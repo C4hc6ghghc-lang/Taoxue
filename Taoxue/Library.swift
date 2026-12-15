@@ -214,6 +214,7 @@ struct Reader: View {
     var insert: ((Citation) -> Void)?
     var closePane: (() -> Void)?
     var startPage = 0
+    var backToFiles: (() -> Void)?
     @State private var pinForm = false
     @State private var pendingPin: Element?
     @State private var pdf: PDFDocument?
@@ -221,31 +222,28 @@ struct Reader: View {
     @State private var crop = false
     @State private var original = false
     var body: some View {
-        NavigationStack {
-            VStack {
-                if let pdf, !original {
-                    PDFReader(document: pdf, index: $index)
-                    pageControls(pdf.pageCount)
-                } else {
-                    Preview(url: Disk.url(file.file))
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                if let backToFiles {
+                    Button("资料库", systemImage: "chevron.left", action: backToFiles)
                 }
-                if insert != nil { citationBar }
+                Text(file.name).font(.headline).lineLimit(1).frame(maxWidth: .infinity)
+                if file.pdf != nil && pdf != nil {
+                    Button(original ? "分页" : "原件") { original.toggle() }
+                }
+                Button("关闭") {
+                    if let closePane { closePane() } else { dismiss() }
+                }
+            }.buttonStyle(TaoButton()).padding(.horizontal, 10).padding(.top, 8)
+            Divider()
+            if let pdf, !original {
+                PDFReader(document: pdf, index: $index)
+                pageControls(pdf.pageCount)
+            } else {
+                Preview(url: Disk.url(file.file))
             }
-            .navigationTitle(file.name)
-            .toolbar(.visible, for: .navigationBar)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") {
-                        if let closePane { closePane() } else { dismiss() }
-                    }
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    if file.pdf != nil && pdf != nil {
-                        Button(original ? "分页" : "原件") { original.toggle() }
-                    }
-                }
-            }
+            if insert != nil { citationBar }
+        }.padding(.bottom, 8)
             .onAppear(perform: openDocument)
             .sheet(isPresented: $crop) { cropSheet }
             .sheet(
@@ -261,7 +259,6 @@ struct Reader: View {
                     pendingPin = $0
                 }
             }
-        }
     }
 
     private func openDocument() {

@@ -18,9 +18,12 @@ groups=json.load(open(sys.argv[1]))['devices']
 versions=sorted((k for k in groups if '.iOS-' in k),key=lambda k:tuple(map(int,k.split('.iOS-')[1].split('-'))),reverse=True)
 devices=[d for version in versions for d in groups[version] if d['isAvailable']]
 for label,prefix in [('iPhone-17','iPhone 17'),('iPad','iPad')]:
-    match=next((d for d in devices if d['name']==prefix),None)
-    if not match:
-        match=next((d for d in devices if d['name'].startswith(prefix+' ')),None)
+    choices=[d for d in devices if d['name']==prefix or d['name'].startswith(prefix+' ')]
+    if label=='iPad':
+        choices.sort(key=lambda d: ('iPad Air' not in d['name'], 'M3' not in d['name'], '11-inch' not in d['name']))
+    else:
+        choices.sort(key=lambda d: d['name']!=prefix)
+    match=next(iter(choices), None)
     if not match:
         sys.exit('No available simulator for '+label)
     print(match['udid'],label,match['name'])

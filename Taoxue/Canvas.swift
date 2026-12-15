@@ -302,9 +302,16 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
         super.layoutSubviews()
         guard bounds.width > 0, bounds.height > 0, pageSize.width > 0, previousSize != bounds.size else { return }
         let first = previousSize == .zero
-        let oldCenter = centerOnPage
+        // bounds has already changed, while ink still represents the previous viewport.
+        let previousOffset = ink.contentOffset
+        let previousZoom = max(0.01, ink.zoomScale)
+        let oldCenter = CGPoint(
+            x: (previousOffset.x + previousSize.width / 2) / previousZoom,
+            y: (previousOffset.y + previousSize.height / 2) / previousZoom)
         let oldFit = max(0.05, (previousSize.width - 6) / pageSize.width)
-        let ratio = first ? 1 : ink.zoomScale / oldFit
+        let relativeZoom = previousZoom / oldFit
+        let fitted = first || abs(relativeZoom - 1) < 0.01
+        let ratio = fitted ? 1 : relativeZoom
         previousSize = bounds.size
         layingOut = true
         controls.frame = bounds
@@ -321,9 +328,15 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
         ink.zoomScale = min(8, max(ink.minimumZoomScale, fit * ratio))
         layingOut = false
         align()
-        let offset = CGPoint(
-            x: oldCenter.x * ink.zoomScale - bounds.midX, y: oldCenter.y * ink.zoomScale - bounds.midY)
-        ink.contentOffset = first ? CGPoint(x: (pageSize.width * ink.zoomScale - bounds.width) / 2, y: -3) : offset
+        var offset = CGPoint(
+            x: oldCenter.x * ink.zoomScale - bounds.midX,
+            y: oldCenter.y * ink.zoomScale - bounds.midY)
+        if fitted {
+            offset.x = (pageSize.width * ink.zoomScale - bounds.width) / 2
+            let last = max(-3, pageSize.height * ink.zoomScale - bounds.height + 3)
+            offset.y = first || previousOffset.y <= 1 ? -3 : min(last, max(-3, offset.y))
+        }
+        ink.contentOffset = offset
         sync()
     }
     func align() {

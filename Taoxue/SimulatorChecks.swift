@@ -50,8 +50,15 @@
             precondition(refined?.strokes.count == 2 && refined?.strokes[0].path[1].location == points[1].location)
             precondition(refined?.strokes[1].path[1].location != points[1].location)
             if wide { board.openPin(pin) }
-            let marker = FileManager.default.temporaryDirectory.appendingPathComponent("editor-verified")
-            try! Data("OK".utf8).write(to: marker)
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(700))
+                let paper = board.backdrop.frame
+                precondition(
+                    abs(paper.midX - board.bounds.midX) < 5 && abs(paper.minY - 3) < 5,
+                    "Paper outside viewport: \(paper) vs \(board.bounds)")
+                let marker = FileManager.default.temporaryDirectory.appendingPathComponent("editor-verified")
+                try! Data("OK".utf8).write(to: marker)
+            }
         }
     }
 #endif
