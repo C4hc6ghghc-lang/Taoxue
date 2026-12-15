@@ -171,3 +171,71 @@ for name in ["fdModel", "sjModel", "zjModel", "Orange"] {
     } catch Failure.corrupt {}
     print("✓", name, count, "个三角形，网格解析、索引范围及截断检查")
 }
+
+// 1.2 edits must also survive transfer to an independently populated library.
+check(
+    Campus.allCases.count == 5 && Campus.focusDestinations == [.fd, .sj, .zj]
+        && Campus.nj.rawValue == "南京大学" && Campus.tj.english == "TONGJI UNIVERSITY", "五校纸张与三处专注场景相互独立")
+let sheetSize = Paper().size
+let photoItem = Element(
+    kind: .photo, value: try Disk.put(Data([7, 8, 9]), "png"), x: 100, y: 100, width: 150, height: 100)
+let enlarged = photoItem.scaled(1.6, anchor: CGPoint(x: 100, y: 100), on: sheetSize)
+check(enlarged.x == 100 && enlarged.y == 100 && enlarged.width == 240 && enlarged.height == 160, "拉角缩放保持对角、长宽比")
+let movedItem = enlarged.moved(by: CGPoint(x: 55, y: -30), on: sheetSize)
+let pinched = movedItem.scaled(0.75, anchor: movedItem.midpoint, translation: CGPoint(x: 7, y: 8), on: sheetSize)
+check(
+    pinched.midpoint == CGPoint(x: 282, y: 158) && pinched.width == 180 && pinched.height == 120, "平移和双指缩放保持指下位置")
+var sideways = photoItem
+sideways.angle = .pi / 2
+check(
+    sideways.contains(CGPoint(x: 175, y: 219)) && !sideways.contains(CGPoint(x: 245, y: 150))
+        && photoItem.moved(by: CGPoint(x: -5000, y: 8000), on: sheetSize).x == -118, "旋转命中范围与拖出纸面保护")
+check(
+    PageDestination.index(for: " 12 ", count: 12) == 11 && PageDestination.index(for: "0", count: 12) == nil
+        && PageDestination.index(for: "13", count: 12) == nil && PageDestination.safe(79, count: 12) == 11,
+    "页码校验和越界保护")
+let target = PageDestination(file: material, page: 11)
+let bookmark = target.pin("  例题  ")
+let singleBook = Book(
+    name: "新笔记",
+    pages: [
+        Leaf(paper: Paper(school: .nj), objects: [bookmark, pinched]), Leaf(paper: Paper(school: .tj)),
+    ])
+let transfer = try Package.write(library, book: singleBook)
+defer { try? FileManager.default.removeItem(at: transfer.deletingLastPathComponent()) }
+let receivedLibrary = try Package.read(transfer, backup: false)
+let receivedPin = receivedLibrary.books[0].pages[0].objects[0]
+let receivedPhoto = receivedLibrary.books[0].pages[0].objects[1]
+let photoBytes = try Data(contentsOf: Disk.url(receivedPhoto.value))
+check(
+    receivedPin.reference == receivedLibrary.files[0].id && receivedPin.reference != material.id
+        && receivedPin.page == 11
+        && receivedPin.pinTitle(receivedLibrary.files[0]) == "第12页 · 例题"
+        && receivedLibrary.books[0].pages.map(\.paper.school) == [.nj, .tj],
+    "传送笔记保留图钉标题、目标资料、页码及两校纸张")
+check(
+    receivedPhoto.midpoint == pinched.midpoint && receivedPhoto.width == pinched.width
+        && photoBytes == Data([7, 8, 9]),
+    "传送后图片保留位置、尺寸和原件")
+let justFile = try Package.write(library, material: material)
+defer { try? FileManager.default.removeItem(at: justFile.deletingLastPathComponent()) }
+let alone = try Package.read(justFile, backup: false)
+let aloneBytes = try Data(contentsOf: Disk.url(alone.files[0].file))
+check(
+    alone.files.count == 1 && alone.files[0].id != material.id && alone.books.isEmpty && aloneBytes == data
+        && alone.journal.active == nil, "单份资料传送不携带其他笔记和学习记录")
+do {
+    _ = try Package.read(justFile, backup: true)
+    fatalError()
+} catch Failure.corrupt { print("✓ 普通接收包不能覆盖备份") }
+let boxes = [
+    CGRect(x: 45, y: 150, width: 20, height: 28), CGRect(x: 72, y: 151, width: 22, height: 32),
+    CGRect(x: 105, y: 220, width: 25, height: 28), CGRect(x: 130, y: 230, width: 242, height: 230),
+]
+let fixed = Handwriting.align(boxes, paper: sheetSize)
+check(
+    fixed.count == 2 && fixed[0]!.scale > 1 && fixed[1]!.scale < 1 && fixed[0]!.offset > 0 && fixed[1]!.offset < 0,
+    "相邻字轻量对齐、大小收敛，跳过跨行与大图")
+let subtle = Handwriting.smooth(.zero, CGPoint(x: 3, y: 1), CGPoint(x: 6, y: 0))
+let corner = Handwriting.smooth(.zero, CGPoint(x: 3, y: 0), CGPoint(x: 3, y: 4))
+check(subtle.x == 3 && (0.51..<1).contains(subtle.y) && corner == CGPoint(x: 3, y: 0), "修顺小幅抖动并保留转折")

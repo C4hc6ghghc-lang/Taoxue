@@ -72,6 +72,9 @@ struct LibraryView: View {
                                     Spacer()
                                     Menu {
                                         Button("编辑资料") { editing = file }
+                                        Button("隔空投送资料", systemImage: "square.and.arrow.up") {
+                                            store.sendMaterial(file)
+                                        }
                                         Button("分享原件") { store.presentShare([Disk.url(file.file)]) }
                                     } label: {
                                         Image(systemName: "ellipsis.circle").padding(6)
@@ -108,6 +111,10 @@ struct LibraryView: View {
                         let access = url.startAccessingSecurityScopedResource()
                         defer { if access { url.stopAccessingSecurityScopedResource() } }
                         let ext = url.pathExtension.lowercased()
+                        if ext == "taoxue" {
+                            try await store.receive(url, backup: false)
+                            continue
+                        }
                         let name = UUID().uuidString + "." + ext
                         let target = Disk.url(name)
                         try await Task.detached {
@@ -119,10 +126,6 @@ struct LibraryView: View {
                             } else {
                                 restore = target
                             }
-                            continue
-                        }
-                        if ext == "taoxue" {
-                            try await store.receive(target, backup: false)
                             continue
                         }
                         let item = await Import.material(url.deletingPathExtension().lastPathComponent, file: name)
@@ -194,6 +197,7 @@ struct PDFReader: UIViewRepresentable {
         view.displayMode = .singlePage
         view.autoScales = true
         view.document = document
+        if index > 0, let target = document.page(at: index) { view.go(to: target) }
         return view
     }
     func updateUIView(_ view: PDFView, context: Context) {
@@ -209,6 +213,9 @@ struct Reader: View {
     var file: Material
     var insert: ((Citation) -> Void)?
     var closePane: (() -> Void)?
+    var startPage = 0
+    @State private var pinForm = false
+    @State private var pendingPin: Element?
     @State private var pdf: PDFDocument?
     @State private var index = 0
     @State private var crop = false
@@ -225,6 +232,7 @@ struct Reader: View {
                 if insert != nil { citationBar }
             }
             .navigationTitle(file.name)
+            .toolbar(.visible, for: .navigationBar)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -240,14 +248,28 @@ struct Reader: View {
             }
             .onAppear(perform: openDocument)
             .sheet(isPresented: $crop) { cropSheet }
+            .sheet(
+                isPresented: $pinForm,
+                onDismiss: {
+                    if let item = pendingPin {
+                        pendingPin = nil
+                        send(.element(item))
+                    }
+                }
+            ) {
+                PinForm(file: file, initial: index, name: file.name, knownCount: pdf?.pageCount) {
+                    pendingPin = $0
+                }
+            }
         }
     }
 
     private func openDocument() {
         let url = Disk.url(file.preview)
-        guard url.pathExtension.lowercased() == "pdf", let doc = PDFDocument(url: url),
+        guard pdf == nil, url.pathExtension.lowercased() == "pdf", let doc = PDFDocument(url: url),
             doc.pageCount > 0, !doc.isLocked
         else { return }
+        index = PageDestination.safe(startPage, count: doc.pageCount)
         pdf = doc
     }
 
@@ -267,10 +289,10 @@ struct Reader: View {
     private var citationBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack {
-                Button("资料标签") {
-                    let link = Element(kind: .link, value: file.name, reference: file.id, width: 244, height: 54)
-                    send(.element(link))
+                Button(pdf == nil ? "钉住资料" : "钉住第\(index+1)页", systemImage: "pin.fill") {
+                    send(.element(PageDestination(file: file, page: index).pin(file.name)))
                 }
+                Button(pdf == nil ? "自定标签" : "指定页码") { pinForm = true }
                 if let pdf, !original, let page = pdf.page(at: index) {
                     Button("当前页") { sendPage(page) }
                     Button("框选局部") { crop = true }
@@ -312,6 +334,56 @@ struct Reader: View {
     func send(_ citation: Citation) {
         if closePane == nil { dismiss() }
         insert?(citation)
+    }
+}
+struct PinForm: View {
+    let file: Material
+    let initial: Int
+    let name: String
+    var knownCount: Int? = nil
+    var save: (Element) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var caption = ""
+    @State private var number = ""
+    @State private var count = 1
+    private var page: Int? { PageDestination.index(for: number, count: count) }
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("标签名称") { TextField(file.name, text: $caption) }
+                if count > 1 {
+                    Section("跳转到哪一页") {
+                        HStack {
+                            Text("第")
+                            TextField("页码", text: $number).keyboardType(.numberPad)
+                                .multilineTextAlignment(.trailing)
+                            Text("页，共 \(count) 页")
+                        }
+                        if page == nil { Text("请输入 1 到 \(count) 之间的页码").foregroundStyle(.red) }
+                    }
+                }
+                Text("点纸上的图钉就能打开资料。").foregroundStyle(.secondary)
+            }.navigationTitle("资料图钉").navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("确定") {
+                            guard let page else { return }
+                            save(PageDestination(file: file, page: page).pin(caption))
+                            dismiss()
+                        }.disabled(page == nil)
+                    }
+                }
+                .onAppear {
+                    caption = name
+                    if let knownCount {
+                        count = max(1, knownCount)
+                    } else if file.preview.lowercased().hasSuffix(".pdf") {
+                        count = max(1, PDFDocument(url: Disk.url(file.preview))?.pageCount ?? 1)
+                    }
+                    number = String(PageDestination.safe(initial, count: count) + 1)
+                }
+        }.presentationDetents([.medium, .large])
     }
 }
 struct CropPage: View {

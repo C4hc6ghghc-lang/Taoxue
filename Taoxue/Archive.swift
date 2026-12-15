@@ -19,11 +19,14 @@ enum Package {
             left -= UInt64(data.count)
         }
     }
-    static func write(_ input: Library, book: Book? = nil) throws -> URL {
+    static func write(_ input: Library, book: Book? = nil, material: Material? = nil) throws -> URL {
+        guard book == nil || material == nil else { throw Failure.format }
         var contents = input
         if let book {
             let ids = Set(book.pages.flatMap(\.objects).compactMap(\.reference))
             contents = Library(books: [book], files: input.files.filter { ids.contains($0.id) })
+        } else if let material {
+            contents = Library(files: [material])
         }
         var sizes = [String: UInt64]()
         for name in contents.blobs {
@@ -31,9 +34,11 @@ enum Package {
             guard let size else { throw Failure.corrupt }
             sizes[name] = UInt64(size)
         }
-        let header = Header(signature: "TAOXUE-1", backup: book == nil, library: contents, sizes: sizes)
+        let header = Header(
+            signature: "TAOXUE-1", backup: book == nil && material == nil, library: contents, sizes: sizes)
         let data = try JSONEncoder().encode(header)
-        let url = try Disk.temp(book.map { $0.name + ".taoxue" } ?? "涛学备份.taobackup")
+        let label = book?.name ?? material?.name
+        let url = try Disk.temp(label.map { String($0.prefix(56)) + ".taoxue" } ?? "涛学备份.taobackup")
         try Data(String(format: "%016llu", UInt64(data.count)).utf8).write(to: url)
         let target = try FileHandle(forWritingTo: url)
         defer { try? target.close() }
@@ -59,7 +64,7 @@ enum Package {
         let header = try JSONDecoder().decode(Header.self, from: bytes)
         var result = try header.library.validated()
         guard header.signature == "TAOXUE-1", header.backup == backup, Set(header.sizes.keys) == result.blobs,
-            backup || result.books.count == 1
+            backup || result.books.count == 1 || (result.books.isEmpty && result.files.count == 1)
         else { throw Failure.corrupt }
         var crc = CRC32()
         crc.update(bytes)

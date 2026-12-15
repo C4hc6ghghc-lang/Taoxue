@@ -11,8 +11,9 @@ enum Instrument: String, CaseIterable {
     case eraser = "橡皮擦"
     case lasso = "套索"
     case size = "缩放笔迹"
-    case select = "对象"
+    case select = "移对象"
     case move = "移动纸张"
+    var canWrite: Bool { [.pen, .gel, .pencil, .highlight].contains(self) }
     var symbol: String {
         switch self {
         case .pen: "fountainpen.tip"
@@ -29,6 +30,7 @@ enum Instrument: String, CaseIterable {
 }
 struct Tools: Equatable {
     var mode = Instrument.pen
+    var tidy = false
     var width = 3.0, color = 0x111111, pencilOnly = false
     var pk: PKTool {
         let ink: PKInk.InkType
@@ -56,6 +58,11 @@ final class Backing: UIView {
     var page = Leaf()
     var files: [Material] = []
     var cache: [UUID: UIImage] = [:]
+    var omit: UUID? { didSet { if omit != oldValue { setNeedsDisplay() } } }
+    var transient: Element? { didSet { if transient != oldValue { setNeedsDisplay() } } }
+    private var requests = [UUID: Operation]()
+    private var requestedPixels = [UUID: Int]()
+    deinit { for operation in requests.values { operation.cancel() } }
     var selected: UUID?
     var highlight = UIColor.black { didSet { if highlight != oldValue { setNeedsDisplay() } } }
     var region = CGRect.null
@@ -64,43 +71,55 @@ final class Backing: UIView {
         page = new
         files = materials
         selected = id
-        if previous.id != new.id { cache.removeAll() }
-        for e in page.objects where cache[e.id] == nil {
-            if e.kind == .photo {
-                cache[e.id] = UIImage(contentsOfFile: Disk.url(e.value).path)
-            } else if e.kind == .page, let file = materials.first(where: { $0.id == e.reference }) {
-                let key = page.id
-                DispatchQueue.global(qos: .userInitiated).async {
-                    guard let pdf = PDFDocument(url: Disk.url(file.preview)), let p = pdf.page(at: e.page) else {
-                        return
-                    }
-                    let image = p.thumbnail(of: CGSize(width: 1600, height: 2100), for: .cropBox)
-                    DispatchQueue.main.async { [weak self] in
-                        guard let self, self.page.id == key else { return }
-                        self.cache[e.id] = image
-                        self.setNeedsDisplay()
-                    }
+        if previous.id != new.id {
+            for value in requests.values { value.cancel() }
+            requests.removeAll()
+            cache.removeAll()
+            requestedPixels.removeAll()
+        }
+        let images = new.objects.filter { $0.isImage }
+        let live = Set(images.map(\.id))
+        for key in Set(requestedPixels.keys).subtracting(live) {
+            cache[key] = nil
+            requestedPixels[key] = nil
+        }
+        for key in Set(requests.keys).subtracting(live) { requests.removeValue(forKey: key)?.cancel() }
+        // Limit decoded images on a dense sheet. The original is untouched on disk.
+        let budget = max(256, min(2048, Int(sqrt(8_000_000.0 / Double(max(1, images.count))))))
+        for e in images where requests[e.id] == nil {
+            let limit = min(budget, max(480, Int(ceil(max(e.width, e.height) * 2.4))))
+            if let pixels = requestedPixels[e.id], pixels <= budget, pixels >= limit { continue }
+            guard let name = e.kind == .photo ? e.value : materials.first(where: { $0.id == e.reference })?.preview
+            else { continue }
+            let url = Disk.url(name)
+            let key = new.id
+            let work = BlockOperation()
+            work.addExecutionBlock { [weak self, weak work] in
+                guard work?.isCancelled == false else { return }
+                let image = autoreleasepool { PagePreview.preview(e, url: url, limit: limit) }
+                DispatchQueue.main.async { [weak self, weak work] in
+                    guard let self, let work, self.page.id == key, self.requests[e.id] === work else { return }
+                    self.requests[e.id] = nil
+                    self.requestedPixels[e.id] = limit
+                    self.cache[e.id] = image
+                    self.setNeedsDisplay()
                 }
             }
+            requests[e.id] = work
+            PagePreview.queue.addOperation(work)
         }
         setNeedsDisplay()
     }
     override func draw(_ rect: CGRect) {
         guard let c = UIGraphicsGetCurrentContext() else { return }
         Render.paper(page.paper, c)
-        for e in page.objects {
-            if e.kind != .page || cache[e.id] != nil { Render.object(e, files, c, cached: cache[e.id]) }
+        for object in page.objects where object.id != omit {
+            let e = transient?.id == object.id ? (transient ?? object) : object
+            if !e.isImage || cache[e.id] != nil { Render.object(e, files, c, cached: cache[e.id]) }
         }
         c.setStrokeColor(highlight.cgColor)
         c.setLineWidth(2)
         c.setLineDash(phase: 0, lengths: [8, 5])
-        if let e = page.objects.first(where: { $0.id == selected }) {
-            c.saveGState()
-            c.translateBy(x: e.rect.midX, y: e.rect.midY)
-            c.rotate(by: e.angle)
-            c.stroke(CGRect(x: -e.width / 2, y: -e.height / 2, width: e.width, height: e.height))
-            c.restoreGState()
-        }
         if !region.isNull { c.stroke(region) }
     }
 }
@@ -108,13 +127,15 @@ final class Backing: UIView {
 final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
     let ink = PKCanvasView()
     let backdrop = Backing()
+    private let controls = ObjectControls(frame: .zero)
+    var linkIsDrawing: Bool { link?.drawing == true }
     weak var link: CanvasLink?
     var tools = Tools()
     var saved: ((PKDrawing) -> Void)?
     var update: ((Element) -> Void)?
-    var open: ((UUID) -> Void)?
+    var open: ((UUID, Int) -> Void)?
     var edit: ((Element) -> Void)?
-    private var start = CGPoint.zero, original: Element?
+    private var start = CGPoint.zero
     private var previousSize = CGSize.zero, pageSize = CGSize.zero
     private lazy var drag = UIPanGestureRecognizer(target: self, action: #selector(pan(_:)))
     private lazy var tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
@@ -126,6 +147,8 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
         clipsToBounds = true
         addSubview(backdrop)
         addSubview(ink)
+        controls.board = self
+        addSubview(controls)
         backdrop.layer.shadowColor = UIColor.black.cgColor
         backdrop.layer.shadowOpacity = 0.14
         backdrop.layer.shadowRadius = 4
@@ -218,6 +241,14 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
         view.removeFromSuperview()
         if !view.text.isEmpty { link?.selected = id }
     }
+    func installInk(_ t: Tools) {
+        guard t.mode.canWrite else { return }
+        ink.drawingPolicy = t.pencilOnly && UIDevice.current.userInterfaceIdiom == .pad ? .pencilOnly : .anyInput
+        if #available(iOS 18, *) { ink.isDrawingEnabled = true }
+        ink.drawingGestureRecognizer.isEnabled = true
+        ink.panGestureRecognizer.minimumNumberOfTouches = 2
+        ink.tool = t.pk
+    }
     func configure(_ t: Tools, page: Leaf, files: [Material]) {
         if pageSize != page.paper.size {
             pageSize = page.paper.size
@@ -230,19 +261,35 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
             backdrop.refresh(page, files, link?.selected)
         }
         if tools != t || !configured {
+            if tools.mode != t.mode || !t.tidy { cancelCleanup() }
             configured = true
             tools = t
-            ink.tool = t.pk
-            ink.drawingPolicy = t.pencilOnly ? .pencilOnly : .anyInput
-            drag.isEnabled = t.mode == .select || t.mode == .size
-            tap.isEnabled = t.mode == .select || t.mode == .move
-            ink.drawingGestureRecognizer.isEnabled = !drag.isEnabled && t.mode != .move
+            if t.mode != .select { controls.finish(commit: false) }
+            drag.isEnabled = t.mode == .size
+            tap.isEnabled = t.mode == .select
+            let writing = t.mode.canWrite || t.mode == .eraser || t.mode == .lasso
+            // iPhone also receives capacitive styluses as ordinary direct touches.
+            ink.drawingPolicy =
+                t.pencilOnly && UIDevice.current.userInterfaceIdiom == .pad ? .pencilOnly : .anyInput
+            if writing { ink.tool = t.pk }
+            if #available(iOS 18, *) { ink.isDrawingEnabled = writing }
+            ink.drawingGestureRecognizer.isEnabled = writing
             ink.panGestureRecognizer.minimumNumberOfTouches = t.mode == .move ? 1 : 2
             if t.mode != .size {
                 backdrop.region = .null
                 backdrop.setNeedsDisplay()
             }
         }
+        controls.sync()
+    }
+    private var cleanupTask: Task<Void, Never>?
+    private var burstStart: Int?
+    private var writingSequence = false
+    private var allowsCleanup: Bool { tools.tidy && tools.mode.canWrite && tools.mode != .highlight }
+    func cancelCleanup() {
+        cleanupTask?.cancel()
+        cleanupTask = nil
+        burstStart = nil
     }
     private var configured = false
     private var layingOut = false
@@ -260,6 +307,7 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
         let ratio = first ? 1 : ink.zoomScale / oldFit
         previousSize = bounds.size
         layingOut = true
+        controls.frame = bounds
         ink.frame = bounds
         ink.minimumZoomScale = 0.01
         ink.maximumZoomScale = 8
@@ -294,6 +342,7 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
             x: pageSize.width * ink.zoomScale / 2 - ink.contentOffset.x,
             y: pageSize.height * ink.zoomScale / 2 - ink.contentOffset.y)
         positionText()
+        controls.sync()
         (superview as? PageStack)?.positionCorners()
     }
     func scrollViewDidScroll(_ scrollView: UIScrollView) { sync() }
@@ -301,42 +350,56 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
         align()
         sync()
     }
-    func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) { link?.drawing = true }
-    func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) { link?.drawing = false }
+    func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
+        cleanupTask?.cancel()
+        writingSequence = true
+        if allowsCleanup && burstStart == nil { burstStart = canvasView.drawing.strokes.count }
+        link?.drawing = true
+    }
+    func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
+        writingSequence = false
+        link?.drawing = false
+        guard allowsCleanup, let start = burstStart else {
+            cancelCleanup()
+            return
+        }
+        cleanupTask = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(950)) } catch { return }
+            guard let self, !Task.isCancelled, !self.writingSequence, self.allowsCleanup, self.link?.board === self
+            else {
+                return
+            }
+            burstStart = nil
+            guard let next = Handwriting.refine(ink.drawing, from: start, paper: pageSize) else { return }
+            replace(next)
+            ink.undoManager?.setActionName("整理笔迹")
+        }
+    }
+    func undoInk(redo: Bool = false) {
+        cancelCleanup()
+        if redo { ink.undoManager?.redo() } else { ink.undoManager?.undo() }
+    }
     func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) { saved?(canvasView.drawing) }
     func hit(_ pos: CGPoint) -> Element? {
-        backdrop.page.objects.reversed().first { e in
-            let p = CGPoint(x: pos.x - e.rect.midX, y: pos.y - e.rect.midY).applying(
-                CGAffineTransform(rotationAngle: -e.angle))
-            return abs(p.x) <= e.width / 2 && abs(p.y) <= e.height / 2
-        }
+        backdrop.page.objects.reversed().first { $0.contains(pos) }
+    }
+    func openPin(_ e: Element) {
+        if e.kind == .link, let id = e.reference { open?(id, e.page) }
     }
     @objc func tapped(_ t: UITapGestureRecognizer) {
         finishText()
-        let obj = hit(t.location(in: backdrop))
-        if tools.mode == .select {
-            if let obj, obj.id == link?.selected, obj.kind == .text { edit?(obj) }
-            link?.selected = obj?.id
-        }
-        if obj?.kind == .link, let id = obj?.reference { open?(id) }
+        link?.selected = nil
+        controls.sync()
     }
     @objc func pan(_ g: UIPanGestureRecognizer) {
+        guard tools.mode == .size else { return }
         let p = g.location(in: backdrop)
         if g.state == .began {
             finishText()
             start = p
-            original = hit(p)
-            if tools.mode == .select { link?.selected = original?.id }
         }
-        if tools.mode == .size {
-            backdrop.region =
-                CGRect(x: start.x, y: start.y, width: p.x - start.x, height: p.y - start.y).standardized
-            backdrop.setNeedsDisplay()
-        } else if var e = original {
-            e.x = (e.x + p.x - start.x).clamped((20 - e.width)...(pageSize.width - 20))
-            e.y = (e.y + p.y - start.y).clamped((20 - e.height)...(pageSize.height - 20))
-            update?(e)
-        }
+        backdrop.region = CGRect(x: start.x, y: start.y, width: p.x - start.x, height: p.y - start.y).standardized
+        backdrop.setNeedsDisplay()
     }
     func resizeInk(_ factor: CGFloat) {
         let r = backdrop.region
@@ -357,6 +420,7 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
         let old = ink.drawing
         ink.undoManager?.registerUndo(withTarget: self) { $0.replace(old) }
         ink.drawing = drawing
+        saved?(drawing)
     }
 }
 /// Only the small folds intercept a finger. Pencil input passes straight through.
@@ -455,6 +519,7 @@ final class PageStack: UIView {
         let previous = board
         let forward = host.index > index
         if change {
+            previous?.cancelCleanup()
             previous?.ink.delegate = nil
             let fresh = Board(page: host.page, link: host.link, failure: host.failure)
             fresh.frame = bounds
@@ -503,7 +568,7 @@ struct CanvasHost: UIViewRepresentable {
     @ObservedObject var link: CanvasLink
     let saved: (PKDrawing) -> Void
     let update: (Element) -> Void
-    let open: (UUID) -> Void
+    let open: (UUID, Int) -> Void
     let edit: (Element) -> Void
     let failure: (Error) -> Void
     func makeUIView(context: Context) -> PageStack { PageStack(frame: .zero) }

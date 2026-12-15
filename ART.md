@@ -1,4 +1,4 @@
-# 涛学 1.1 素材记录
+# 涛学 1.2 素材记录
 
 ## 校园和小橘
 
@@ -39,3 +39,10 @@ blender -b -P ArtSource/preview.py -- Orange /tmp/orange.png -5 6
 ```
 
 网格数据为小端序。TXM1 后接四字节清单长度、JSON 清单和分批网格。每个顶点包括位置、法线、UV 与 RGBA，每个三角形由三个 32 位索引组成。骨骼批次还包含四路 16 位关节编号和浮点权重。读取规则见 `Mesh.swift`，绑定、材质与灯光见 `Stage.swift`。离线预览与 iOS 的光照、阴影、颜色和抗锯齿可能有差异。
+
+## 1.2 新增信笺
+
+- 南京大学的校名取自[南大标识](https://www.nju.edu.cn/ndgk/ndbs.htm)公开的[组合标识](https://www.nju.edu.cn/__local/F/7A/1D/91723945F34FAA0A9C67700CF8F_13B47AE2_E3A7.png)，盾形校徽使用[矢量文件](https://upload.wikimedia.org/wikipedia/en/6/6a/Nanjing_University_Logo.svg)等比例栅格化。
+- 同济大学的校名取自[学校标识](https://www.tongji.edu.cn/xxgk1/xxbs1.htm)的[校名图](https://www.tongji.edu.cn/images/name.png)，校徽使用[矢量文件](https://upload.wikimedia.org/wikipedia/en/a/a4/Tongji_Uni_logo.svg)等比例栅格化。
+
+两校仅增加信笺，保留原有三处专注场景。校徽与校名权利归原权利人所有。

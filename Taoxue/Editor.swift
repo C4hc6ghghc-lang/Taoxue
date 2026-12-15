@@ -16,9 +16,18 @@ struct Editor: View {
     @State private var appearance = false
     @StateObject var link = CanvasLink()
     @State private var tools = Tools()
+    @State private var lastWriter = Instrument.pen
+    @AppStorage("ink.color") private var savedColor = 0x111111
+    @AppStorage("ink.width") private var savedWidth = 3.0
+    @AppStorage("ink.pencilOnly.iPad") private var pencilOnlyOnPad = false
+    @State private var paneWidth = 0.38
+    @State private var startWidth: Double?
+    @State private var editingPin: Element?
+    @State private var ready = false
+    @AppStorage("ink.neaten") private var tidy = false
     @State private var typing: Element?
-    @State private var opened: Material?
-    @State private var side: Material?
+    @State private var opened: PageDestination?
+    @State private var side: PageDestination?
     @State private var preparing = false
     @State private var photo: PhotosPickerItem?
     @State private var paper = false
@@ -31,23 +40,13 @@ struct Editor: View {
     var selected: Element? { leaf.objects.first { $0.id == link.selected } }
     var body: some View {
         NavigationStack {
-            HStack(spacing: 0) {
-                VStack(spacing: 0) {
-                    VStack(spacing: 4) {
-                        actions
-                        toolbar
-                        selectionTools
-                    }.padding(.vertical, 4).background(colors.bar)
-                    Divider()
-                    surface.frame(maxWidth: .infinity, maxHeight: .infinity)
-                }.frame(maxWidth: .infinity)
-                if library && size == .regular {
-                    Divider()
-                    if let side {
-                        Reader(file: side, insert: insert, closePane: { self.side = nil })
-                            .id(side.id).frame(minWidth: 320, idealWidth: 395, maxWidth: 480)
-                    } else {
-                        LibraryView(insert: insert, sideReader: { side = $0 }).frame(width: 325)
+            GeometryReader { workspace in
+                HStack(spacing: 0) {
+                    writingArea
+                    if library && wide {
+                        paneDivider(total: workspace.size.width)
+                        pane.frame(
+                            width: max(286, min(workspace.size.width - 340, workspace.size.width * paneWidth)))
                     }
                 }
             }.background(colors.page.ignoresSafeArea()).toolbar(.hidden, for: .navigationBar)
@@ -62,8 +61,23 @@ struct Editor: View {
                     link.selected = $0.id
                 }
             }
-            .sheet(item: $opened) { file in Reader(file: file, insert: insert) }
-            .sheet(isPresented: Binding(get: { library && size != .regular }, set: { library = $0 })) {
+            .sheet(item: $opened) { destination in
+                Reader(file: destination.file, insert: insert, startPage: destination.page)
+            }
+            .sheet(item: $editingPin) { item in
+                if let file = store.file(item.reference) {
+                    PinForm(file: file, initial: item.page, name: item.value) { changed in
+                        var copy = item
+                        copy.value = changed.value
+                        copy.page = changed.page
+                        apply(copy)
+                    }
+                }
+            }
+            .sheet(isPresented: $settings) {
+                PenPanel(tools: $tools, apply: setColor, finish: { settings = false })
+            }
+            .sheet(isPresented: Binding(get: { library && !wide }, set: { library = $0 })) {
                 LibraryView(insert: insert)
             }
             .overlay {
@@ -81,28 +95,94 @@ struct Editor: View {
             .onChange(of: photo) { _, item in
                 Task {
                     do {
-                        guard let data = try await item?.loadTransferable(type: Data.self),
-                            let image = UIImage(data: data)
-                        else { return }
-                        let name = try Disk.put(data, "img")
+                        guard let data = try await item?.loadTransferable(type: Data.self) else { return }
+                        let (name, ratio) = try await Task.detached(priority: .userInitiated) {
+                            let name = try Disk.put(data, "img")
+                            guard let thumb = PagePreview.image(Disk.url(name), limit: 512), thumb.size.width > 0
+                            else { throw Failure.format }
+                            return (name, Double(thumb.size.height / thumb.size.width))
+                        }.value
                         insert(
                             .element(
                                 Element(
                                     kind: .photo, value: name, width: 340,
-                                    height: 340 * image.size.height / image.size.width)))
+                                    height: min(12000, max(8, 340 * ratio)))))
                         photo = nil
                     } catch { store.error = error.localizedDescription }
                 }
             }
+            .onChange(of: tools.tidy) { _, v in tidy = v }
+            .onChange(of: tools.color) { _, v in savedColor = v }
+            .onChange(of: tools.width) { _, v in if tools.mode.canWrite { savedWidth = v } }
+            .onChange(of: tools.pencilOnly) { _, v in
+                if UIDevice.current.userInterfaceIdiom == .pad { pencilOnlyOnPad = v }
+            }
             .onAppear {
+                if !ready {
+                    tools.tidy = tidy
+                    tools.color = savedColor
+                    tools.width = savedWidth.clamped(0.5...40)
+                    penWidth = tools.width
+                    tools.pencilOnly = UIDevice.current.userInterfaceIdiom == .pad && pencilOnlyOnPad
+                    ready = true
+                }
+                #if DEBUG && targetEnvironment(simulator)
+                    if ProcessInfo.processInfo.arguments.contains("-checkEditor") {
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .milliseconds(600))
+                            checkEditor()
+                        }
+                    }
+                #endif
                 store.library.preferences.recentBook = book.id
                 store.use(book.name, kind: .book)
             }
-            .onDisappear { store.flush() }
+            .onDisappear {
+                link.board?.cancelCleanup()
+                store.flush()
+            }
             .onChange(of: leaf.id) { _, _ in
                 link.drawing = false
                 link.selected = nil
                 store.flush()
+            }
+    }
+    var wide: Bool { size == .regular && UIDevice.current.userInterfaceIdiom == .pad }
+    var writingArea: some View {
+        VStack(spacing: 0) {
+            VStack(spacing: 4) {
+                actions
+                toolbar
+                selectionTools
+            }.padding(.vertical, 4).background(colors.bar)
+            Divider()
+            surface.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }.frame(maxWidth: .infinity)
+    }
+    @ViewBuilder var pane: some View {
+        if let side {
+            Reader(file: side.file, insert: insert, closePane: { self.side = nil }, startPage: side.page)
+                .id(side.id)
+        } else {
+            LibraryView(insert: insert, sideReader: { side = PageDestination(file: $0) })
+        }
+    }
+    func paneDivider(total: CGFloat) -> some View {
+        ZStack {
+            colors.bar
+            Capsule().fill(colors.ink.opacity(0.32)).frame(width: 4, height: 58)
+        }.frame(width: 18).contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 2, coordinateSpace: .global)
+                    .onChanged { event in
+                        if startWidth == nil { startWidth = paneWidth }
+                        let dx = Double(event.translation.width / max(1, total))
+                        paneWidth = ((startWidth ?? paneWidth) - dx).clamped(0.28...0.57)
+                    }.onEnded { _ in startWidth = nil }
+            )
+            .accessibilityLabel("调整资料栏宽度")
+            .accessibilityAdjustableAction { delta in
+                paneWidth = (paneWidth + (delta == .increment ? 0.05 : -0.05)).clamped(0.28...0.57)
             }
     }
     var surface: some View {
@@ -113,14 +193,15 @@ struct Editor: View {
             saved: { drawing in
                 store.stage(drawing, page: p.id)
             }, update: apply,
-            open: { id in
+            open: { id, target in
                 if let m = store.file(id) {
                     store.use(m.name, kind: .file)
-                    if size == .regular {
-                        side = m
+                    let destination = PageDestination(file: m, page: target)
+                    if wide {
+                        side = destination
                         library = true
                     } else {
-                        opened = m
+                        opened = destination
                     }
                 }
             }, edit: { typing = $0 }, failure: { store.error = $0.localizedDescription }
@@ -134,7 +215,14 @@ struct Editor: View {
         }
         .clipped()
     }
+    func setColor(_ rgb: Int) {
+        if !tools.mode.canWrite { choose(lastWriter) }
+        tools.color = rgb
+        savedColor = rgb
+        link.board?.installInk(tools)
+    }
     func choose(_ mode: Instrument) {
+        if mode.canWrite { lastWriter = mode }
         link.board?.finishText()
         if tools.mode == .eraser { eraserWidth = tools.width } else { penWidth = tools.width }
         tools.width = mode == .eraser ? eraserWidth : penWidth
@@ -171,8 +259,8 @@ struct Editor: View {
     var actions: some View {
         HStack(spacing: 3) {
             action("书桌", "chevron.backward") { leave(0) }
-            action("撤销", "arrow.uturn.backward") { link.board?.ink.undoManager?.undo() }
-            action("重做", "arrow.uturn.forward") { link.board?.ink.undoManager?.redo() }
+            action("撤销", "arrow.uturn.backward") { link.board?.undoInk() }
+            action("重做", "arrow.uturn.forward") { link.board?.undoInk(redo: true) }
             if size == .regular {
                 Text(book.name).lineLimit(1).font(.headline).frame(maxWidth: 200)
             }
@@ -194,6 +282,13 @@ struct Editor: View {
                 Button("回到专注", systemImage: "sun.horizon") { leave(2) }
                 Button("学习统计", systemImage: "chart.bar") { leave(3) }
                 Button("外观", systemImage: "paintpalette") { appearance = true }
+                Button("隔空投送这本笔记", systemImage: "airplayaudio") { store.export(book) }
+                Toggle("自动整理笔迹", isOn: $tools.tidy)
+                Button("恢复手指和笔书写", systemImage: "hand.draw") {
+                    tools.pencilOnly = false
+                    choose(.pen)
+                    link.board?.installInk(tools)
+                }
                 Button("纸张设置", systemImage: "doc") { paper = true }
                 Button("目录与书签", systemImage: "list.bullet") {
                     store.flush()
@@ -241,19 +336,25 @@ struct Editor: View {
     }
     var toolbar: some View {
         HStack(spacing: 5) {
+            tool(.pen)
+            Button {
+                if !tools.mode.canWrite { choose(lastWriter) }
+                settings = true
+            } label: {
+                VStack(spacing: 3) {
+                    Circle().fill(toolsColor).frame(width: 20, height: 20)
+                        .overlay(Circle().stroke(colors.ink.opacity(0.26)))
+                    Text("笔色").font(.system(size: 11, weight: .medium))
+                }.frame(width: 44, height: 49)
+            }.buttonStyle(TaoButton(compact: true, radius: 15)).accessibilityLabel("笔色")
             tool(.move)
             Divider().frame(height: 28)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 5) {
-                    ForEach(Instrument.allCases.filter { $0 != .move }, id: \.self) { mode in tool(mode) }
-                    Button {
-                        settings.toggle()
-                    } label: {
-                        VStack(spacing: 3) {
-                            Circle().fill(toolsColor).frame(width: 19, height: 19)
-                                .overlay(Circle().stroke(colors.ink.opacity(0.26)))
-                            Text("笔色").font(.system(size: 11, weight: .medium))
-                        }.frame(width: 45, height: 49)
+                    tool(.eraser)
+                    tool(.select)
+                    PhotosPicker(selection: $photo, matching: .images) { toolLabel("图片", "photo") }
+                    ForEach([Instrument.gel, .pencil, .highlight, .lasso, .size], id: \.self) { mode in tool(mode)
                     }
                     Button {
                         choose(.select)
@@ -261,42 +362,36 @@ struct Editor: View {
                     } label: {
                         toolLabel("文字", "textformat")
                     }
-                    PhotosPicker(selection: $photo, matching: .images) { toolLabel("图片", "photo") }
+
                 }.buttonStyle(TaoButton(compact: true, radius: 15))
             }
         }.padding(.horizontal, 5)
-            .popover(isPresented: $settings) {
-                VStack(spacing: 16) {
-                    HStack {
-                        Text(tools.mode.rawValue).font(.headline)
-                        Spacer()
-                        Button("完成") { settings = false }
-                    }
-                    if tools.mode != .eraser {
-                        ColorPicker("笔色", selection: $tools.color.color, supportsOpacity: false)
-                    }
-                    Adjust("粗细", $tools.width, tools.mode == .eraser ? 8...40 : 0.5...40)
-                    Toggle("仅用 Apple Pencil 书写", isOn: $tools.pencilOnly)
-                }.padding().frame(width: 292).presentationCompactAdaptation(.popover)
-            }
     }
     var toolsColor: Color { Color(uiColor: UIColor(rgb: tools.color)) }
     @ViewBuilder var selectionTools: some View {
         if let selected, tools.mode == .select {
-            HStack(spacing: 6) {
-                Button("缩小") { scale(selected, by: 0.88) }
-                Button("放大") { scale(selected, by: 1.14) }
-                Button("旋转", systemImage: "rotate.right") {
-                    var e = selected
-                    e.angle += .pi / 12
-                    apply(e)
-                }.labelStyle(.iconOnly)
-                if selected.kind == .text { Button("编辑") { typing = selected } }
-                Button("删除", role: .destructive) {
-                    book.pages[book.current].objects.removeAll { $0.id == selected.id }
-                    link.selected = nil
-                }
-            }.font(.caption.weight(.medium)).lineLimit(1).minimumScaleFactor(0.75)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    Button("写字") { choose(lastWriter) }.buttonStyle(TaoButton(selected: true))
+                    if selected.kind == .link {
+                        Button("打开资料") { link.board?.openPin(selected) }
+                        Button("改标签") { editingPin = selected }
+                    }
+                    Button("缩小") { scale(selected, by: 0.88) }
+                    Button("放大") { scale(selected, by: 1.14) }
+                    Button("旋转", systemImage: "rotate.right") {
+                        var e = selected
+                        e.angle += .pi / 12
+                        apply(e)
+                    }.labelStyle(.iconOnly)
+                    if selected.kind == .text { Button("编辑") { typing = selected } }
+                    Button("删除", role: .destructive) {
+                        book.pages[book.current].objects.removeAll { $0.id == selected.id }
+                        link.selected = nil
+                    }
+                    if selected.isImage { Text("拖动图片，捏合或拉角缩放").foregroundStyle(.secondary) }
+                }.font(.caption.weight(.medium)).lineLimit(1).padding(.horizontal, 6)
+            }
         }
         if tools.mode == .size {
             HStack {
@@ -316,6 +411,10 @@ struct Editor: View {
         }
     }
     func scale(_ e: Element, by amount: Double) {
+        if e.isImage {
+            apply(e.scaled(amount, anchor: e.midpoint, on: leaf.paper.size))
+            return
+        }
         var item = e
         item.width *= amount
         item.height *= amount
@@ -332,7 +431,7 @@ struct Editor: View {
         var item = e
         let factor = min(1, leaf.paper.width * 0.84 / e.width, leaf.paper.height * 0.84 / e.height)
         item.width = max(1, item.width * factor)
-        item.height = max(1, item.height * factor)
+        item.height = max(8, item.height * factor)
         item.x = (link.center.x - item.width / 2).clamped(0...(leaf.paper.width - item.width))
         item.y = (link.center.y - item.height / 2).clamped(0...(leaf.paper.height - item.height))
         return item
@@ -348,7 +447,10 @@ struct Editor: View {
         store.use(book.name, kind: .newPage, count: pages.count)
     }
     func insert(_ citation: Citation) {
-        if size != .regular { library = false }
+        if !wide {
+            library = false
+            opened = nil
+        }
         switch citation {
         case .element(let e):
             let item = located(e)

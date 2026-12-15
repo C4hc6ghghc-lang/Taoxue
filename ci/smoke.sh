@@ -41,6 +41,19 @@ while read -r device label model; do
   xcrun simctl io "$device" screenshot "$out/$label.png"
   kill -0 "$pid"
   xcrun simctl terminate "$device" "$bundle"
+  launch=$(xcrun simctl launch "$device" "$bundle" -checkEditor -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN)
+  pid=${launch##* }
+  root=$(xcrun simctl get_app_container "$device" "$bundle" data)
+  for i in {1..18}; do
+    kill -0 "$pid"
+    if [[ -f "$root/tmp/editor-verified" ]]; then break; fi
+    sleep 1
+  done
+  test -f "$root/tmp/editor-verified"
+  sleep 3
+  kill -0 "$pid"
+  xcrun simctl io "$device" screenshot "$out/$label-editor.png"
+  xcrun simctl terminate "$device" "$bundle"
   xcrun simctl shutdown "$device"
   device=""
 done < "$tmp/targets"

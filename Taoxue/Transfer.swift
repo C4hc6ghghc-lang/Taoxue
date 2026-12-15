@@ -42,7 +42,8 @@ enum Output: String, CaseIterable {
             let text = book.pages.map { page in
                 ([page.title]
                     + page.objects.compactMap { e in
-                        e.kind == .text || e.kind == .link ? e.value : nil
+                        if e.kind == .link { return e.pinTitle(library.files.first { $0.id == e.reference }) }
+                        return e.kind == .text ? e.value : nil
                     }).joined(separator: "\n")
             }.joined(separator: "\n\n")
             try text.write(to: url, atomically: true, encoding: .utf8)
@@ -93,6 +94,10 @@ extension Store {
         guard error == nil else { return }
         let snapshot = library
         let latest = snapshot.books.first { $0.id == book?.id }
+        guard book == nil || latest != nil else {
+            error = "这本笔记已不在书桌上。"
+            return
+        }
         exports += 1
         Task {
             defer { exports -= 1 }
@@ -111,20 +116,63 @@ extension Store {
             } catch { self.error = error.localizedDescription }
         }
     }
+    func sendMaterial(_ file: Material) {
+        guard loaded, let item = self.file(file.id) else { return }
+        Task {
+            do {
+                let url = try await Task.detached(priority: .userInitiated) {
+                    try Package.write(Library(), material: item)
+                }.value
+                presentShare([url])
+            } catch { self.error = error.localizedDescription }
+        }
+    }
+    func importCopy(_ url: URL) {
+        guard loaded, url.isFileURL, url.pathExtension.lowercased() == "taoxue" else { return }
+        Task {
+            let access = url.startAccessingSecurityScopedResource()
+            defer { if access { url.stopAccessingSecurityScopedResource() } }
+            do {
+                try await receive(url, backup: false)
+                // iOS places an app-owned copy here when opening a document in copy mode.
+                let inbox = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+                    .appendingPathComponent("Inbox")
+                if url.deletingLastPathComponent().standardizedFileURL.path == inbox.standardizedFileURL.path
+                    && error == nil
+                {
+                    try? FileManager.default.removeItem(at: url)
+                }
+            } catch { self.error = error.localizedDescription }
+        }
+    }
     func receive(_ url: URL, backup: Bool) async throws {
+        guard loaded else { throw Failure.corrupt }
         let value = try await Task.detached { try Package.read(url, backup: backup) }.value
         if backup {
             try Disk.save(value)
             library = value
             notify()
         } else {
-            library.files += value.files
-            library.books += value.books
+            library.files.insert(contentsOf: value.files, at: 0)
+            library.books.insert(contentsOf: value.books, at: 0)
         }
         flush()
+        if !backup && error == nil {
+            received = TransferReceipt(book: value.books.first, material: value.files.first)
+        }
     }
 }
 
+struct TransferReceipt: Identifiable {
+    let id = UUID()
+    let book: Book?
+    let material: Material?
+    var message: String {
+        if let book { return "《" + book.name + "》已加入书桌，原笔记不变。" }
+        if let material { return "《" + material.name + "》已加入资料库" + (material.archived ? "的已归档列表。" : "。") }
+        return "已保存副本。"
+    }
+}
 struct Scanner: UIViewControllerRepresentable {
     var result: (Result<VNDocumentCameraScan, Error>?) -> Void
     class Coordinator: NSObject, VNDocumentCameraViewControllerDelegate {

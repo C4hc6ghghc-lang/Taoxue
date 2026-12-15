@@ -10,8 +10,12 @@ extension Render {
         let color = UIColor(rgb: school.color)
         let logo = UIImage(named: school.code + "Seal")
         let length = min(w, h) * p.markSize
+        // A shield and a round seal must keep their original proportions.
+        let aspect = min(1, (logo?.size.width ?? 1) / max(1, logo?.size.height ?? 1))
         logo?.draw(
-            in: CGRect(x: w * p.markX - length / 2, y: h * p.markY - length / 2, width: length, height: length),
+            in: CGRect(
+                x: w * p.markX - length * aspect / 2, y: h * p.markY - length / 2, width: length * aspect,
+                height: length),
             blendMode: .normal, alpha: p.markOpacity)
         guard
             let title = UIImage(named: school.code + "Title")?.withTintColor(color, renderingMode: .alwaysOriginal)
@@ -25,7 +29,7 @@ extension Render {
         let b = subtitle.size(withAttributes: sub).width
         let left = (w - max(a, b) - 92 * u) / 2
         let mid = left + 92 * u + max(a, b) / 2
-        logo?.draw(in: CGRect(x: left, y: 29 * u, width: 76 * u, height: 76 * u))
+        logo?.draw(in: CGRect(x: left + 38 * u * (1 - aspect), y: 29 * u, width: 76 * u * aspect, height: 76 * u))
         title.draw(in: CGRect(x: mid - a / 2, y: 24 * u, width: a, height: 54 * u))
         subtitle.draw(at: CGPoint(x: mid - b / 2, y: 87 * u), withAttributes: sub)
         c.setFillColor(color.cgColor)
@@ -79,6 +83,7 @@ extension Campus {
         case .fd: "邯郸校区"
         case .sj: "徐汇校区"
         case .zj: "紫金港校区"
+        case .nj, .tj: ""
         }
     }
 }
@@ -124,7 +129,7 @@ struct FocusView: View {
                             Spacer()
                             Button("计时", systemImage: "timer") { timer = true }
                         }.padding(.top, 12)
-                        ForEach(Campus.allCases, id: \.self) { school in
+                        ForEach(Campus.focusDestinations, id: \.self) { school in
                             Button {
                                 burst = true
                                 withAnimation(.easeInOut(duration: 0.65)) { campus = school }

@@ -98,10 +98,27 @@ struct Home: View {
         } message: {
             Text(store.error ?? "")
         }
+        .onOpenURL { url in store.importCopy(url) }
+        .alert(item: $store.received) { receipt in
+            if let book = receipt.book {
+                return Alert(
+                    title: Text("已收到笔记"), message: Text(receipt.message),
+                    primaryButton: .default(Text("打开笔记")) { store.resume(book) },
+                    secondaryButton: .cancel(Text("稍后")))
+            }
+            return Alert(
+                title: Text("已收到资料"), message: Text(receipt.message),
+                primaryButton: .default(Text("去资料库")) { store.tab = 1 }, secondaryButton: .cancel(Text("稍后")))
+        }
         .onChange(of: phase) { _, new in
             if new == .active { store.tick() } else { store.flush() }
         }
         .task {
+            #if DEBUG && targetEnvironment(simulator)
+                if ProcessInfo.processInfo.arguments.contains("-checkEditor") && store.library.books.isEmpty {
+                    store.openTestNotebook()
+                }
+            #endif
             while !Task.isCancelled {
                 if phase == .active { store.tick() }
                 do { try await Task.sleep(for: .seconds(5)) } catch { return }

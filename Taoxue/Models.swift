@@ -18,11 +18,16 @@ enum Campus: String, Codable, CaseIterable {
     case fd = "复旦大学"
     case sj = "上海交通大学"
     case zj = "浙江大学"
+    case nj = "南京大学"
+    case tj = "同济大学"
+    static let focusDestinations: [Campus] = [.fd, .sj, .zj]
     var code: String {
         switch self {
         case .fd: "fd"
         case .sj: "sj"
         case .zj: "zj"
+        case .nj: "nj"
+        case .tj: "tj"
         }
     }
     var english: String {
@@ -30,6 +35,8 @@ enum Campus: String, Codable, CaseIterable {
         case .fd: "FUDAN UNIVERSITY"
         case .sj: "SHANGHAI JIAO TONG UNIVERSITY"
         case .zj: "ZHEJIANG UNIVERSITY"
+        case .nj: "NANJING UNIVERSITY"
+        case .tj: "TONGJI UNIVERSITY"
         }
     }
     var color: Int {
@@ -37,6 +44,8 @@ enum Campus: String, Codable, CaseIterable {
         case .fd: 0x104587
         case .sj: 0xAB1E30
         case .zj: 0x003F88
+        case .nj: 0x6A005F
+        case .tj: 0x005C94
         }
     }
 }

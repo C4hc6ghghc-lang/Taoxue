@@ -91,16 +91,16 @@ enum Render {
         case .photo: (cached ?? UIImage(contentsOfFile: Disk.url(e.value).path))?.draw(in: r)
         case .link:
             let path = UIBezierPath(roundedRect: r, cornerRadius: r.height * 0.32)
-            UIColor(rgb: 0xD3F4EA).setFill()
+            UIColor(rgb: 0xFFF1BD).setFill()
             path.fill()
-            let title = "↗  " + (file?.name ?? e.value)
+            let title = "📌 " + e.pinTitle(file)
             let para = NSMutableParagraphStyle()
             para.lineBreakMode = .byTruncatingTail
             (title as NSString).draw(
                 in: r.insetBy(dx: r.height * 0.26, dy: r.height * 0.22),
                 withAttributes: [
-                    .font: UIFont.systemFont(ofSize: r.height * 0.4, weight: .semibold),
-                    .foregroundColor: UIColor(rgb: 0x075854), .paragraphStyle: para,
+                    .font: UIFont.systemFont(ofSize: r.height * 0.36, weight: .semibold),
+                    .foregroundColor: UIColor(rgb: 0x5B4012), .paragraphStyle: para,
                 ])
         case .page:
             if let cached {

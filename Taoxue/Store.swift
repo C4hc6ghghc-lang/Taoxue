@@ -12,6 +12,7 @@ import UIKit
         tab = 0
     }
     @Published var error: String?
+    @Published var received: TransferReceipt?
     @Published var bubble = ""
     @Published var hearts = false
     private var task: Task<Void, Never>?
@@ -96,8 +97,14 @@ extension UIColor {
         var g = r
         var b = r
         var a = r
-        getRed(&r, green: &g, blue: &b, alpha: &a)
-        return Int(r * 255) << 16 | Int(g * 255) << 8 | Int(b * 255)
+        let value = resolvedColor(with: UITraitCollection(userInterfaceStyle: .light))
+        if !value.getRed(&r, green: &g, blue: &b, alpha: &a) {
+            guard value.getWhite(&r, alpha: &a) else { return 0x111111 }
+            g = r
+            b = r
+        }
+        func channel(_ n: CGFloat) -> Int { Int((min(1, max(0, n)) * 255).rounded()) }
+        return channel(r) << 16 | channel(g) << 8 | channel(b)
     }
 }
 extension Binding where Value == Int {
