@@ -2,6 +2,10 @@ import UIKit
 
 extension Render {
     static func exam(_ layout: ExamPage, size: CGSize, _ c: CGContext) {
+        if let red = layout.red {
+            RedPrinting(s: red, page: layout, c: c).draw(size)
+            return
+        }
         c.saveGState()
         defer { c.restoreGState() }
         c.scaleBy(x: size.width / 794, y: size.height / 1123)

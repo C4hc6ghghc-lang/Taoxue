@@ -10,6 +10,9 @@ struct ExamBuilder: View {
     @State private var name = "数学答题卡"
     @State private var rules = ExamPlan.example(.math)
     @State private var selected = 0
+    @State private var landscape = true
+    @State private var showPreview = false
+    @State private var magnification: Double = 1.0
     @State private var question = "16"
     @State private var photo: PhotosPickerItem?
     @State private var picking = false
@@ -26,7 +29,7 @@ struct ExamBuilder: View {
         Result {
             try ExamPlan.make(
                 rules, title: name.isEmpty ? subject.rawValue + "答题卡" : name,
-                subject: subject, pictures: pictures)
+                subject: subject, pictures: pictures, wide: landscape)
         }
     }
     var body: some View {
@@ -72,6 +75,32 @@ struct ExamBuilder: View {
             }
         }
         .interactiveDismissDisabled(loading)
+        .fullScreenCover(isPresented: $showPreview) {
+            if case .success(let b) = draft {
+                let i = min(selected, b.pages.count - 1)
+                let page = b.pages[i]
+                NavigationStack {
+                    ScrollView([.horizontal, .vertical]) {
+                        ExamPreview(page: page, files: store.library.files)
+                            .frame(
+                                width: page.paper.width * magnification, height: page.paper.height * magnification
+                            )
+                            .padding(16)
+                    }.background(Color.gray.opacity(0.12))
+                        .navigationTitle("第 \(i+1) 面 / 共 \(b.pages.count) 面").navigationBarTitleDisplayMode(
+                            .inline
+                        )
+                        .toolbar { Button("完成") { showPreview = false } }
+                        .safeAreaInset(edge: .bottom) {
+                            HStack {
+                                Button("上一面") { selected = i - 1 }.disabled(i == 0)
+                                Slider(value: $magnification, in: 0.35...1.8).accessibilityLabel("放大预览")
+                                Button("下一面") { selected = i + 1 }.disabled(i + 1 >= b.pages.count)
+                            }.padding().background(.regularMaterial)
+                        }
+                }
+            }
+        }
         .sheet(isPresented: $picking) {
             LibraryView(insert: { citation in
                 if case let .element(e) = citation, e.isImage, let key = number {
@@ -115,6 +144,16 @@ struct ExamBuilder: View {
     }
     private var inputsBody: some View {
         VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Label("山东高考 · 红版", systemImage: "rectangle.split.2x1").font(.headline)
+                    .foregroundStyle(Color(red: 0.78, green: 0.13, blue: 0.14))
+                Spacer()
+                Text("模拟练习").font(.caption).foregroundStyle(.secondary)
+            }
+            Picker("印刷规格", selection: $landscape) {
+                Text(subject == .chinese ? "A3 横版三栏" : "A3 横版双栏").tag(true)
+                Text("A4 单栏").tag(false)
+            }.pickerStyle(.segmented).onChange(of: landscape) { _, _ in selected = 0 }
             TextField("试卷标题", text: $name).font(.title3.bold()).focused($typing)
             HStack {
                 Menu {
@@ -136,6 +175,7 @@ struct ExamBuilder: View {
                     ForEach(templates) { b in
                         Button(b.name) {
                             subject = b.subject ?? .math
+                            landscape = b.pages.first?.paper.exam?.red?.wide ?? false
                             name = b.name
                             rules = b.examDirections ?? ""
                             pictures = [:]
@@ -155,7 +195,7 @@ struct ExamBuilder: View {
             Text("题目分布").font(.headline)
             TextEditor(text: $rules).focused($typing).frame(height: 114).padding(9)
                 .scrollContentBackground(.hidden).background(colors.bar, in: RoundedRectangle(cornerRadius: 15))
-            Text("每段用逗号或换行隔开。例如「1-8 单选 5分，9 填空，10 解答半页」。").font(.footnote).foregroundStyle(.secondary)
+            Text("每段用逗号分开。横版的「一页」占一栏，「作文一页」生成 1200 格。").font(.footnote).foregroundStyle(.secondary)
             DisclosureGroup("逐项添加题型") {
                 VStack(spacing: 12) {
                     HStack {
@@ -217,12 +257,18 @@ struct ExamBuilder: View {
                 HStack {
                     Button("上一页") { selected = i - 1 }.disabled(i == 0)
                     Spacer()
-                    Text("A4 · \(i+1) / \(b.pages.count)").font(.subheadline.monospacedDigit())
+                    Text((landscape ? "A3" : "A4") + " · \(i+1) / \(b.pages.count)").font(
+                        .subheadline.monospacedDigit())
                     Spacer()
                     Button("下一页") { selected = i + 1 }.disabled(i + 1 >= b.pages.count)
                 }
-                ExamPreview(page: page, files: store.library.files).aspectRatio(210.0 / 297, contentMode: .fit)
-                    .shadow(color: .black.opacity(0.09), radius: 9, y: 5)
+                ExamPreview(page: page, files: store.library.files).aspectRatio(
+                    landscape ? 420.0 / 297 : 210.0 / 297, contentMode: .fit
+                )
+                .shadow(color: .black.opacity(0.09), radius: 9, y: 5)
+                .onTapGesture { showPreview = true }
+                Button("放大预览", systemImage: "arrow.up.left.and.arrow.down.right") { showPreview = true }.font(
+                    .subheadline)
             }
         }
     }

@@ -2,13 +2,14 @@
     import PencilKit
     import UIKit
     import PDFKit
+    import UniformTypeIdentifiers
 
     // Used only on a clean simulator started by ci/smoke.sh.
     extension Store {
         func verifyLegacyNotebook() {
             guard let book = library.books.first, let page = book.pages.first, let ink = page.ink,
                 let file = library.files.first, let link = page.objects.first
-            else { fatalError("1.2 data missing") }
+            else { fatalError("1.3 data missing") }
             precondition(book.name == "数学笔记" && link.reference == file.id && link.page == 1)
             precondition(PDFDocument(url: Disk.url(file.preview))?.pageCount == 2)
             let drawing = try! PKDrawing(data: Data(contentsOf: Disk.url(ink)))
@@ -42,13 +43,52 @@
             precondition(book.id == reused.id)
             let exportURL = try! Output.pdf.make(book, in: library)[0]
             precondition(PDFDocument(url: exportURL)?.pageCount == 2)
-            let card = try! ExamPlan.make(ExamPlan.example(.math), title: "数学答题卡", subject: .math, pictures: [:])
+            let card = try! ExamPlan.make(
+                ExamPlan.example(.math), title: "数学答题卡", subject: .math, pictures: [:], wide: false)
             let cardURL = try! Output.pdf.make(card, in: library)[0]
             let doc = PDFDocument(url: cardURL)!
             let size = doc.page(at: 0)!.bounds(for: .mediaBox).size
             precondition(
                 abs(size.width - 595.28) < 1.0 && abs(size.height - 841.89) < 1.0
                     && doc.pageCount == card.pages.count)
+            if UIDevice.current.userInterfaceIdiom == .pad {
+                for (key, subject) in [
+                    ("math", Subject.math), ("chinese", .chinese), ("english", .english), ("physics", .physics),
+                    ("chemistry", .chemistry),
+                ] {
+                    let book = try! ExamPlan.make(
+                        ExamPlan.example(subject), title: subject.rawValue + "答题卡", subject: subject, pictures: [:]
+                    )
+                    let url = try! Output.pdf.make(book, in: library)[0]
+                    let redPDF = PDFDocument(url: url)!
+                    let redSize = redPDF.page(at: 0)!.bounds(for: .mediaBox).size
+                    precondition(
+                        abs(redSize.width - 1190.55) < 1 && abs(redSize.height - 841.89) < 1
+                            && redPDF.pageCount == book.pages.count)
+                    try! FileManager.default.copyItem(
+                        at: url,
+                        to: FileManager.default.temporaryDirectory.appendingPathComponent(
+                            "practice-" + key + ".pdf"))
+                }
+            }
+            let representation = NSItemProvider()
+            representation.suggestedName = "拷贝的课本.pdf"
+            let source = try! Disk.temp("拷贝的课本.pdf")
+            try! FileManager.default.copyItem(at: Disk.url(original.file), to: source)
+            representation.registerFileRepresentation(
+                forTypeIdentifier: UTType.pdf.identifier, fileOptions: [], visibility: .all
+            ) { completion in
+                completion(source, false, nil)
+                return nil
+            }
+            intake.drop([representation], store: self)
+            for _ in 0..<120 {
+                if !intake.busy { break }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            precondition(
+                intake.errors.isEmpty && library.files.first(where: { $0.name == "拷贝的课本" })?.pageCount == 2,
+                "Provider did not deliver PDF")
             var large = Paper(width: 3000, height: 3000)
             large.style(.study)
             let view = Board(page: Leaf(paper: large), link: CanvasLink(), failure: { _ in fatalError() })
@@ -57,10 +97,52 @@
             view.layoutIfNeeded()
             precondition(view.backdrop.contentScaleFactor * 3000 <= 3021)
             let reloaded = try! Disk.load()
-            precondition(reloaded.books.contains { $0.id == book.id } && reloaded.files.count == 4)
+            precondition(reloaded.books.contains { $0.id == book.id } && reloaded.files.count == 5)
             tab = 1
             try! Data("OK".utf8).write(
                 to: FileManager.default.temporaryDirectory.appendingPathComponent("intake-verified"))
+        }
+        func checkShare() async {
+            let source = intake.inbox.appendingPathComponent("高中数学 · 导入测试.pdf")
+            for _ in 0..<80 {
+                if intake.available.contains(where: { $0.lastPathComponent == source.lastPathComponent }) { break }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            precondition(
+                intake.available.contains(where: { $0.lastPathComponent == source.lastPathComponent }),
+                "Inbox fallback did not discover document")
+            importCopy(source)
+            for _ in 0..<250 {
+                try? await Task.sleep(for: .milliseconds(100))
+                if !intake.busy && intake.last != nil { break }
+            }
+            guard let item = file(intake.last) else { fatalError("No last item") }
+            precondition(item.pageCount == 2 && (item.byteCount ?? 0) > 315_200_000 && intake.errors.isEmpty)
+            await intake.collect([intake.folder], store: self)
+            precondition(library.files.count == 6 && intake.last == item.id)
+            try! FileManager.default.removeItem(at: source)
+            let reloaded = try! Disk.load()
+            precondition(
+                reloaded.files.first?.id == item.id && PDFDocument(url: Disk.url(item.file))?.pageCount == 2)
+            try! Data("OK".utf8).write(
+                to: FileManager.default.temporaryDirectory.appendingPathComponent("share-verified"))
+        }
+        func checkPicker() async {
+            tab = 1
+            try? await Task.sleep(for: .milliseconds(800))
+            let kinds: [DocumentAccess.Mode] = [.copy, .open, .directory]
+            for kind in kinds {
+                let native = kind.makePicker()
+                precondition(native.allowsMultipleSelection == (kind != .directory))
+            }
+            intake.picker.present(.copy, intake: intake) { urls in self.intake.submit(urls, store: self) }
+            for _ in 0..<100 {
+                if frontController() is UIDocumentPickerViewController { break }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            precondition(frontController() is UIDocumentPickerViewController, "Native picker did not appear")
+            try! Data("OK".utf8).write(
+                to: FileManager.default.temporaryDirectory.appendingPathComponent("picker-verified"))
         }
         func openTestNotebook() {
             let bounds = CGRect(x: 0, y: 0, width: 480, height: 670)

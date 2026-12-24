@@ -107,6 +107,14 @@ struct AppearanceSettings: View {
                     }.padding(10).background(palette.bar, in: RoundedRectangle(cornerRadius: 22))
                 }.listRowBackground(palette.page)
                 ComfortSettings()
+                Section("关于涛学") {
+                    LabeledContent(
+                        "当前版本",
+                        value: (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+                            ?? "—") + " ("
+                            + (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—") + ")"
+                    )
+                }
                 Section {
                     Toggle("液态玻璃", isOn: $palette.glass)
                     if palette.glass { Adjust("着色浓度", $palette.opacity, 0.1...0.95) }

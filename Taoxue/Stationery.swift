@@ -94,6 +94,8 @@ extension Paper {
 enum ResponseKind: String, Codable, CaseIterable {
     case single = "单选"
     case multi = "多选"
+    case seven = "七选五"
+    case breakText = "断句"
     case judge = "判断"
     case fill = "填空"
     case open = "解答"
@@ -105,6 +107,8 @@ enum ResponseKind: String, Codable, CaseIterable {
     var options: [String] {
         switch self {
         case .single, .multi: ["A", "B", "C", "D"]
+        case .seven: ["A", "B", "C", "D", "E", "F", "G"]
+        case .breakText: ["A", "B", "C", "D", "E", "F", "G", "H"]
         case .judge: ["对", "错"]
         default: []
         }
@@ -118,11 +122,18 @@ struct ExamBlock: Codable, Equatable {
     var top: Double
     var height: Double
     var picture = false
+    var column: Int?
+    var essayStart: Int?
+    var panel: Int { column ?? 0 }
+    var choice: Bool { !kind.options.isEmpty }
+    var rows: Int { min(5, max(1, Int(ceil(Double(last - first + 1) / Double(kind.options.count > 4 ? 2 : 4))))) }
 }
 struct ExamPage: Codable, Equatable {
     var heading: String
     var number: Int
     var blocks: [ExamBlock] = []
+    // Nil means the original 1.3 renderer, with all ink coordinates unchanged.
+    var red: RedSheet?
 }
 struct ExamPlan {
     struct Rule {
@@ -140,11 +151,11 @@ struct ExamPlan {
     static let subjects: [Subject] = [.chinese, .math, .english, .physics, .chemistry]
     static func example(_ s: Subject) -> String {
         switch s {
-        case .chinese: "1-5 单选，6-9 解答，10 填空，11 作文一页"
-        case .english: "1-20 单选，21-30 填空，31 英语作文半页，32 英语作文一页"
-        case .physics: "1-7 单选，8-10 多选，11-12 填空，13 坐标系半页，14 解答半页"
-        case .chemistry: "1-14 单选，15-16 填空，17 方格半页，18 解答半页"
-        default: "1-8 单选 5分，9-11 多选 6分，12-14 填空，15 解答半页，16 坐标系半页，17-19 解答一页"
+        case .chinese: "1-3 单选，6-7 单选，10 断句，11-12 单选，15 单选，4-5 解答，8-9 解答，13-14 解答，16-17 解答，18-22 解答，23 作文一页"
+        case .english: "21-35 单选，36-40 七选五，41-55 单选，56-65 填空，66 英语作文一页 15分，67 英语作文一页 25分"
+        case .physics: "1-8 单选 3分，9-12 多选 4分，13-14 实验，15 计算半页，16 计算一页，17 计算一页"
+        case .chemistry: "1-10 单选 2分，11-15 多选 4分，16 实验，17-18 解答半页，19-20 解答一页"
+        default: "1-8 单选 5分，9-11 多选 6分，12-14 填空 5分，15 解答三分之一页 13分，16-17 解答半页 15分，18-19 解答一页 17分"
         }
     }
     static func parse(_ instructions: String) throws -> [Rule] {
@@ -178,7 +189,11 @@ struct ExamPlan {
                     : s.contains("半页") ? 0.5 : (s.contains("整页") || s.contains("一页") || s.contains("1页")) ? 1 : 0
             let picture = s.contains("带图") || s.contains("插图") || s.contains("附图")
             let kind: ResponseKind
-            if s.contains("多选") || s.contains("多项") {
+            if s.contains("七选五") {
+                kind = .seven
+            } else if s.contains("断句") {
+                kind = .breakText
+            } else if s.contains("多选") || s.contains("多项") {
                 kind = .multi
             } else if s.contains("单选") || s.contains("选择") {
                 kind = .single
@@ -210,53 +225,114 @@ struct ExamPlan {
         guard !rules.isEmpty else { throw Invalid(line: "尚未输入题型") }
         return rules
     }
-    // Layout in 794 × 1123 design units. Every page reserves the same writable area.
-    static func pages(_ text: String, title: String, pictures: Set<Int>) throws -> [ExamPage] {
+    static func pages(
+        _ text: String, title: String, pictures: Set<Int>,
+        subject: Subject = .math, wide: Bool = true
+    ) throws -> [ExamPage] {
         let rules = try parse(text)
-        var pages = [ExamPage(heading: title, number: 1)]
-        var y = 140.0
+        let spec = RedSheet(subject: subject, wide: wide)
+        var sheets = [ExamPage(heading: title, number: 1, red: spec)]
+        var col = 0
+        var y = spec.headerBottom
+        var choices = false
+        func advance() throws {
+            col += 1
+            if col == spec.columns {
+                guard sheets.count < 100 else { throw Invalid(line: "请分批生成，每次最多 100 面") }
+                sheets.append(ExamPage(heading: title, number: sheets.count + 1, red: spec))
+                col = 0
+            }
+            y = RedSheet.start
+            choices = false
+        }
         for r in rules {
             var i = r.from
             while i <= r.to {
-                let hasImage = pictures.contains(i) || r.picture
-                let compact = !r.kind.options.isEmpty || r.kind == .fill
-                let group = compact && !hasImage && r.share == 0 ? (r.kind == .fill ? 2 : 3) : 1
-                var last = min(i + group - 1, r.to)
+                let picture = pictures.contains(i) || r.picture
+                let choice = !r.kind.options.isEmpty
+                let fullEssay = r.kind == .essay && !picture && (r.share == 0 || r.share == 1)
+                let limit =
+                    choice
+                    ? (r.kind.options.count > 4 ? 10 : 20) : (r.kind == .fill ? (subject == .english ? 10 : 4) : 1)
+                let count = picture || r.share > 0 ? 1 : limit
+                var last = min(i + count - 1, r.to)
                 while last > i && (i + 1...last).contains(where: { pictures.contains($0) }) { last -= 1 }
-                let natural = compact ? 76.0 : (r.kind == .essay ? 920.0 : 230.0)
-                let height = max(hasImage ? 306.0 : 0, r.share > 0 ? 920 * r.share : natural)
-                if y + height > 1060.1 {
-                    guard pages.count < 100 else { throw Invalid(line: "请分批生成，每次最多 100 页") }
-                    pages.append(ExamPage(heading: title, number: pages.count + 1))
-                    y = 140
+                let repetitions = fullEssay ? spec.essayPanels : 1
+                if fullEssay && wide {
+                    if col > 0 || y > RedSheet.start {
+                        repeat { try advance() } while col != 0
+                    }
                 }
-                pages[pages.count - 1].blocks.append(
-                    ExamBlock(
+                for part in 0..<repetitions {
+                    var block = ExamBlock(
                         kind: r.kind, first: i, last: last, points: r.score,
-                        top: y, height: height - 9, picture: hasImage))
-                y += height
+                        top: 0, height: 0, picture: picture)
+                    if fullEssay { block.essayStart = part * (1200 / repetitions) }
+                    func height() -> Double {
+                        let natural: Double
+                        if choice {
+                            natural = (choices ? 0.0 : 34.0) + 31 + Double(block.rows) * 20
+                        } else if r.kind == .fill {
+                            natural = subject == .english ? 130 : 34 + 42 * Double(last - i + 1)
+                        } else if fullEssay {
+                            natural = 940
+                        } else if subject == .chinese {
+                            natural = 154
+                        } else if subject == .physics {
+                            natural = 209
+                        } else {
+                            natural = 235
+                        }
+                        return max(picture ? 308.0 : 0.0, r.share > 0 ? max(235, r.share * 940) : natural)
+                    }
+                    if y + height() > RedSheet.end + 0.001 { try advance() }
+                    block.top = y
+                    block.height = height()
+                    block.column = col
+                    sheets[sheets.count - 1].blocks.append(block)
+                    y += block.height
+                    choices = choice
+                }
                 i = last + 1
             }
         }
-        return pages
+        let sheetCount = sheets.count
+        for i in sheets.indices {
+            sheets[i].red?.total = sheetCount
+            let index = sheets[i].blocks.indices
+            for j in index {
+                let b = sheets[i].blocks[j]
+                if j + 1 < index.endIndex && sheets[i].blocks[j + 1].panel == b.panel { continue }
+                // Extend a short last free response down to its panel edge.
+                let gap = RedSheet.end - b.top - b.height
+                if gap > 0 && gap < 110 && !b.choice && b.kind != .fill {
+                    sheets[i].blocks[j].height += gap
+                }
+            }
+        }
+        return sheets
     }
-    static func make(_ text: String, title: String, subject: Subject, pictures: [Int: Element]) throws -> Book {
-        let layouts = try pages(text, title: title, pictures: Set(pictures.keys))
+    static func make(_ text: String, title: String, subject: Subject, pictures: [Int: Element], wide: Bool = true)
+        throws -> Book
+    {
+        let layouts = try pages(text, title: title, pictures: Set(pictures.keys), subject: subject, wide: wide)
         var included = Set<Int>()
         let leaves = layouts.map { layout in
-            var paper = Paper(pattern: .blank, base: 0xFFFFFF)
-            paper.format(.a4)
+            let red = layout.red!
+            var paper = Paper(width: wide ? 1123 : 794, height: wide ? 794 : 1123, pattern: .blank, base: 0xFFFFFF)
+            paper.format(wide ? .a3 : .a4)
             paper.exam = layout
             var photos: [Element] = []
             for block in layout.blocks {
                 guard var e = pictures[block.first] else { continue }
                 included.insert(block.first)
                 e.questionNumber = block.first
-                let scale = min(310 / e.width, (block.height - 70) / e.height)
+                let slot = red.imageRect(block)
+                let scale = min(slot.width / max(1, e.width), slot.height / max(1, e.height))
                 e.width = max(1, e.width * scale)
                 e.height = max(1, e.height * scale)
-                e.x = 430 + (310 - e.width) / 2
-                e.y = block.top + 48
+                e.x = slot.midX - e.width / 2
+                e.y = slot.midY - e.height / 2
                 photos.append(e)
             }
             return Leaf(title: "答题卡 · " + String(layout.number), paper: paper, objects: photos)
@@ -265,5 +341,28 @@ struct ExamPlan {
             throw Invalid(line: "第" + String(unknown) + "题配图没有对应题号")
         }
         return Book(name: title, draft: false, subject: subject, pages: leaves, examDirections: text)
+    }
+}
+
+/// Layout coordinates are in 96 dpi print units; the PDF renderer maps them to mm.
+struct RedSheet: Codable, Equatable {
+    var subject: Subject
+    var wide: Bool
+    var total = 1
+    static let start = 96.0
+    static let end = 1036.0
+    var columns: Int { wide ? (subject == .chinese ? 3 : 2) : 1 }
+    var essayPanels: Int { columns == 3 ? 3 : 2 }
+    var headerBottom: Double { columns == 3 ? 330 : 392 }
+    var width: Double { (wide ? 420 : 210) * Paper.mm }
+    var left: Double { wide ? 67 : 54 }
+    var gutter: Double { columns == 3 ? 22 : 32 }
+    var panelWidth: Double { (width - left - 42 - gutter * Double(columns - 1)) / Double(columns) }
+    func x(_ col: Int) -> Double { left + Double(col) * (panelWidth + gutter) }
+    func imageRect(_ b: ExamBlock) -> CGRect {
+        let start = b.choice ? 96.0 : 42.0
+        return CGRect(
+            x: x(b.panel) + panelWidth * 0.54, y: b.top + start, width: panelWidth * 0.43,
+            height: b.height - start - 12)
     }
 }

@@ -75,6 +75,7 @@ extension Store {
     }
 }
 struct Home: View {
+    @EnvironmentObject var intake: Intake
     @EnvironmentObject var store: Store
     @Environment(\.scenePhase) private var phase
     var body: some View {
@@ -82,7 +83,9 @@ struct Home: View {
             if store.loaded {
                 TabView(selection: $store.tab) {
                     BookShelf().tabItem { Label("书桌", systemImage: "book.closed") }.tag(0)
-                    LibraryView().tabItem { Label("资料库", systemImage: "books.vertical") }.tag(1)
+                    LibraryView().tabItem { Label("资料库", systemImage: "books.vertical") }.badge(
+                        intake.available.count
+                    ).tag(1)
                     FocusView().tabItem { Label("专注", systemImage: "sun.horizon") }.tag(2)
                     Statistics().tabItem { Label("统计", systemImage: "chart.bar") }.tag(3)
                 }.overlay {
@@ -114,9 +117,15 @@ struct Home: View {
                 primaryButton: .default(Text("去资料库")) { store.tab = 1 }, secondaryButton: .cancel(Text("稍后")))
         }
         .onChange(of: phase) { _, new in
-            if new == .active { store.tick() } else { store.flush() }
+            if new == .active {
+                store.tick()
+                store.intake.inspect(store)
+            } else {
+                store.flush()
+            }
         }
         .task {
+            intake.inspect(store)
             #if DEBUG && targetEnvironment(simulator)
                 let args = ProcessInfo.processInfo.arguments
                 if args.contains("-checkEditor") {
@@ -126,6 +135,8 @@ struct Home: View {
                         store.openTestNotebook()
                     }
                 }
+                if args.contains("-checkShare") { await store.checkShare() }
+                if args.contains("-checkPicker") { await store.checkPicker() }
                 if args.contains("-checkLibrary") { await store.verifyIntakeAndExport() }
             #endif
             while !Task.isCancelled {

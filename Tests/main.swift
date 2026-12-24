@@ -285,8 +285,16 @@ for subject in ExamPlan.subjects {
     _ = try Library(books: [book]).validated()
     for page in book.pages {
         let list = page.paper.exam!.blocks
-        precondition(list.allSatisfy { $0.top >= 140 && $0.top + $0.height <= 1060 })
-        precondition(zip(list, list.dropFirst()).allSatisfy { $0.top + $0.height <= $1.top })
+        let red = page.paper.exam!.red!
+        precondition(page.paper.width > page.paper.height && red.columns == (subject == .chinese ? 3 : 2))
+        precondition(
+            list.allSatisfy {
+                $0.top >= RedSheet.start && $0.top + $0.height <= RedSheet.end + 0.01 && $0.panel < red.columns
+            })
+        precondition(
+            zip(list, list.dropFirst()).allSatisfy {
+                $0.panel < $1.panel || ($0.panel == $1.panel && $0.top + $0.height <= $1.top + 0.01)
+            })
     }
 }
 check(ExamPlan.subjects.count == 5, "语数英物化示例不越界、题块不重叠")
@@ -323,3 +331,44 @@ check(
     "清空批注保留 PDF 底页和书签")
 let clearQuestion = card.pages.map(\.cleared).flatMap(\.objects)
 check(clearQuestion.count == 1 && clearQuestion.first?.questionNumber == 16, "清空答题卡保留题图和原题号")
+
+let legacy = try JSONDecoder().decode(
+    ExamPage.self,
+    from: Data(
+        #"{"heading":"旧数学","number":1,"blocks":[{"kind":"单选","first":1,"last":3,"top":140,"height":67,"picture":false}]}"#
+            .utf8))
+check(legacy.red == nil && legacy.blocks[0].column == nil && legacy.blocks[0].top == 140, "1.3 已写答题卡保持旧坐标")
+let redMath = try ExamPlan.make(ExamPlan.example(.math), title: "数学", subject: .math, pictures: [:])
+let allMath = redMath.pages.flatMap { $0.paper.exam!.blocks }
+check(
+    redMath.pages.count == 2 && allMath.flatMap { Array($0.first...$0.last) } == Array(1...19)
+        && abs(redMath.pages.first!.paper.pdfSize.width * 25.4 / 72 - 420) < 0.01
+        && allMath.compactMap { ($0.last - $0.first + 1) * ($0.points ?? 0) }.reduce(0, +) == 150,
+    "数学 A3 双面共 4 栏，19 题 150 分")
+let redChinese = try ExamPlan.pages(ExamPlan.example(.chinese), title: "语文", pictures: [], subject: .chinese)
+check(
+    redChinese.count == 2 && redChinese.last!.blocks.compactMap(\.essayStart) == [0, 400, 800]
+        && redChinese.flatMap(\.blocks).contains { $0.kind.options.count == 8 }, "语文三栏作文 1200 格和断句题")
+let redEnglish = try ExamPlan.pages(ExamPlan.example(.english), title: "英语", pictures: [], subject: .english)
+check(
+    redEnglish.flatMap(\.blocks).contains { $0.kind.options.last == "G" && $0.first == 36 && $0.last == 40 },
+    "英语七选五连续涂框")
+for subj in ExamPlan.subjects {
+    let single = try ExamPlan.make(ExamPlan.example(subj), title: "单栏", subject: subj, pictures: [:], wide: false)
+    _ = try Library(books: [single]).validated()
+    precondition(single.pages.allSatisfy { $0.paper.exam?.red?.columns == 1 && $0.paper.width < $0.paper.height })
+}
+check(true, "五科 A4 单栏独立分页")
+let photoCard = try ExamPlan.make(
+    "1-26单选，27 解答半页，28 方格一页", title: "配图", subject: .math, pictures: [12: photoItem, 28: photoItem])
+let pics = photoCard.pages.flatMap(\.objects)
+check(
+    pics.count == 2
+        && pics.allSatisfy { $0.x > 0 && $0.x + $0.width < 420 * Paper.mm && $0.y + $0.height < RedSheet.end },
+    "题图按所属栏与题号缩放")
+let unnamed = try Disk.temp("无后缀")
+try Data("%PDF-1.7\n".utf8).write(to: unnamed)
+let noSuffixPDF = try LocalFiles.stage(unnamed, progress: { _, _ in })
+check(noSuffixPDF.file.hasSuffix(".pdf"), "通过文件开头识别缺失扩展名的 PDF")
+let hundreds = try ExamPlan.pages("1-300单选", title: "测试", pictures: [])
+check(hundreds.flatMap(\.blocks).flatMap { Array($0.first...$0.last) } == Array(1...300), "长题段分组换栏无漏题")

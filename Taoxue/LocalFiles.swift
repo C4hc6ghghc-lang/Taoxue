@@ -11,9 +11,8 @@ enum LocalFiles {
         guard values.isRegularFile == true, values.isSymbolicLink != true else { throw Failure.format }
         let expected = Int64(values.fileSize ?? 0)
         let ext = source.pathExtension.lowercased()
-        let safe = ext.isEmpty || ext.count > 20 ? "bin" : ext
+        var safe = ext.isEmpty || ext.count > 20 ? "bin" : ext
         let uuid = UUID().uuidString
-        let name = uuid + "." + safe
         let staging = Disk.url("incoming-" + uuid + ".part")
         try Data().write(to: staging)
         defer { try? FileManager.default.removeItem(at: staging) }
@@ -25,6 +24,7 @@ enum LocalFiles {
         var last = Date.distantPast
         while let chunk = try input.read(upToCount: 1 << 20), !chunk.isEmpty {
             try Task.checkCancellation()
+            if count == 0, chunk.prefix(1024).range(of: Data("%PDF-".utf8)) != nil { safe = "pdf" }
             try output.write(contentsOf: chunk)
             count += Int64(chunk.count)
             if Date().timeIntervalSince(last) > 0.18 {
@@ -35,6 +35,7 @@ enum LocalFiles {
         guard count > 0, expected <= 0 || count == expected else { throw Failure.corrupt }
         try output.synchronize()
         try output.close()
+        let name = uuid + "." + safe
         let label = title ?? source.deletingPathExtension().lastPathComponent
         let item = Material(name: label.isEmpty ? "新资料" : label, file: name, byteCount: count, importedAt: Date())
         let receipt = pending(item)

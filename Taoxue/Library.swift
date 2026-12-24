@@ -9,8 +9,6 @@ struct LibraryView: View {
     @EnvironmentObject var store: Store
     @Environment(\.palette) private var colors
     @EnvironmentObject var intake: Intake
-    @State private var picking = false
-    @State private var pickFolder = false
     @State private var restoring = false
     @State private var help = false
     @State private var hovered = false
@@ -37,9 +35,10 @@ struct LibraryView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            if intake.working || preparing {
+            if intake.busy || preparing {
                 VStack(alignment: .leading) {
-                    Text(preparing ? "正在打开批注…" : intake.activity).lineLimit(1).font(.caption)
+                    Text(preparing ? "正在打开批注…" : (intake.working ? intake.activity : "正在从其他应用接收文件…")).lineLimit(1)
+                        .font(.caption)
                     ProgressView(value: preparing ? nil : intake.fraction)
                 }.padding(.horizontal)
             }
@@ -53,9 +52,14 @@ struct LibraryView: View {
                     }.font(.caption)
                 }.padding(.horizontal)
             }
-            if !intake.notice.isEmpty && !intake.working {
+            if !intake.busy && !intake.available.isEmpty { pendingFiles }
+            if !intake.notice.isEmpty && !intake.busy {
                 HStack {
-                    Label(intake.notice, systemImage: "checkmark.circle.fill").font(.subheadline)
+                    Label(intake.notice, systemImage: "checkmark.circle.fill").font(.subheadline).lineLimit(2)
+                    if let item = store.file(intake.last) {
+                        Button("打开") { if let sideReader { sideReader(item) } else { reader = item } }.font(
+                            .caption)
+                    }
                     Spacer()
                     Button("知道了") { intake.notice = "" }.font(.caption)
                 }.padding(.horizontal)
@@ -67,9 +71,10 @@ struct LibraryView: View {
                             filter.isEmpty && !archived ? "把资料放到这里" : "没有匹配的资料", systemImage: "tray.and.arrow.down"
                         )
                     } description: {
-                        Text("选择文件、拖入资料，或从网盘用涛学打开。导入后保留本机副本。")
+                        Text("在「文件」中长按书本并拷贝，回到这里点「粘贴导入」。也可以直接拖入文件。")
                     } actions: {
-                        Button("选择文件") { openPicker(false) }.buttonStyle(TaoButton(selected: true))
+                        Button("粘贴导入", systemImage: "doc.on.clipboard") { intake.paste(store) }.buttonStyle(
+                            TaoButton(selected: true))
                         Button("文件列表空白？") { help = true }
                     }
                 }
@@ -92,18 +97,9 @@ struct LibraryView: View {
             return true
         }
         .onChange(of: intake.last) { _, _ in resetFilters() }
-        .onAppear { if intake.last != nil && !intake.notice.isEmpty { resetFilters() } }
-        .sheet(isPresented: $picking) {
-            FileSourcePicker(folder: pickFolder) { urls in
-                picking = false
-                if urls.isEmpty { return }
-                if urls.count == 1, let url = urls.first, url.pathExtension.lowercased() == "taobackup" {
-                    chooseBackup(url)
-                } else {
-                    resetFilters()
-                    intake.submit(urls, store: store)
-                }
-            }.id(pickFolder)
+        .onAppear {
+            intake.inspect(store)
+            if intake.last != nil && !intake.notice.isEmpty { resetFilters() }
         }
         .sheet(isPresented: $help) { ImportHelp() }
         .fullScreenCover(item: $standalone) { b in if let binding = store.book(b.id) { Editor(book: binding) } }
@@ -161,9 +157,38 @@ struct LibraryView: View {
         filter = ""
         category = nil
     }
-    private func openPicker(_ folder: Bool) {
-        pickFolder = folder
-        picking = true
+    private var pendingFiles: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("本机待收取 · \(intake.available.count) 份").font(.subheadline.bold())
+                Spacer()
+                if intake.available.count > 1 {
+                    Button("全部收取") { intake.submit(intake.available, store: store) }.font(.caption)
+                }
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack {
+                    ForEach(intake.available, id: \.self) { file in
+                        Button {
+                            intake.submit([file], store: store)
+                        } label: {
+                            Label(file.lastPathComponent, systemImage: "arrow.down.doc").lineLimit(1).frame(
+                                maxWidth: 270)
+                        }.font(.subheadline).buttonStyle(TaoButton(selected: true))
+                    }
+                }.padding(.vertical, 3)
+            }
+        }.padding(.horizontal)
+    }
+    private func openPicker(_ mode: DocumentAccess.Mode) {
+        intake.picker.present(mode, intake: intake) { urls in
+            if urls.count == 1, let url = urls.first, url.pathExtension.lowercased() == "taobackup" {
+                chooseBackup(url)
+            } else {
+                resetFilters()
+                intake.submit(urls, store: store)
+            }
+        }
     }
     private func chooseBackup(_ url: URL) {
         guard insert == nil, url.pathExtension.lowercased() == "taobackup" else {
@@ -190,8 +215,9 @@ struct LibraryView: View {
                         archived.toggle()
                         category = nil
                     }
-                    Button("导入文件夹") { openPicker(true) }
-                    Button("粘贴文件") { intake.drop(UIPasteboard.general.itemProviders, store: store) }
+                    Button("直接打开文件", systemImage: "doc") { openPicker(.open) }
+                    Button("导入文件夹", systemImage: "folder") { openPicker(.directory) }
+                    Button("粘贴文件") { intake.paste(store) }
                     PhotosPicker(selection: $photo, matching: .images) { Label("相册", systemImage: "photo") }
                     if VNDocumentCameraViewController.isSupported {
                         Button("扫描", systemImage: "doc.viewfinder") { scanning = true }
@@ -200,7 +226,7 @@ struct LibraryView: View {
                 } label: {
                     Image(systemName: "ellipsis").frame(width: 24)
                 }
-                Button("导入", systemImage: "plus") { openPicker(false) }.buttonStyle(TaoButton(selected: true))
+                Button("导入", systemImage: "plus") { openPicker(.copy) }.buttonStyle(TaoButton(selected: true))
             }
             HStack {
                 Image(systemName: "magnifyingglass")
@@ -215,8 +241,9 @@ struct LibraryView: View {
             }.padding(11).background(colors.ink.opacity(0.05), in: RoundedRectangle(cornerRadius: 14))
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    Button("百度网盘 · 夸克", systemImage: "icloud.and.arrow.down") { help = true }
+                    Button("粘贴导入", systemImage: "doc.on.clipboard") { intake.paste(store) }
                     Button("收取本机文件", systemImage: "tray") { intake.submit([intake.folder], store: store) }
+                    Button("百度网盘 · 夸克", systemImage: "icloud.and.arrow.down") { help = true }
                     Button("全部") { resetFilters() }
                     ForEach(Set(store.library.files.map(\.category)).filter { !$0.isEmpty }.sorted(), id: \.self) {
                         folder in
