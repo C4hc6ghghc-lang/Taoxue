@@ -66,8 +66,11 @@ extension Store {
     @StateObject private var store = Store()
     var body: some Scene {
         WindowGroup {
-            Home().environmentObject(store).themed(store.library.preferences.look).preferredColorScheme(.light)
-                .environment(\.locale, Locale(identifier: "zh_CN"))
+            Home().readingTint(.whole).environmentObject(store).environmentObject(store.intake).themed(
+                store.library.preferences.look
+            )
+            .preferredColorScheme(.light)
+            .environment(\.locale, Locale(identifier: "zh_CN"))
         }
     }
 }
@@ -115,9 +118,15 @@ struct Home: View {
         }
         .task {
             #if DEBUG && targetEnvironment(simulator)
-                if ProcessInfo.processInfo.arguments.contains("-checkEditor") && store.library.books.isEmpty {
-                    store.openTestNotebook()
+                let args = ProcessInfo.processInfo.arguments
+                if args.contains("-checkEditor") {
+                    if args.contains("-verifyUpgrade") {
+                        store.verifyLegacyNotebook()
+                    } else if store.library.books.isEmpty {
+                        store.openTestNotebook()
+                    }
                 }
+                if args.contains("-checkLibrary") { await store.verifyIntakeAndExport() }
             #endif
             while !Task.isCancelled {
                 if phase == .active { store.tick() }

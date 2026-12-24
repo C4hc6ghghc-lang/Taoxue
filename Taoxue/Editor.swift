@@ -50,7 +50,7 @@ struct Editor: View {
                     }
                 }
             }.background(colors.page.ignoresSafeArea()).toolbar(.hidden, for: .navigationBar)
-        }.themed(colors).sheet(isPresented: $timer) { TimerPanel() }
+        }.themed(colors).readingTint(.whole).sheet(isPresented: $timer) { TimerPanel() }
             .sheet(isPresented: $appearance) { AppearanceSettings(palette: $store.library.preferences.look) }
             .sheet(isPresented: $paper) { PaperSheet(paper: $book.pages[book.current].paper) }
             .sheet(isPresented: $contents) { Contents(book: $book) }
@@ -171,7 +171,8 @@ struct Editor: View {
             )
             .id(side.id)
         } else {
-            LibraryView(insert: insert, sideReader: { side = PageDestination(file: $0) })
+            LibraryView(
+                insert: insert, sideReader: { side = PageDestination(file: $0, page: $0.readingIndex ?? 0) })
         }
     }
     func paneDivider(total: CGFloat) -> some View {
@@ -196,7 +197,7 @@ struct Editor: View {
         let p = leaf
         return CanvasHost(
             index: book.current, count: book.pages.count, turn: turn, page: p, files: store.library.files,
-            tools: tools, link: link,
+            tools: tools, link: link, trackPet: store.library.preferences.editorCat.visible,
             saved: { drawing in
                 store.stage(drawing, page: p.id)
             }, update: apply,
@@ -214,6 +215,7 @@ struct Editor: View {
             }, edit: { typing = $0 }, failure: { store.error = $0.localizedDescription }
         )
         .background(colors.page)
+        .readingTint()
         .overlay { if let sparks { BurstView(point: sparks, kind: .gather).allowsHitTesting(false) } }
         .overlay {
             Companion(
@@ -281,20 +283,31 @@ struct Editor: View {
                     .frame(minWidth: 54, minHeight: 36)
             }.accessibilityLabel("目录与书签，第\(book.current+1)页")
             action("下一页", "chevron.right") { turn(1) }.disabled(book.current + 1 == book.pages.count)
-            action("加页", "plus.square") { add([Leaf(paper: leaf.paper)]) }
+            action("加页", "plus.square") { add([Leaf(paper: leaf.paper.plainContinuation)]) }
             action(library ? "收起" : "资料库", library ? "books.vertical.fill" : "books.vertical") { library.toggle() }
             Menu {
                 Text(book.name)
                 Button("学习计时", systemImage: "timer") { timer = true }
                 Button("回到专注", systemImage: "sun.horizon") { leave(2) }
                 Button("学习统计", systemImage: "chart.bar") { leave(3) }
-                Button("外观", systemImage: "paintpalette") { appearance = true }
+                Button("外观、护眼与续航", systemImage: "paintpalette") { appearance = true }
                 Button("隔空投送这本笔记", systemImage: "airplayaudio") { store.export(book) }
                 Toggle("自动整理笔迹", isOn: $tools.tidy)
                 Button("恢复手指和笔书写", systemImage: "hand.draw") {
                     tools.pencilOnly = false
                     choose(.pen)
                     link.board?.installInk(tools)
+                }
+                if let original = store.file(book.source) {
+                    Button("导出原件", systemImage: "doc") { store.presentShare([Disk.url(original.file)]) }
+                }
+                Button("导出批注 PDF", systemImage: "square.and.arrow.up") { store.export(book, format: .pdf) }
+                Button("打印", systemImage: "printer") { store.export(book, format: .pdf, printNow: true) }
+                if leaf.paper.exam == nil {
+                    Menu("扩展草稿区") {
+                        Button("在左边留白") { extend(true) }
+                        Button("在右边留白") { extend(false) }
+                    }.disabled(leaf.paper.width >= 2999)
                 }
                 Button("纸张设置", systemImage: "doc") { paper = true }
                 Button("目录与书签", systemImage: "list.bullet") {
@@ -491,10 +504,11 @@ struct Editor: View {
     }
 }
 extension Material {
-    fileprivate func makePages(_ count: Int) throws -> [Leaf] {
+    func makePages(_ count: Int?) throws -> [Leaf] {
         guard let pdf = PDFDocument(url: Disk.url(preview)) else { throw Failure.format }
+        guard !pdf.isLocked, pdf.pageCount > 0 else { throw Failure.format }
         var pages = [Leaf]()
-        for i in 0..<count {
+        for i in 0..<min(count ?? pdf.pageCount, pdf.pageCount) {
             let leaf = try autoreleasepool { () throws -> Leaf in
                 guard let p = pdf.page(at: i) else { throw Failure.format }
                 let b = p.bounds(for: .cropBox)
@@ -502,9 +516,14 @@ extension Material {
                 let ratio = p.rotation % 180 == 0 ? b.height / b.width : b.width / b.height
                 let w = min(794, 3000 / ratio).clamped(240...3000)
                 let h = (w * ratio).clamped(240...3000)
-                let element = Element(kind: .page, reference: id, page: i, x: 0, y: 0, width: w, height: h)
+                let element = Element(
+                    kind: .page, reference: id, page: i, x: 0, y: 0, width: w, height: h, locked: true)
+                let printSize = p.rotation % 180 == 0 ? b.size : CGSize(width: b.height, height: b.width)
                 return Leaf(
-                    title: "\(name) · \(i+1)", paper: Paper(width: w, height: h, pattern: .blank, base: 0xFFFFFF),
+                    title: "\(name) · \(i+1)",
+                    paper: Paper(
+                        width: w, height: h, pattern: .blank, base: 0xFFFFFF, printWidth: printSize.width,
+                        printHeight: printSize.height),
                     objects: [element])
             }
             pages.append(leaf)

@@ -12,11 +12,15 @@ import UIKit
         tab = 0
     }
     @Published var error: String?
+    let intake = Intake()
+    private(set) var lastSaveOK = true
     @Published var received: TransferReceipt?
     @Published var bubble = ""
     @Published var hearts = false
     private var task: Task<Void, Never>?
+    private var lastEdit = Date.distantPast
     private var ready = false
+    private var dirty = false
     private var pending: [UUID: PKDrawing] = [:]
     private var obsolete = Set<String>()
     private var saving = false
@@ -29,10 +33,14 @@ import UIKit
         do {
             library = try Disk.load()
             ready = true
-            let used = library.blobs
-            for name in try FileManager.default.contentsOfDirectory(atPath: Disk.root.path)
-            where UUID(uuidString: String(name.prefix(36))) != nil && !used.contains(name) {
-                try? FileManager.default.removeItem(at: Disk.url(name))
+            try LocalFiles.recover(&library)
+            // Incomplete intake jobs have a separate recovery record. Keep unknown files intact.
+            let referenced = library.blobs
+            for file in try FileManager.default.contentsOfDirectory(atPath: Disk.root.path)
+            where file.hasSuffix(".ink") && UUID(uuidString: String(file.dropLast(4))) != nil
+                && !referenced.contains(file)
+            {
+                try? FileManager.default.removeItem(at: Disk.url(file))
             }
         } catch { self.error = error.localizedDescription }
     }
@@ -40,18 +48,45 @@ import UIKit
     func attempt(_ action: () throws -> Void) {
         do { try action() } catch { self.error = error.localizedDescription }
     }
+    // One timer per edit burst. Checkpoint even during uninterrupted handwriting.
     private func schedule() {
-        guard !saving else { return }
-        task?.cancel()
+        guard !saving, ready else { return }
+        dirty = true
+        lastEdit = Date()
+        guard task == nil else { return }
+        let began = lastEdit
+        let delay = pending.isEmpty ? 0.65 : (Performance.constrained ? 2.2 : 1.4)
         task = Task { [weak self] in
-            do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
-            self?.flush()
+            while !Task.isCancelled {
+                guard let edit = self?.lastEdit else { return }
+                let now = Date()
+                let wait = min(delay - now.timeIntervalSince(edit), 8 - now.timeIntervalSince(began))
+                if wait <= 0 { break }
+                do { try await Task.sleep(for: .seconds(wait)) } catch { return }
+            }
+            guard let self, !Task.isCancelled else { return }
+            let drawings = self.pending
+            if drawings.isEmpty {
+                self.flush()
+                return
+            }
+            let bytes = await Task.detached(priority: .utility) {
+                drawings.mapValues { $0.dataRepresentation() }
+            }.value
+            guard !Task.isCancelled else { return }
+            self.commit(bytes: bytes, snapshot: drawings)
         }
     }
     func flush() {
+        commit(bytes: [:], snapshot: [:])
+    }
+    private func commit(bytes: [UUID: Data], snapshot: [UUID: PKDrawing]) {
         guard ready, !saving else { return }
         task?.cancel()
+        task = nil
+        guard dirty || !pending.isEmpty else { return }
         saving = true
+        lastSaveOK = false
         defer { saving = false }
         do {
             if !pending.isEmpty {
@@ -60,7 +95,10 @@ import UIKit
                     for j in next.books[i].pages.indices {
                         let page = next.books[i].pages[j]
                         guard let drawing = pending[page.id] else { continue }
-                        next.books[i].pages[j].ink = try Disk.put(drawing.dataRepresentation(), "ink")
+                        next.books[i].pages[j].ink = try Disk.put(
+                            snapshot[page.id] == drawing
+                                ? (bytes[page.id] ?? drawing.dataRepresentation()) : drawing.dataRepresentation(),
+                            "ink")
                         if let name = page.ink { obsolete.insert(name) }
                     }
                 }
@@ -68,6 +106,8 @@ import UIKit
                 pending.removeAll()
             }
             try Disk.save(library)
+            lastSaveOK = true
+            dirty = false
             if exports == 0 && !obsolete.isEmpty {
                 let unused = obsolete.subtracting(library.blobs)
                 obsolete.removeAll()

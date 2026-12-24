@@ -1,9 +1,61 @@
 #if DEBUG && targetEnvironment(simulator)
     import PencilKit
     import UIKit
+    import PDFKit
 
     // Used only on a clean simulator started by ci/smoke.sh.
     extension Store {
+        func verifyLegacyNotebook() {
+            guard let book = library.books.first, let page = book.pages.first, let ink = page.ink,
+                let file = library.files.first, let link = page.objects.first
+            else { fatalError("1.2 data missing") }
+            precondition(book.name == "数学笔记" && link.reference == file.id && link.page == 1)
+            precondition(PDFDocument(url: Disk.url(file.preview))?.pageCount == 2)
+            let drawing = try! PKDrawing(data: Data(contentsOf: Disk.url(ink)))
+            precondition(drawing.strokes.count == 2)
+            precondition(library.preferences.recentBook == book.id)
+            resume(book)
+        }
+        func verifyIntakeAndExport() async {
+            let temp = try! Disk.temp("讲义.pdf")
+            let original = library.files.first!
+            try! FileManager.default.copyItem(at: Disk.url(original.preview), to: temp)
+            let text = temp.deletingLastPathComponent().appendingPathComponent("复习清单.txt")
+            try! Data("1. 复习导数".utf8).write(to: text)
+            let bad = temp.deletingLastPathComponent().appendingPathComponent("empty.pdf")
+            try! Data().write(to: bad)
+            await intake.collect([bad, temp, text], store: self)
+            precondition(!intake.errors.isEmpty && library.files.count == 3)
+            intake.errors = []
+            try! FileManager.default.removeItem(at: temp)
+            let file = library.files.first { $0.name == "讲义" }!
+            precondition(file.pageCount == 2 && FileManager.default.fileExists(atPath: Disk.url(file.file).path))
+            let book = try! await notebook(for: file, page: 1)
+            precondition(book.current == 1 && book.pages.count == 2)
+            let reused = try! await notebook(for: file, page: nil)
+            precondition(book.id == reused.id)
+            let exportURL = try! Output.pdf.make(book, in: library)[0]
+            precondition(PDFDocument(url: exportURL)?.pageCount == 2)
+            let card = try! ExamPlan.make(ExamPlan.example(.math), title: "数学答题卡", subject: .math, pictures: [:])
+            let cardURL = try! Output.pdf.make(card, in: library)[0]
+            let doc = PDFDocument(url: cardURL)!
+            let size = doc.page(at: 0)!.bounds(for: .mediaBox).size
+            precondition(
+                abs(size.width - 595.28) < 1.0 && abs(size.height - 841.89) < 1.0
+                    && doc.pageCount == card.pages.count)
+            var large = Paper(width: 3000, height: 3000)
+            large.style(.study)
+            let view = Board(page: Leaf(paper: large), link: CanvasLink(), failure: { _ in fatalError() })
+            view.frame = CGRect(x: 0, y: 0, width: 820, height: 940)
+            view.configure(Tools(), page: Leaf(paper: large), files: [])
+            view.layoutIfNeeded()
+            precondition(view.backdrop.contentScaleFactor * 3000 <= 3021)
+            let reloaded = try! Disk.load()
+            precondition(reloaded.books.contains { $0.id == book.id } && reloaded.files.count == 3)
+            tab = 1
+            try! Data("OK".utf8).write(
+                to: FileManager.default.temporaryDirectory.appendingPathComponent("intake-verified"))
+        }
         func openTestNotebook() {
             let bounds = CGRect(x: 0, y: 0, width: 480, height: 670)
             let data = UIGraphicsPDFRenderer(bounds: bounds).pdfData { context in

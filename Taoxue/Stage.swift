@@ -139,7 +139,7 @@ extension SCNVector3 {
     var continuous = false { didSet { if oldValue != continuous { refresh() } } }
     var economize: Bool {
         let p = ProcessInfo.processInfo
-        return p.isLowPowerModeEnabled || p.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
+        return Performance.constrained || (p.thermalState == .fair && Performance.current == .balanced)
     }
     init(asset: String) {
         isPet = asset == "Orange"
@@ -188,6 +188,8 @@ extension SCNVector3 {
         sun.look(at: SCNVector3Zero)
         scene?.rootNode.addChildNode(sun)
         NotificationCenter.default.addObserver(
+            self, selector: #selector(systemChanged(_:)), name: Performance.changed, object: nil)
+        NotificationCenter.default.addObserver(
             self, selector: #selector(systemChanged(_:)), name: ProcessInfo.thermalStateDidChangeNotification,
             object: nil)
         NotificationCenter.default.addObserver(
@@ -215,7 +217,8 @@ extension SCNVector3 {
         let scale = window?.screen.scale ?? 2
         contentScaleFactor = economize ? min(scale, 1.75) : scale
         let cheap = economize
-        preferredFramesPerSecond = cheap ? 24 : (isPet ? 30 : 60)
+        preferredFramesPerSecond =
+            cheap ? (isPet ? 12 : 20) : (Performance.current == .quality ? (isPet ? 30 : 60) : (isPet ? 20 : 30))
         antialiasingMode = cheap ? .none : (isPet ? .multisampling2X : .multisampling4X)
         keyLight.castsShadow = !cheap || !isPet
         keyLight.shadowSampleCount = cheap ? 2 : 8

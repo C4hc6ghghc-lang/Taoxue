@@ -1,4 +1,5 @@
 import Foundation
+
 #if canImport(CoreGraphics)
     import CoreGraphics
 #endif
@@ -16,6 +17,10 @@ enum Pattern: String, Codable, CaseIterable {
     case dots = "点阵"
     case ruled = "横线"
     case blank = "空白"
+    case ruledDots = "点线横罫"
+    case cross = "十字点阵"
+    case cornell = "康奈尔"
+    case english = "英语四线格"
 }
 enum Campus: String, Codable, CaseIterable {
     case fd = "复旦大学"
@@ -59,6 +64,10 @@ struct Paper: Codable, Equatable {
     var base = 0xFFFEFA, line = 0x6E999C
     var school: Campus?
     var markX = 0.5, markY = 0.53, markSize = 0.48, markOpacity = 0.075
+    var margin: Double?
+    var printWidth: Double?
+    var printHeight: Double?
+    var exam: ExamPage?
     var size: CGSize { CGSize(width: width, height: height) }
 }
 struct Typography: Codable, Equatable {
@@ -75,6 +84,7 @@ struct Element: Codable, Identifiable, Equatable {
     var page = 0
     var x = 30.0, y = 90.0, width = 300.0, height = 86.0, angle = 0.0
     var style = Typography()
+    var locked: Bool?
 }
 struct Leaf: Codable, Identifiable, Equatable {
     var id = UUID()
@@ -91,12 +101,21 @@ struct Book: Codable, Identifiable {
     var cover: String?
     var pages = [Leaf()]
     var current = 0
+    var source: UUID?
+    var examDirections: String?
 }
 struct Material: Codable, Identifiable {
     var id = UUID()
     var name: String, file: String
     var pdf: String?
     var category = "", tags = "", archived = false
+    var byteCount: Int64?
+    var pageCount: Int?
+    var importedAt: Date?
+    var readingIndex: Int?
+    var bookmarks: [Int]?
+    var zoom: Double?
+    var warning: String?
     var preview: String { pdf ?? file }
 }
 struct Library: Codable {

@@ -1,4 +1,5 @@
 import Foundation
+
 #if canImport(CoreGraphics)
     import CoreGraphics
 #endif
@@ -242,3 +243,76 @@ check(
 let subtle = Handwriting.smooth(.zero, CGPoint(x: 3, y: 1), CGPoint(x: 6, y: 0))
 let corner = Handwriting.smooth(.zero, CGPoint(x: 3, y: 0), CGPoint(x: 3, y: 4))
 check(subtle.x == 3 && (0.51..<1).contains(subtle.y) && corner == CGPoint(x: 3, y: 0), "修顺小幅抖动并保留转折")
+
+let intakeURL = try Disk.temp("云盘下载 物理·讲义.PDF")
+defer { try? FileManager.default.removeItem(at: intakeURL.deletingLastPathComponent()) }
+try data.write(to: intakeURL)
+let staged = try LocalFiles.stage(intakeURL, progress: { _, _ in })
+try FileManager.default.removeItem(at: intakeURL)
+var interrupted = library
+try LocalFiles.recover(&interrupted)
+try LocalFiles.recover(&interrupted)
+let afterRestart = try Disk.load()
+let fullBytes = try Data(contentsOf: Disk.url(staged.file))
+check(
+    afterRestart.files.filter { $0.id == staged.id }.count == 1 && fullBytes == data && staged.name == "云盘下载 物理·讲义"
+        && staged.file.hasSuffix(".pdf"), "复制后移除来源仍可重启恢复，无重复资料")
+try Data().write(to: intakeURL)
+do {
+    _ = try LocalFiles.stage(intakeURL, progress: { _, _ in })
+    fatalError()
+} catch Failure.corrupt { print("✓ 空文件明确失败，不写入资料库") }
+for size in SheetSize.allCases {
+    var p = Paper()
+    p.format(size)
+    let book = Book(name: "尺寸", pages: [Leaf(paper: p)])
+    _ = try Library(books: [book]).validated()
+    precondition(abs(Double(p.pdfSize.width) * 25.4 / 72 - size.mm.0) < 0.001)
+    precondition(abs(Double(p.pdfSize.height) * 25.4 / 72 - size.mm.1) < 0.001)
+}
+check(SheetSize.allCases.count == 7, "A3 至 A8、日规 B5 打印尺寸与存储校验")
+for style in Stationery.allCases {
+    var p = Paper()
+    p.style(style)
+    let encoded = try JSONEncoder().encode(p)
+    let decoded = try JSONDecoder().decode(Paper.self, from: encoded)
+    precondition(decoded == p)
+}
+check(Stationery.allCases.count == 8, "八种学习纸张保存后可读取")
+for subject in ExamPlan.subjects {
+    let book = try ExamPlan.make(
+        ExamPlan.example(subject), title: subject.rawValue, subject: subject, pictures: [:])
+    _ = try Library(books: [book]).validated()
+    for page in book.pages {
+        let list = page.paper.exam!.blocks
+        precondition(list.allSatisfy { $0.top >= 140 && $0.top + $0.height <= 1060 })
+        precondition(zip(list, list.dropFirst()).allSatisfy { $0.top + $0.height <= $1.top })
+    }
+}
+check(ExamPlan.subjects.count == 5, "语数英物化示例不越界、题块不重叠")
+let examText = "制作一张A4数学答题卡，第1至8题为单选题，第9至11题为多选题，第12至14题为填空题，第15题留半页，第16题带图，第17至19题各留一页。"
+let card = try ExamPlan.make(examText, title: "数学", subject: .math, pictures: [16: photoItem])
+let cardItems = card.pages.flatMap { $0.paper.exam!.blocks }
+check(
+    cardItems.flatMap { Array($0.first...$0.last) } == Array(1...19) && cardItems.last!.height > 900
+        && card.pages.flatMap(\.objects).count == 1, "中文题号指令、半页、整页和题图正确分配")
+do {
+    _ = try ExamPlan.parse("1-8单选，8填空")
+    fatalError()
+} catch is ExamPlan.Invalid { print("✓ 题号冲突时拒绝生成") }
+let fileBook = Book(
+    name: "PDF批注", draft: false,
+    pages: [Leaf(objects: [Element(kind: .page, reference: material.id, locked: true)])], source: material.id)
+let fileLib = Library(books: [fileBook, card], files: [material])
+let newPackage = try Package.write(fileLib, book: fileBook)
+defer { try? FileManager.default.removeItem(at: newPackage.deletingLastPathComponent()) }
+let newCopy = try Package.read(newPackage, backup: false)
+check(
+    newCopy.books[0].source == newCopy.files[0].id && newCopy.books[0].pages[0].objects[0].locked == true,
+    "批注本跨设备保持原件关系，底图不误移动")
+let backup13 = try Package.write(fileLib)
+defer { try? FileManager.default.removeItem(at: backup13.deletingLastPathComponent()) }
+let read13 = try Package.read(backup13, backup: true)
+check(
+    read13.books[1].examDirections == examText && read13.books[1].pages[0].paper == card.pages[0].paper,
+    "备份保留答题卡模板和页面")

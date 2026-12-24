@@ -50,11 +50,13 @@ struct Tools: Equatable {
 @MainActor final class CanvasLink: ObservableObject {
     weak var board: Board?
     @Published var selected: UUID?
-    @Published var drawing = false
+    var trackPet = false
+    var drawing = false { didSet { if trackPet && oldValue != drawing { objectWillChange.send() } } }
     var center: CGPoint { board?.centerOnPage ?? .zero }
     func resizeInk(_ factor: CGFloat) { board?.resizeInk(factor) }
 }
 final class Backing: UIView {
+    var isPreview = false
     var page = Leaf()
     var files: [Material] = []
     var cache: [UUID: UIImage] = [:]
@@ -85,7 +87,8 @@ final class Backing: UIView {
         }
         for key in Set(requests.keys).subtracting(live) { requests.removeValue(forKey: key)?.cancel() }
         // Limit decoded images on a dense sheet. The original is untouched on disk.
-        let budget = max(256, min(2048, Int(sqrt(8_000_000.0 / Double(max(1, images.count))))))
+        let budget = max(
+            256, min(Performance.constrained ? 1600 : 2600, Int(sqrt(8_000_000.0 / Double(max(1, images.count))))))
         for e in images where requests[e.id] == nil {
             let limit = min(budget, max(480, Int(ceil(max(e.width, e.height) * 2.4))))
             if let pixels = requestedPixels[e.id], pixels <= budget, pixels >= limit { continue }
@@ -112,6 +115,7 @@ final class Backing: UIView {
     }
     override func draw(_ rect: CGRect) {
         guard let c = UIGraphicsGetCurrentContext() else { return }
+        if isPreview { c.scaleBy(x: bounds.width / page.paper.width, y: bounds.height / page.paper.height) }
         Render.paper(page.paper, c)
         for object in page.objects where object.id != omit {
             let e = transient?.id == object.id ? (transient ?? object) : object
@@ -168,6 +172,12 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
             }
         }
         ink.delegate = self
+        for name in [
+            Performance.changed, ProcessInfo.thermalStateDidChangeNotification, .NSProcessInfoPowerStateDidChange,
+        ] {
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(updateResolution), name: name, object: nil)
+        }
         drag.maximumNumberOfTouches = 1
         ink.addGestureRecognizer(drag)
         ink.addGestureRecognizer(tap)
@@ -322,7 +332,7 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
         ink.contentSize = pageSize
         backdrop.bounds = CGRect(origin: .zero, size: pageSize)
         backdrop.layer.shadowPath = UIBezierPath(rect: backdrop.bounds).cgPath
-        backdrop.contentScaleFactor = min(3, 3600 / max(pageSize.width, pageSize.height))
+
         let fit = max(0.05, (bounds.width - 6) / pageSize.width)
         ink.minimumZoomScale = min(fit, bounds.height / pageSize.height) * 0.6
         ink.zoomScale = min(8, max(ink.minimumZoomScale, fit * ratio))
@@ -337,6 +347,7 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
             offset.y = first || previousOffset.y <= 1 ? -3 : min(last, max(-3, offset.y))
         }
         ink.contentOffset = offset
+        updateResolution()
         sync()
     }
     func align() {
@@ -357,6 +368,18 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
         positionText()
         controls.sync()
         (superview as? PageStack)?.positionCorners()
+    }
+    @objc private func updateResolution() {
+        guard pageSize.width > 0 else { return }
+        let scale = Performance.scale(
+            size: pageSize, zoom: ink.zoomScale, display: window?.screen.scale ?? traitCollection.displayScale)
+        if abs(backdrop.contentScaleFactor - scale) > 0.06 {
+            backdrop.contentScaleFactor = scale
+            backdrop.setNeedsDisplay()
+        }
+    }
+    func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
+        updateResolution()
     }
     func scrollViewDidScroll(_ scrollView: UIScrollView) { sync() }
     func scrollViewDidZoom(_ scrollView: UIScrollView) {
@@ -394,7 +417,7 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
     }
     func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) { saved?(canvasView.drawing) }
     func hit(_ pos: CGPoint) -> Element? {
-        backdrop.page.objects.reversed().first { $0.contains(pos) }
+        backdrop.page.objects.reversed().first { $0.locked != true && $0.contains(pos) }
     }
     func openPin(_ e: Element) {
         if e.kind == .link, let id = e.reference { open?(id, e.page) }
@@ -540,6 +563,7 @@ final class PageStack: UIView {
             pageID = host.page.id
         }
         guard let board else { return }
+        host.link.trackPet = host.trackPet
         board.saved = host.saved
         board.update = host.update
         board.open = host.open
@@ -579,6 +603,7 @@ struct CanvasHost: UIViewRepresentable {
     let files: [Material]
     let tools: Tools
     @ObservedObject var link: CanvasLink
+    let trackPet: Bool
     let saved: (PKDrawing) -> Void
     let update: (Element) -> Void
     let open: (UUID, Int) -> Void

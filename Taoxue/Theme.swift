@@ -106,6 +106,7 @@ struct AppearanceSettings: View {
                         Spacer()
                     }.padding(10).background(palette.bar, in: RoundedRectangle(cornerRadius: 22))
                 }.listRowBackground(palette.page)
+                ComfortSettings()
                 Section {
                     Toggle("液态玻璃", isOn: $palette.glass)
                     if palette.glass { Adjust("着色浓度", $palette.opacity, 0.1...0.95) }

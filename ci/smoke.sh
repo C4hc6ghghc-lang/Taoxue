@@ -33,30 +33,51 @@ xcodebuild -quiet -project Taoxue.xcodeproj -scheme Taoxue -configuration Debug 
   ONLY_ACTIVE_ARCH=NO ARCHS="$(uname -m)" build
 app="$tmp/DD/Build/Products/Debug-iphonesimulator/Taoxue.app"
 bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
+# Install a genuine 1.2 simulator build first. Only the DEBUG smoke harness
+# seeds two PencilKit strokes before the normal 1.2 save path runs.
+legacy=9c7b785908d5c917afc82ebeb7679ec19728d575
+mkdir -p "$tmp/old"
+git archive "$legacy" Taoxue Taoxue.xcodeproj | tar -xf - -C "$tmp/old"
+sed -i '' 's/if wide { board.openPin(pin) }/board.replace(original); store.flush()/' "$tmp/old/Taoxue/SimulatorChecks.swift"
+xcodebuild -quiet -project "$tmp/old/Taoxue.xcodeproj" -scheme Taoxue -configuration Debug \
+  -destination 'generic/platform=iOS Simulator' -derivedDataPath "$tmp/oldDD" \
+  ONLY_ACTIVE_ARCH=NO ARCHS="$(uname -m)" CURRENT_PROJECT_VERSION=7 build
+old="$tmp/oldDD/Build/Products/Debug-iphonesimulator/Taoxue.app"
+test "$bundle" = "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$old/Info.plist")"
+run_screen() {
+  local marker=$1 output=$2 launch pid root
+  shift 2
+  launch=$(xcrun simctl launch "$device" "$bundle" -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN "$@")
+  pid=${launch##* }
+  root=$(xcrun simctl get_app_container "$device" "$bundle" data)
+  if [[ "$marker" != "-" ]]; then
+    for i in {1..32}; do
+      kill -0 "$pid"
+      if [[ -f "$root/tmp/$marker" ]]; then break; fi
+      sleep 1
+    done
+    test -f "$root/tmp/$marker"
+    rm -f "$root/tmp/$marker"
+  fi
+  sleep 4
+  kill -0 "$pid"
+  if [[ "$output" != "-" ]]; then
+    xcrun simctl io "$device" screenshot "$out/$label$output.png"
+  fi
+  xcrun simctl terminate "$device" "$bundle"
+}
 while read -r device label model; do
   echo "Launch test: $model ($device)"
   xcrun simctl bootstatus "$device" -b
+  xcrun simctl install "$device" "$old"
+  run_screen editor-verified - -checkEditor
   xcrun simctl install "$device" "$app"
-  launch=$(xcrun simctl launch "$device" "$bundle" -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN)
-  pid=${launch##* }
-  sleep 6
-  kill -0 "$pid"
-  xcrun simctl io "$device" screenshot "$out/$label.png"
-  kill -0 "$pid"
-  xcrun simctl terminate "$device" "$bundle"
-  launch=$(xcrun simctl launch "$device" "$bundle" -checkEditor -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN)
-  pid=${launch##* }
-  root=$(xcrun simctl get_app_container "$device" "$bundle" data)
-  for i in {1..18}; do
-    kill -0 "$pid"
-    if [[ -f "$root/tmp/editor-verified" ]]; then break; fi
-    sleep 1
-  done
-  test -f "$root/tmp/editor-verified"
-  sleep 3
-  kill -0 "$pid"
-  xcrun simctl io "$device" screenshot "$out/$label-editor.png"
-  xcrun simctl terminate "$device" "$bundle"
+  run_screen editor-verified -editor -checkEditor -verifyUpgrade
+  echo "Upgrade OK: 1.2 to 1.3, PDF, pin, current book, PencilKit strokes ($model)"
+  run_screen - ""
+  run_screen intake-verified -library -checkLibrary
+  echo "Intake OK: failure isolation, originals, PDF annotation, output, A4, large sheet ($model)"
+  run_screen - -exam -cardMaker
   xcrun simctl shutdown "$device"
   device=""
 done < "$tmp/targets"

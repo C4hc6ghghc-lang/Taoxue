@@ -4,6 +4,7 @@ import UIKit
 
 struct BookShelf: View {
     @Environment(\.palette) private var colors
+    @State private var making = false
     @State private var appearances = false
     @State private var timer = false
     @EnvironmentObject var store: Store
@@ -87,8 +88,29 @@ struct BookShelf: View {
                     }
                 }.frame(maxWidth: 1100).padding(.horizontal, 18).padding(.bottom, 24)
             }.background(colors.page.ignoresSafeArea()).navigationTitle("涛学")
+                #if DEBUG && targetEnvironment(simulator)
+                    .onAppear { if ProcessInfo.processInfo.arguments.contains("-cardMaker") { making = true } }
+                #endif
                 .onChange(of: store.resumeID, initial: true) { _, id in resume(id) }
                 .onChange(of: store.tab) { _, tab in if tab == 0 { resume(store.resumeID) } }
+                .sheet(
+                    isPresented: $making,
+                    onDismiss: {
+                        if let b = created {
+                            opened = b
+                            created = nil
+                        }
+                    }
+                ) {
+                    ExamBuilder { book in
+                        store.library.books.insert(book, at: 0)
+                        store.flush()
+                        archived = false
+                        draft = false
+                        subject = nil
+                        created = book
+                    }.presentationDetents([.large]).presentationSizingForExam()
+                }
                 .sheet(isPresented: $appearances) { AppearanceSettings(palette: $store.library.preferences.look) }
                 .sheet(isPresented: $timer) { TimerPanel() }
                 .toolbar {
@@ -155,6 +177,11 @@ struct BookShelf: View {
                 }.buttonStyle(TaoButton(compact: true, radius: 23))
             }
             HStack(spacing: 9) {
+                Button {
+                    making = true
+                } label: {
+                    Label("答题卡", systemImage: "list.clipboard").frame(maxWidth: .infinity)
+                }
                 Button {
                     timer = true
                 } label: {
@@ -223,6 +250,7 @@ struct Cover: View {
 struct BookForm: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) var dismiss
+    @State private var choosingPaper = false
     @State var book: Book
     var save: (Book) -> Void
     @State private var photo: PhotosPickerItem?
@@ -233,6 +261,10 @@ struct BookForm: View {
                 Picker("分类", selection: $book.subject) {
                     Text("未分类").tag(nil as Subject?)
                     ForEach(Subject.allCases, id: \.self) { Text($0.rawValue).tag(Optional($0)) }
+                }
+                if !store.library.books.contains(where: { $0.id == book.id }) {
+                    Button("选择纸张与尺寸", systemImage: "doc") { choosingPaper = true }
+                        .sheet(isPresented: $choosingPaper) { PaperSheet(paper: $book.pages[0].paper) }
                 }
                 Toggle("归档", isOn: $book.archived)
                 PhotosPicker(selection: $photo, matching: .images) { Label("选择封面", systemImage: "photo") }
@@ -325,5 +357,11 @@ struct Contents: View {
         if value.pages.isEmpty { value.pages = [Leaf(paper: p.paper)] }
         value.current = value.pages.firstIndex { $0.id == current } ?? min(value.current, value.pages.count - 1)
         book = value
+    }
+}
+
+extension View {
+    @ViewBuilder fileprivate func presentationSizingForExam() -> some View {
+        if #available(iOS 18, *) { self.presentationSizing(.page) } else { self }
     }
 }

@@ -8,7 +8,15 @@ import VisionKit
 struct LibraryView: View {
     @EnvironmentObject var store: Store
     @Environment(\.palette) private var colors
+    @EnvironmentObject var intake: Intake
     @State private var picking = false
+    @State private var pickFolder = false
+    @State private var restoring = false
+    @State private var help = false
+    @State private var hovered = false
+    @State private var category: String?
+    @State private var standalone: Book?
+    @State private var preparing = false
     @State private var scanning = false
     @State private var archived = false
     @State private var busy = false
@@ -21,72 +29,84 @@ struct LibraryView: View {
     var sideReader: ((Material) -> Void)?
     var results: [Material] {
         store.library.files.filter { f in
-            f.archived == archived
+            f.archived == archived && (category == nil || category == f.category)
                 && (filter.isEmpty
                     || [f.name, f.category, f.tags].joined().localizedCaseInsensitiveContains(filter))
         }
     }
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Text("资料库").font(.title2.bold())
-                Spacer()
-                Button(archived ? "全部资料" : "已归档") { archived.toggle() }
-                Menu {
-                    Button("文件与源文件", systemImage: "folder") { picking = true }
-                    PhotosPicker(selection: $photo, matching: .images) { Label("相册", systemImage: "photo") }
-                    if VNDocumentCameraViewController.isSupported {
-                        Button("扫描文档", systemImage: "doc.viewfinder") { scanning = true }
-                    }
-                } label: {
-                    Image(systemName: "plus.circle.fill").font(.title2)
-                }.disabled(busy)
-            }.padding()
-            TextField("搜索资料、分类或标签", text: $filter).textFieldStyle(.roundedBorder).padding(.horizontal)
-            if busy { ProgressView("正在处理资料…").padding() }
+            header
+            if intake.working || preparing {
+                VStack(alignment: .leading) {
+                    Text(preparing ? "正在打开批注…" : intake.activity).lineLimit(1).font(.caption)
+                    ProgressView(value: preparing ? nil : intake.fraction)
+                }.padding(.horizontal)
+            }
+            if !intake.errors.isEmpty {
+                VStack(alignment: .leading) {
+                    Text(intake.errors.prefix(2).joined(separator: "\n")).font(.footnote).foregroundStyle(.red)
+                    HStack {
+                        if intake.canRetry { Button("重试") { intake.retry(store) }.disabled(intake.working) }
+                        Button("其他导入方法") { help = true }
+                        Button("关闭") { intake.errors = [] }
+                    }.font(.caption)
+                }.padding(.horizontal)
+            }
+            if !intake.notice.isEmpty && !intake.working {
+                HStack {
+                    Label(intake.notice, systemImage: "checkmark.circle.fill").font(.subheadline)
+                    Spacer()
+                    Button("知道了") { intake.notice = "" }.font(.caption)
+                }.padding(.horizontal)
+            }
             if results.isEmpty {
-                ContentUnavailableView(
-                    "没有匹配的资料", systemImage: "doc.on.doc", description: Text("通过右上角 ＋ 导入文件、照片或扫描件"))
-            } else {
-                List {
-                    ForEach(Set(results.map(\.category)).sorted(), id: \.self) { category in
-                        Section(category.isEmpty ? "未分类" : category) {
-                            ForEach(results.filter { $0.category == category }) { file in
-                                HStack {
-                                    Button {
-                                        store.use(file.name, kind: .file)
-                                        if let sideReader { sideReader(file) } else { reader = file }
-                                    } label: {
-                                        Label {
-                                            VStack(alignment: .leading) {
-                                                Text(file.name).foregroundStyle(colors.ink)
-                                                Text(
-                                                    Disk.url(file.file).pathExtension.uppercased() + "  "
-                                                        + file.tags
-                                                ).font(.caption).foregroundStyle(.secondary)
-                                            }
-                                        } icon: {
-                                            Image(systemName: "doc.richtext").foregroundStyle(colors.accent)
-                                        }
-                                    }.buttonStyle(TaoButton())
-                                    Spacer()
-                                    Menu {
-                                        Button("编辑资料") { editing = file }
-                                        Button("隔空投送资料", systemImage: "square.and.arrow.up") {
-                                            store.sendMaterial(file)
-                                        }
-                                        Button("分享原件") { store.presentShare([Disk.url(file.file)]) }
-                                    } label: {
-                                        Image(systemName: "ellipsis.circle").padding(6)
-                                    }
-                                }
-                            }
-                        }
+                ScrollView {
+                    ContentUnavailableView {
+                        Label(
+                            filter.isEmpty && !archived ? "把资料放到这里" : "没有匹配的资料", systemImage: "tray.and.arrow.down"
+                        )
+                    } description: {
+                        Text("选择文件、拖入资料，或从网盘用涛学打开。导入后保留本机副本。")
+                    } actions: {
+                        Button("选择文件") { openPicker(false) }.buttonStyle(TaoButton(selected: true))
+                        Button("文件列表空白？") { help = true }
                     }
                 }
+            } else {
+                List {
+                    Section(archived ? "已归档" : (category ?? "最近导入")) {
+                        ForEach(results) { file in row(file) }
+                    }
+                }.listStyle(.plain)
             }
         }
         .scrollContentBackground(.hidden).background(colors.page.ignoresSafeArea())
+        .overlay {
+            if hovered {
+                RoundedRectangle(cornerRadius: 18).stroke(colors.accent, lineWidth: 3).allowsHitTesting(false)
+            }
+        }
+        .onDrop(of: [UTType.fileURL.identifier, UTType.data.identifier], isTargeted: $hovered) { providers in
+            intake.drop(providers, store: store)
+            return true
+        }
+        .onChange(of: intake.last) { _, _ in resetFilters() }
+        .onAppear { if intake.last != nil && !intake.notice.isEmpty { resetFilters() } }
+        .sheet(isPresented: $picking) {
+            FileSourcePicker(folder: pickFolder) { urls in
+                picking = false
+                if urls.isEmpty { return }
+                if urls.count == 1, let url = urls.first, url.pathExtension.lowercased() == "taobackup" {
+                    chooseBackup(url)
+                } else {
+                    resetFilters()
+                    intake.submit(urls, store: store)
+                }
+            }.id(pickFolder)
+        }
+        .sheet(isPresented: $help) { ImportHelp() }
+        .fullScreenCover(item: $standalone) { b in if let binding = store.book(b.id) { Editor(book: binding) } }
         .sheet(item: $editing) { f in MaterialForm(file: f) }
         .sheet(item: $reader) { f in Reader(file: f, insert: insert) }
         .sheet(isPresented: $scanning) {
@@ -96,43 +116,17 @@ struct LibraryView: View {
                 store.attempt {
                     let scan = try result.get()
                     let file = try Import.images(scan.pageCount) { scan.imageOfPage(at: $0) }
-                    store.library.files.append(
-                        Material(name: scan.title.isEmpty ? "扫描文档" : scan.title, file: file))
+                    resetFilters()
+                    store.library.files.insert(
+                        Material(
+                            name: scan.title.isEmpty ? "扫描文档" : scan.title, file: file, pageCount: scan.pageCount,
+                            importedAt: Date()), at: 0)
+                    store.flush()
                 }
             }
         }
-        .fileImporter(isPresented: $picking, allowedContentTypes: [.data], allowsMultipleSelection: true) {
-            result in
-            Task {
-                busy = true
-                defer { busy = false }
-                do {
-                    for url in try result.get() {
-                        let access = url.startAccessingSecurityScopedResource()
-                        defer { if access { url.stopAccessingSecurityScopedResource() } }
-                        let ext = url.pathExtension.lowercased()
-                        if ext == "taoxue" {
-                            try await store.receive(url, backup: false)
-                            continue
-                        }
-                        let name = UUID().uuidString + "." + ext
-                        let target = Disk.url(name)
-                        try await Task.detached {
-                            try FileManager.default.copyItem(at: url, to: target)
-                        }.value
-                        if ext == "taobackup" {
-                            if insert != nil {
-                                store.error = "请返回独立资料库恢复完整备份，以免覆盖正在编辑的笔记。"
-                            } else {
-                                restore = target
-                            }
-                            continue
-                        }
-                        let item = await Import.material(url.deletingPathExtension().lastPathComponent, file: name)
-                        store.library.files.append(item)
-                    }
-                } catch { store.error = error.localizedDescription }
-            }
+        .fileImporter(isPresented: $restoring, allowedContentTypes: [.data]) { result in
+            if case let .success(url) = result { chooseBackup(url) }
         }
         .alert("用备份替换全部本地数据？", isPresented: Binding(get: { restore != nil }, set: { if !$0 { restore = nil } })) {
             Button("取消", role: .cancel) {}
@@ -154,12 +148,135 @@ struct LibraryView: View {
                     let ext = item?.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
                     let file = try Disk.put(data, ext)
                     let material = await Import.material("图片 · " + Date().formatted(), file: file)
-                    store.library.files.append(material)
+                    resetFilters()
+                    store.library.files.insert(material, at: 0)
+                    store.flush()
                     photo = nil
                 } catch { store.error = error.localizedDescription }
             }
         }
     }
+    private func resetFilters() {
+        archived = false
+        filter = ""
+        category = nil
+    }
+    private func openPicker(_ folder: Bool) {
+        pickFolder = folder
+        picking = true
+    }
+    private func chooseBackup(_ url: URL) {
+        guard insert == nil, url.pathExtension.lowercased() == "taobackup" else {
+            intake.errors = ["请从独立资料库选择 .taobackup 备份。"]
+            return
+        }
+        Task {
+            let access = url.startAccessingSecurityScopedResource()
+            defer { if access { url.stopAccessingSecurityScopedResource() } }
+            do {
+                let local = try Disk.temp("导入.taobackup")
+                try await Task.detached { try FileManager.default.copyItem(at: url, to: local) }.value
+                restore = local
+            } catch { intake.errors = [error.localizedDescription] }
+        }
+    }
+    private var header: some View {
+        VStack(spacing: 12) {
+            HStack {
+                Text("资料库").font(.title2.bold()).lineLimit(1)
+                Spacer()
+                Menu {
+                    Button(archived ? "全部资料" : "已归档") {
+                        archived.toggle()
+                        category = nil
+                    }
+                    Button("导入文件夹") { openPicker(true) }
+                    Button("粘贴文件") { intake.drop(UIPasteboard.general.itemProviders, store: store) }
+                    PhotosPicker(selection: $photo, matching: .images) { Label("相册", systemImage: "photo") }
+                    if VNDocumentCameraViewController.isSupported {
+                        Button("扫描", systemImage: "doc.viewfinder") { scanning = true }
+                    }
+                    if insert == nil { Button("恢复备份") { restoring = true } }
+                } label: {
+                    Image(systemName: "ellipsis").frame(width: 24)
+                }
+                Button("导入", systemImage: "plus") { openPicker(false) }.buttonStyle(TaoButton(selected: true))
+            }
+            HStack {
+                Image(systemName: "magnifyingglass")
+                TextField("搜索资料和标签", text: $filter)
+                if !filter.isEmpty {
+                    Button {
+                        filter = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                    }.buttonStyle(.plain)
+                }
+            }.padding(11).background(colors.ink.opacity(0.05), in: RoundedRectangle(cornerRadius: 14))
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    Button("百度网盘 · 夸克", systemImage: "icloud.and.arrow.down") { help = true }
+                    Button("收取本机文件", systemImage: "tray") { intake.submit([intake.folder], store: store) }
+                    Button("全部") { resetFilters() }
+                    ForEach(Set(store.library.files.map(\.category)).filter { !$0.isEmpty }.sorted(), id: \.self) {
+                        folder in
+                        Button(folder, systemImage: "folder") {
+                            category = folder
+                            archived = false
+                        }
+                        .buttonStyle(TaoButton(selected: category == folder))
+                    }
+                }.font(.footnote.weight(.medium)).padding(.vertical, 3)
+            }
+        }.padding(.horizontal).padding(.vertical, 10)
+    }
+    private func row(_ file: Material) -> some View {
+        let ext = Disk.url(file.file).pathExtension.uppercased()
+        let details = [
+            ext, file.pageCount.map { "\($0) 页" }, file.byteCount.map { LocalFiles.human($0) }, file.category,
+            file.tags,
+        ].compactMap { $0 }.filter { !$0.isEmpty }
+        return HStack(spacing: 9) {
+            Button {
+                store.use(file.name, kind: .file)
+                if let sideReader { sideReader(file) } else { reader = file }
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: file.preview.lowercased().hasSuffix(".pdf") ? "doc.richtext" : "doc")
+                        .font(.title3).frame(width: 42, height: 50).background(
+                            colors.ink.opacity(0.055), in: RoundedRectangle(cornerRadius: 10))
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(file.name).font(.body.weight(.medium)).lineLimit(2)
+                        Text(details.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
+                            .lineLimit(2)
+                        if let warning = file.warning { Text(warning).font(.caption).foregroundStyle(.secondary) }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            if insert == nil && file.preview.lowercased().hasSuffix(".pdf") {
+                Button("批注") { annotate(file) }.font(.footnote.weight(.medium)).disabled(preparing)
+            }
+            Menu {
+                Button("编辑资料与文件夹") { editing = file }
+                Button("重新生成预览") { Task { await intake.preview(file, store: store) } }
+                Button("隔空投送资料") { store.sendMaterial(file) }
+                Button("分享原件") { store.presentShare([Disk.url(file.file)]) }
+            } label: {
+                Image(systemName: "ellipsis.circle").font(.title3).frame(width: 30, height: 40)
+            }
+            .buttonStyle(.borderless)
+        }.padding(.vertical, 6).listRowBackground(Color.clear)
+    }
+    private func annotate(_ file: Material) {
+        preparing = true
+        Task {
+            defer { preparing = false }
+            do { standalone = try await store.notebook(for: file, page: nil) } catch {
+                intake.errors = [error.localizedDescription]
+            }
+        }
+    }
+
 }
 
 struct MaterialForm: View {
@@ -170,7 +287,7 @@ struct MaterialForm: View {
         NavigationStack {
             Form {
                 TextField("资料名", text: $file.name)
-                TextField("分类", text: $file.category)
+                TextField("文件夹名称", text: $file.category)
                 TextField("标签", text: $file.tags)
                 Toggle("归档", isOn: $file.archived)
             }.navigationTitle("整理资料").toolbar {
@@ -189,31 +306,21 @@ enum Citation {
     case element(Element)
     case document(Material, Int)
 }
-struct PDFReader: UIViewRepresentable {
-    let document: PDFDocument
-    @Binding var index: Int
-    func makeUIView(context: Context) -> PDFView {
-        let view = PDFView()
-        view.displayMode = .singlePage
-        view.autoScales = true
-        view.document = document
-        if index > 0, let target = document.page(at: index) { view.go(to: target) }
-        return view
-    }
-    func updateUIView(_ view: PDFView, context: Context) {
-        if let p = document.page(at: index), view.currentPage !== p {
-            view.go(to: p)
-            view.autoScales = true
-        }
-    }
-}
 struct Reader: View {
     @Environment(\.dismiss) var dismiss
     @EnvironmentObject var store: Store
     var file: Material
     var insert: ((Citation) -> Void)?
     var closePane: (() -> Void)?
-    var startPage = 0
+    var startPage: Int?
+    @AppStorage("pdf.flow") private var continuous = false
+    @State private var thumbs = false
+    @State private var finder = false
+    @State private var zoom = 1.0
+    @State private var marks: [Int] = []
+    @State private var writingBook: Book?
+    @State private var loading = false
+    @State private var problem = ""
     var backToFiles: (() -> Void)?
     @State private var pinForm = false
     @State private var pendingPin: Element?
@@ -237,14 +344,28 @@ struct Reader: View {
             }.buttonStyle(TaoButton()).padding(.horizontal, 10).padding(.top, 8)
             Divider()
             if let pdf, !original {
-                PDFReader(document: pdf, index: $index)
+                readingTools
+                PDFReader(document: pdf, index: $index, zoom: $zoom, continuous: continuous, thumbnails: thumbs)
+                    .readingTint(.pdf)
                 pageControls(pdf.pageCount)
             } else {
                 Preview(url: Disk.url(file.file))
             }
             if insert != nil { citationBar }
-        }.padding(.bottom, 8)
+        }.padding(.bottom, 8).readingTint(.whole)
             .onAppear(perform: openDocument)
+            .onDisappear { remember() }
+            .onChange(of: index) { _, _ in remember() }
+            .onChange(of: marks) { _, _ in remember() }
+            .onChange(of: zoom) { _, _ in remember() }
+            .sheet(isPresented: $finder) { if let pdf { PageFinder(pdf: pdf, index: $index, marks: marks) } }
+            .fullScreenCover(item: $writingBook) { b in if let binding = store.book(b.id) { Editor(book: binding) }
+            }
+            .alert("无法开始批注", isPresented: Binding(get: { !problem.isEmpty }, set: { _ in problem = "" })) {
+                Button("知道了") {}
+            } message: {
+                Text(problem)
+            }
             .sheet(isPresented: $crop) { cropSheet }
             .sheet(
                 isPresented: $pinForm,
@@ -266,20 +387,59 @@ struct Reader: View {
         guard pdf == nil, url.pathExtension.lowercased() == "pdf", let doc = PDFDocument(url: url),
             doc.pageCount > 0, !doc.isLocked
         else { return }
-        index = PageDestination.safe(startPage, count: doc.pageCount)
+        let current = store.file(file.id) ?? file
+        index = PageDestination.safe(startPage ?? current.readingIndex ?? 0, count: doc.pageCount)
+        marks = (current.bookmarks ?? []).filter { $0 >= 0 && $0 < doc.pageCount }
+        zoom = current.zoom ?? 1
         pdf = doc
     }
 
+    private func remember() {
+        guard pdf != nil, let i = store.library.files.firstIndex(where: { $0.id == file.id }) else { return }
+        var m = store.library.files[i]
+        if m.readingIndex == index && m.bookmarks == marks && m.zoom == zoom { return }
+        m.readingIndex = index
+        m.bookmarks = marks
+        m.zoom = zoom
+        store.library.files[i] = m
+    }
+    private var readingTools: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 7) {
+                if insert == nil {
+                    Button(loading ? "打开中" : "写批注", systemImage: "pencil.tip") {
+                        loading = true
+                        Task {
+                            defer { loading = false }
+                            do { writingBook = try await store.notebook(for: file, page: index) } catch {
+                                problem = error.localizedDescription
+                            }
+                        }
+                    }.buttonStyle(TaoButton(selected: true)).disabled(loading)
+                }
+                Button("目录", systemImage: "list.bullet") { finder = true }
+                Button {
+                    if marks.contains(index) { marks.removeAll { $0 == index } } else { marks.append(index) }
+                } label: {
+                    Image(systemName: marks.contains(index) ? "bookmark.fill" : "bookmark")
+                }.accessibilityLabel("切换书签")
+                Button("缩略图") { thumbs.toggle() }.buttonStyle(TaoButton(selected: thumbs))
+                Button(continuous ? "连续" : "单页") { continuous.toggle() }
+                Button("原件分享") { store.presentShare([Disk.url(file.file)]) }
+                Button("打印") { store.printDocument(Disk.url(file.preview)) }
+            }.font(.footnote.weight(.medium)).padding(.horizontal, 10).padding(.vertical, 2)
+        }
+    }
     private func pageControls(_ count: Int) -> some View {
         let position = Binding<Double>(
             get: { Double(index) },
             set: { index = max(0, min(count - 1, Int($0))) })
         return HStack {
-            Button("上一页") { index -= 1 }.disabled(index == 0)
+            Button("上一页") { index = max(0, index - 1) }.disabled(index == 0)
             Slider(value: position, in: 0...Double(max(1, count - 1)), step: 1)
                 .disabled(count < 2)
-            Text("\(index + 1)/\(count)").font(.caption.monospacedDigit())
-            Button("下一页") { index += 1 }.disabled(index + 1 >= count)
+            Button("\(index+1)/\(count)") { finder = true }.font(.caption.monospacedDigit()).buttonStyle(.plain)
+            Button("下一页") { index = min(count - 1, index + 1) }.disabled(index + 1 >= count)
         }.padding(.horizontal)
     }
 

@@ -53,7 +53,10 @@ enum Output: String, CaseIterable {
                 context in
                 for p in book.pages {
                     autoreleasepool {
-                        context.beginPage(withBounds: CGRect(origin: .zero, size: p.paper.size), pageInfo: [:])
+                        let output = p.paper.pdfSize
+                        context.beginPage(withBounds: CGRect(origin: .zero, size: output), pageInfo: [:])
+                        context.cgContext.scaleBy(
+                            x: output.width / p.paper.width, y: output.height / p.paper.height)
                         do { try Render.full(p, library.files, context.cgContext) } catch { problem = error }
                     }
                 }
@@ -89,7 +92,7 @@ enum Output: String, CaseIterable {
     }
 }
 extension Store {
-    func export(_ book: Book?, format: Output = .taoxue, album: Bool = false) {
+    func export(_ book: Book?, format: Output = .taoxue, album: Bool = false, printNow: Bool = false) {
         flush()
         guard error == nil else { return }
         let snapshot = library
@@ -106,7 +109,9 @@ extension Store {
                     if let latest { return try format.make(latest, in: snapshot) }
                     return [try Package.write(snapshot)]
                 }.value
-                if album {
+                if printNow, let url = urls.first {
+                    printDocument(url)
+                } else if album {
                     try await PHPhotoLibrary.shared().performChanges {
                         for url in urls { PHAssetChangeRequest.creationRequestForAssetFromImage(atFileURL: url) }
                     }
@@ -128,22 +133,9 @@ extension Store {
         }
     }
     func importCopy(_ url: URL) {
-        guard loaded, url.isFileURL, url.pathExtension.lowercased() == "taoxue" else { return }
-        Task {
-            let access = url.startAccessingSecurityScopedResource()
-            defer { if access { url.stopAccessingSecurityScopedResource() } }
-            do {
-                try await receive(url, backup: false)
-                // iOS places an app-owned copy here when opening a document in copy mode.
-                let inbox = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-                    .appendingPathComponent("Inbox")
-                if url.deletingLastPathComponent().standardizedFileURL.path == inbox.standardizedFileURL.path
-                    && error == nil
-                {
-                    try? FileManager.default.removeItem(at: url)
-                }
-            } catch { self.error = error.localizedDescription }
-        }
+        guard loaded, url.isFileURL else { return }
+        if url.pathExtension.lowercased() != "taoxue", tab != 0 || resumeID == nil { tab = 1 }
+        intake.submit([url], store: self)
     }
     func receive(_ url: URL, backup: Bool) async throws {
         guard loaded else { throw Failure.corrupt }
@@ -300,8 +292,13 @@ enum Import {
                 formatter.font = .systemFont(ofSize: 13)
                 formatter.color = .black
                 m.pdf = try PrintPages().save(formatter)
+            case "pdf": break
             default:
-                if let image = UIImage(contentsOfFile: url.path) { m.pdf = try images(1) { _ in image } }
+                if let image = await Task.detached(
+                    priority: .utility, operation: { PagePreview.image(url, limit: 3000) }
+                ).value {
+                    m.pdf = try images(1) { _ in image }
+                }
             }
         } catch { return m }
         return m

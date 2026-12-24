@@ -51,13 +51,19 @@ enum Render {
         c.clip(to: CGRect(origin: .zero, size: p.size))
         c.setFillColor(UIColor(rgb: p.base).cgColor)
         c.fill(CGRect(origin: .zero, size: p.size))
-        let top = letterhead(p, c)
+        if let exam = p.exam {
+            Render.exam(exam, size: p.size, c)
+            return
+        }
+        let margin = min(min(w, h) * 0.28, max(0, p.margin ?? 0) * Paper.mm)
+        let top = max(margin, letterhead(p, c))
         let line = UIColor(rgb: p.line).withAlphaComponent(p.opacity).cgColor
         c.setStrokeColor(line)
         c.setFillColor(line)
         c.setLineWidth(0.75)
         guard p.pattern != .blank else { return }
-        let pad = p.school == nil ? 0.0 : w * 0.053
+        let pad = max(margin, p.school == nil ? 0.0 : w * 0.053)
+        if specialPaper(p, top: top, pad: pad, c) { return }
         let dx = (w - 2 * pad).truncatingRemainder(dividingBy: step) / 2 + pad
         let dy = (h - top - pad).truncatingRemainder(dividingBy: step) / 2 + top
         for y in stride(from: dy, through: h - pad, by: step) {
@@ -196,19 +202,55 @@ struct PaperSheet: View {
                             UIGraphicsPopContext()
                         }
                     }.frame(height: 160).shadow(radius: 3)
+                    Menu {
+                        ForEach(SheetSize.allCases, id: \.self) { fmt in
+                            Button(fmt.label) { paper.format(fmt) }
+                        }
+                    } label: {
+                        HStack {
+                            Text("标准尺寸")
+                            Spacer()
+                            Text(paper.format?.label ?? "自定义")
+                        }
+                    }
+                    Menu("日系与学习纸张", systemImage: "rectangle.grid.2x2") {
+                        ForEach(Stationery.allCases, id: \.self) { style in
+                            Button(style.rawValue) { paper.style(style) }
+                        }
+                    }
                     Picker("信笺", selection: $paper.school) {
                         Text("基础纸").tag(nil as Campus?)
                         ForEach(Campus.allCases, id: \.self) { Text($0.rawValue).tag(Optional($0)) }
                     }.onChange(of: paper.school) { _, new in paper.line = new?.color ?? 0x6E999C }
                     Picker("纸面", selection: $paper.pattern) {
                         ForEach(Pattern.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                    }.pickerStyle(.segmented)
-                    Adjust("宽度", $paper.width, 240...3000)
-                    Adjust("高度", $paper.height, 240...3000)
+                    }
+                    Adjust("页边距 mm", Binding(get: { paper.margin ?? 0 }, set: { paper.margin = $0 }), 0...24)
+                    Adjust(
+                        "宽度",
+                        Binding(
+                            get: { paper.width },
+                            set: {
+                                paper.width = $0
+                                paper.printWidth = nil
+                                paper.printHeight = nil
+                            }), 190...3000)
+                    Adjust(
+                        "高度",
+                        Binding(
+                            get: { paper.height },
+                            set: {
+                                paper.height = $0
+                                paper.printWidth = nil
+                                paper.printHeight = nil
+                            }), 190...3000)
                     Button("切换横纵向", systemImage: "rectangle.rotate") {
                         let w = paper.width
                         paper.width = paper.height
                         paper.height = w
+                        let pts = paper.printWidth
+                        paper.printWidth = paper.printHeight
+                        paper.printHeight = pts
                     }
                     ColorPicker("纸色", selection: $paper.base.color, supportsOpacity: false)
                     ColorPicker("线色", selection: $paper.line.color, supportsOpacity: false)

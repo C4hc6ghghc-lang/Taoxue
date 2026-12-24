@@ -42,11 +42,15 @@ extension Library {
             blobs.allSatisfy({ !$0.contains("/") && UUID(uuidString: String($0.prefix(36))) != nil })
         else { throw Failure.corrupt }
         for p in books.flatMap(\.pages) {
-            guard (240...3000).contains(p.paper.width), (240...3000).contains(p.paper.height),
+            guard (190...3000).contains(p.paper.width), (190...3000).contains(p.paper.height),
                 (8...120).contains(p.paper.step),
+                p.paper.exam?.blocks.allSatisfy({
+                    $0.first >= 1 && $0.last >= $0.first && $0.last <= 300 && $0.top >= 0 && $0.height >= 1
+                        && $0.top + $0.height <= 1124
+                }) ?? true,
                 p.objects.allSatisfy({
                     (1...12000).contains($0.width) && (1...12000).contains($0.height)
-                        && (5...200).contains($0.style.size)
+                        && (5...200).contains($0.style.size) && $0.page >= 0
                 })
             else { throw Failure.corrupt }
         }

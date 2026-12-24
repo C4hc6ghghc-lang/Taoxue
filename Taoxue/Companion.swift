@@ -9,7 +9,7 @@ struct BurstView: View {
     @Environment(\.accessibilityReduceMotion) private var reduce
     @State private var start = Date()
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 60)) { tick in
+        TimelineView(.animation(minimumInterval: Performance.constrained ? 1 / 20 : 1 / 60)) { tick in
             Canvas { context, size in
                 let duration = kind == .hearts ? 2.4 : 0.82
                 let time = tick.date.timeIntervalSince(start) / duration
