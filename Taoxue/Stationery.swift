@@ -251,6 +251,7 @@ struct ExamPlan {
             for block in layout.blocks {
                 guard var e = pictures[block.first] else { continue }
                 included.insert(block.first)
+                e.questionNumber = block.first
                 let scale = min(310 / e.width, (block.height - 70) / e.height)
                 e.width = max(1, e.width * scale)
                 e.height = max(1, e.height * scale)

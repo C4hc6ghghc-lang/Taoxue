@@ -37,6 +37,7 @@ enum Output: String, CaseIterable {
     func make(_ book: Book, in library: Library) throws -> [URL] {
         if self == .taoxue { return [try Package.write(library, book: book)] }
         let url = try Disk.temp(book.name + "." + rawValue)
+        let sources = Render.SourcePages()
         switch self {
         case .txt:
             let text = book.pages.map { page in
@@ -57,7 +58,9 @@ enum Output: String, CaseIterable {
                         context.beginPage(withBounds: CGRect(origin: .zero, size: output), pageInfo: [:])
                         context.cgContext.scaleBy(
                             x: output.width / p.paper.width, y: output.height / p.paper.height)
-                        do { try Render.full(p, library.files, context.cgContext) } catch { problem = error }
+                        do { try Render.full(p, library.files, context.cgContext, sources: sources) } catch {
+                            problem = error
+                        }
                     }
                 }
             }
@@ -72,7 +75,9 @@ enum Output: String, CaseIterable {
                     format.opaque = true
                     var issue: Error?
                     let image = UIGraphicsImageRenderer(size: p.paper.size, format: format).image { context in
-                        do { try Render.full(p, library.files, context.cgContext) } catch { issue = error }
+                        do { try Render.full(p, library.files, context.cgContext, sources: sources) } catch {
+                            issue = error
+                        }
                     }
                     if let issue { throw issue }
                     guard let data = self == .png ? image.pngData() : image.jpegData(compressionQuality: 0.95)

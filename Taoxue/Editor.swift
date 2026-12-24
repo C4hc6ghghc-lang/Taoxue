@@ -88,9 +88,11 @@ struct Editor: View {
             }
             .disabled(preparing)
             .interactiveDismissDisabled(preparing)
-            .alert("清空本页全部内容？", isPresented: $clear) {
+            .alert("清空本页笔迹和添加的内容？", isPresented: $clear) {
                 Button("取消", role: .cancel) {}
-                Button("清空", role: .destructive) { book.pages[book.current] = Leaf(paper: leaf.paper) }
+                Button("清空", role: .destructive) { book.pages[book.current] = leaf.cleared }
+            } message: {
+                Text("保留原始资料底页、答题卡题图和书签。")
             }
             .onChange(of: photo) { _, item in
                 Task {

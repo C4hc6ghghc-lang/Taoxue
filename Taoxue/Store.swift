@@ -32,6 +32,7 @@ import UIKit
     init() {
         do {
             library = try Disk.load()
+            intake.prepareFolder()
             ready = true
             try LocalFiles.recover(&library)
             // Incomplete intake jobs have a separate recovery record. Keep unknown files intact.

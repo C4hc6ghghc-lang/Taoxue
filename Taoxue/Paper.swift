@@ -84,7 +84,9 @@ enum Render {
         }
         c.strokePath()
     }
-    static func object(_ e: Element, _ files: [Material], _ c: CGContext, cached: UIImage? = nil) {
+    static func object(
+        _ e: Element, _ files: [Material], _ c: CGContext, cached: UIImage? = nil, resolved: PDFPage? = nil
+    ) {
         c.saveGState()
         defer { c.restoreGState() }
         let r = e.rect
@@ -111,7 +113,9 @@ enum Render {
         case .page:
             if let cached {
                 cached.draw(in: r)
-            } else if let file, let page = PDFDocument(url: Disk.url(file.preview))?.page(at: e.page) {
+            } else if let page = resolved
+                ?? file.flatMap({ PDFDocument(url: Disk.url($0.preview))?.page(at: e.page) })
+            {
                 let b = page.bounds(for: .cropBox)
                 let rotated = page.rotation % 180 != 0
                 c.translateBy(x: r.minX, y: r.maxY)
@@ -121,9 +125,34 @@ enum Render {
             }
         }
     }
-    static func full(_ p: Leaf, _ files: [Material], _ c: CGContext) throws {
+    final class SourcePages {
+        private var current: URL?
+        private var document: PDFDocument?
+        func page(_ file: Material, _ index: Int) throws -> PDFPage {
+            let url = Disk.url(file.preview)
+            if current != url {
+                current = url
+                document = PDFDocument(url: url)
+            }
+            guard let document, !document.isLocked, index >= 0, index < document.pageCount,
+                let page = document.page(at: index)
+            else { throw Failure.format }
+            return page
+        }
+    }
+    static func full(_ p: Leaf, _ files: [Material], _ c: CGContext, sources: SourcePages = SourcePages()) throws {
         paper(p.paper, c)
-        for e in p.objects { object(e, files, c) }
+        for e in p.objects {
+            if e.kind == .page {
+                guard let material = files.first(where: { $0.id == e.reference }) else { throw Failure.format }
+                object(e, files, c, resolved: try sources.page(material, e.page))
+            } else if e.kind == .photo {
+                guard let image = UIImage(contentsOfFile: Disk.url(e.value).path) else { throw Failure.format }
+                object(e, files, c, cached: image)
+            } else {
+                object(e, files, c)
+            }
+        }
         if let name = p.ink {
             let ink = try PKDrawing(data: Data(contentsOf: Disk.url(name)))
             let r = CGRect(origin: .zero, size: p.paper.size)

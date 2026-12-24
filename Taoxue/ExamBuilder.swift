@@ -50,7 +50,13 @@ struct ExamBuilder: View {
             .background(colors.page.ignoresSafeArea())
             .navigationTitle("制作答题卡").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                    }.buttonStyle(.plain).accessibilityLabel("取消")
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("生成并书写") {
                         if case .success(let book) = draft {
@@ -134,11 +140,8 @@ struct ExamBuilder: View {
                             rules = b.examDirections ?? ""
                             pictures = [:]
                             for page in b.pages {
-                                let blocks = page.paper.exam?.blocks.filter { $0.picture } ?? []
                                 for e in page.objects where e.isImage {
-                                    if let n = blocks.first(where: { e.y >= $0.top && e.y < $0.top + $0.height })?
-                                        .first
-                                    {
+                                    if let n = e.questionNumber {
                                         var copy = e
                                         copy.id = UUID()
                                         pictures[n] = copy

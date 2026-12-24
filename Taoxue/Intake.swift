@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 
 struct FileSourcePicker: UIViewControllerRepresentable {
     let folder: Bool
+    var compatibility = false
     var picked: ([URL]) -> Void
     class Handler: NSObject, UIDocumentPickerDelegate {
         let callback: ([URL]) -> Void
@@ -17,7 +18,8 @@ struct FileSourcePicker: UIViewControllerRepresentable {
     func makeCoordinator() -> Handler { Handler(picked) }
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
         let vc = UIDocumentPickerViewController(
-            forOpeningContentTypes: folder ? [.folder] : [.item], asCopy: false)
+            forOpeningContentTypes: folder ? [.folder] : (compatibility ? [.data, .pdf, .text, .image] : [.item]),
+            asCopy: compatibility)
         vc.delegate = context.coordinator
         vc.allowsMultipleSelection = !folder
         vc.shouldShowFileExtensions = true
@@ -37,6 +39,21 @@ struct FileSourcePicker: UIViewControllerRepresentable {
     var canRetry: Bool { !retryURLs.isEmpty }
     var folder: URL { FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0] }
 
+    private let guide = "涛学收件说明.txt"
+    private let guideContent = Data("在这里放入资料原件，回到涛学的资料库，点「收取本机文件」。确认资料可打开后才清理本目录。".utf8)
+    func prepareFolder() {
+        let url = folder.appendingPathComponent(guide)
+        guard !FileManager.default.fileExists(atPath: url.path) else { return }
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? guideContent.write(to: url, options: .withoutOverwriting)
+    }
+    private func inboxStamp(_ url: URL) -> String? {
+        guard url.deletingLastPathComponent().standardizedFileURL.path == folder.standardizedFileURL.path,
+            let fields = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey]),
+            let date = fields.contentModificationDate, let bytes = fields.fileSize
+        else { return nil }
+        return String(bytes) + "-" + String(date.timeIntervalSince1970)
+    }
     func retry(_ store: Store) { submit(retryURLs, store: store) }
     func submit(_ urls: [URL], store: Store) {
         guard !urls.isEmpty else { return }
@@ -64,6 +81,9 @@ struct FileSourcePicker: UIViewControllerRepresentable {
             fraction = nil
         }
         var done = 0
+        var skipped = 0
+        let key = "inbox.received.v1"
+        var stamps = UserDefaults.standard.dictionary(forKey: key) as? [String: String] ?? [:]
         while !queue.isEmpty {
             let root = queue.removeFirst()
             let access = root.startAccessingSecurityScopedResource()
@@ -74,6 +94,21 @@ struct FileSourcePicker: UIViewControllerRepresentable {
                     ? children(root) : [root]
                 if files.isEmpty { errors.append("这里没有文件。请先将资料存入所选文件夹。") }
                 for url in files {
+                    let stamp = inboxStamp(url)
+                    if stamp != nil, url.lastPathComponent == guide,
+                        (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) == guideContent.count,
+                        (try? Data(contentsOf: url)) == guideContent
+                    {
+                        continue
+                    }
+                    if let stamp, root != url, let recorded = stamps[url.lastPathComponent],
+                        recorded.hasPrefix(stamp + "|"),
+                        let id = UUID(uuidString: String(recorded.suffix(36))), let item = store.file(id),
+                        FileManager.default.fileExists(atPath: Disk.url(item.file).path)
+                    {
+                        skipped += 1
+                        continue
+                    }
                     let ext = url.pathExtension.lowercased()
                     activity = "正在接收 " + url.lastPathComponent
                     fraction = nil
@@ -94,6 +129,10 @@ struct FileSourcePicker: UIViewControllerRepresentable {
                                 continue
                             }
                             try? FileManager.default.removeItem(at: LocalFiles.pending(item))
+                            if let stamp {
+                                stamps[url.lastPathComponent] = stamp + "|" + item.id.uuidString
+                                UserDefaults.standard.set(stamps, forKey: key)
+                            }
                             last = item.id
                             activity = "已保存，正在准备预览"
                             fraction = nil
@@ -111,6 +150,8 @@ struct FileSourcePicker: UIViewControllerRepresentable {
                 retryURLs.append(root)
             }
         }
+        if skipped > 0 { notice += (done == 0 ? "" : " · ") + "已收取过 \(skipped) 份" }
+        if skipped == 0, done == 0, errors.isEmpty { errors = ["收件夹暂时为空。请从网盘下载资料原件并存到「涛学」文件夹。"] }
     }
     private func copy(_ url: URL) async throws -> Material {
         let report: @Sendable (Int64, Int64) -> Void = { [weak self] amount, total in
@@ -167,6 +208,10 @@ struct FileSourcePicker: UIViewControllerRepresentable {
 
     /// NSItemProvider removes its temporary URL as soon as the callback returns.
     func drop(_ providers: [NSItemProvider], store: Store) {
+        guard !providers.isEmpty else {
+            errors = ["尚未复制文件。请先在文件 App 中选中资料并拷贝。"]
+            return
+        }
         for provider in providers {
             if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
                 provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { raw, err in
@@ -211,10 +256,18 @@ struct FileSourcePicker: UIViewControllerRepresentable {
 
 struct ImportHelp: View {
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject var store: Store
+    @EnvironmentObject var intake: Intake
+    @State private var picking = false
     var body: some View {
         NavigationStack {
             List {
                 Section("百度网盘与夸克网盘") {
+                    Button("从系统文件位置复制", systemImage: "doc.on.doc") { picking = true }
+                    Button("收取已下载到涛学的文件", systemImage: "tray.and.arrow.down") {
+                        intake.submit([intake.folder], store: store)
+                        dismiss()
+                    }
                     Text("在网盘里先下载原文件，点「更多」里的「用其他应用打开」或「发送文件」，选择涛学。请发送文件本身，分享链接无法直接导入。")
                     Text("如果菜单里没有涛学，点「存储到文件」，选择「我的 iPad」或「我的 iPhone」下的「涛学」。回来点「收取本机文件」。")
                     Text("若网盘提供系统文件位置，可以在「文件 → 浏览 → … → 编辑」启用它，然后从涛学点「导入」。各网盘的菜单因版本而异。")
@@ -224,7 +277,14 @@ struct ImportHelp: View {
                     Text("也可在 iPad 分屏时把下载好的文件拖到资料库，或复制文件后点「… → 粘贴文件」。")
                 }
                 Section("保存在这台设备") {
-                    Text("「收取本机文件」会复制涛学文件夹顶层的文件。重复接收会产生新副本。确认能打开后可自行清理收件目录。")
+                    Text("「收取本机文件」会复制涛学文件夹顶层的文件。会跳过名称、大小和修改时间都没变化的普通资料。要重新导入单个文件，请点「导入」。确认能打开后可自行清理收件目录。")
+                }
+            }.sheet(isPresented: $picking) {
+                FileSourcePicker(folder: false, compatibility: true) { urls in
+                    picking = false
+                    guard !urls.isEmpty else { return }
+                    intake.submit(urls, store: store)
+                    dismiss()
                 }
             }.navigationTitle("导入帮助").navigationBarTitleDisplayMode(.inline).toolbar { Button("完成") { dismiss() } }
         }

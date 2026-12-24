@@ -27,6 +27,12 @@
             await intake.collect([bad, temp, text], store: self)
             precondition(!intake.errors.isEmpty && library.files.count == 3)
             intake.errors = []
+            let inbox = intake.folder.appendingPathComponent("习题.pdf")
+            try! FileManager.default.copyItem(at: temp, to: inbox)
+            await intake.collect([intake.folder], store: self)
+            await intake.collect([intake.folder], store: self)
+            precondition(library.files.count == 4 && intake.errors.isEmpty)
+            try! FileManager.default.removeItem(at: inbox)
             try! FileManager.default.removeItem(at: temp)
             let file = library.files.first { $0.name == "讲义" }!
             precondition(file.pageCount == 2 && FileManager.default.fileExists(atPath: Disk.url(file.file).path))
@@ -51,7 +57,7 @@
             view.layoutIfNeeded()
             precondition(view.backdrop.contentScaleFactor * 3000 <= 3021)
             let reloaded = try! Disk.load()
-            precondition(reloaded.books.contains { $0.id == book.id } && reloaded.files.count == 3)
+            precondition(reloaded.books.contains { $0.id == book.id } && reloaded.files.count == 4)
             tab = 1
             try! Data("OK".utf8).write(
                 to: FileManager.default.temporaryDirectory.appendingPathComponent("intake-verified"))

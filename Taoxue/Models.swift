@@ -85,6 +85,7 @@ struct Element: Codable, Identifiable, Equatable {
     var x = 30.0, y = 90.0, width = 300.0, height = 86.0, angle = 0.0
     var style = Typography()
     var locked: Bool?
+    var questionNumber: Int?
 }
 struct Leaf: Codable, Identifiable, Equatable {
     var id = UUID()
@@ -92,6 +93,11 @@ struct Leaf: Codable, Identifiable, Equatable {
     var paper = Paper()
     var ink: String?
     var objects: [Element] = []
+    var cleared: Leaf {
+        Leaf(
+            title: title, star: star, paper: paper,
+            objects: objects.filter { $0.locked == true || $0.questionNumber != nil })
+    }
 }
 struct Book: Codable, Identifiable {
     var id = UUID()

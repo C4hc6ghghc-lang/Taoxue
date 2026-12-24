@@ -316,3 +316,10 @@ let read13 = try Package.read(backup13, backup: true)
 check(
     read13.books[1].examDirections == examText && read13.books[1].pages[0].paper == card.pages[0].paper,
     "备份保留答题卡模板和页面")
+let clearDoc = Leaf(title: "数学", star: true, ink: page.ink, objects: fileBook.pages[0].objects + [photoItem])
+    .cleared
+check(
+    clearDoc.ink == nil && clearDoc.star && clearDoc.objects.count == 1 && clearDoc.objects[0].locked == true,
+    "清空批注保留 PDF 底页和书签")
+let clearQuestion = card.pages.map(\.cleared).flatMap(\.objects)
+check(clearQuestion.count == 1 && clearQuestion.first?.questionNumber == 16, "清空答题卡保留题图和原题号")
