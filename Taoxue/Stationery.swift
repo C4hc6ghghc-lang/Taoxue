@@ -232,10 +232,28 @@ struct ExamPlan {
         let rules = try parse(text)
         let spec = RedSheet(subject: subject, wide: wide)
         var sheets = [ExamPage(heading: title, number: 1, red: spec)]
+        var flexible = Set<Int>()
         var col = 0
         var y = spec.headerBottom
         var choices = false
+        func finishPanel() {
+            let gap = RedSheet.end - y
+            let sheet = sheets.count - 1
+            if !flexible.isEmpty && gap > 0 && gap <= max(255, Double(flexible.count) * 90) {
+                let extra = gap / Double(flexible.count)
+                var delta = 0.0
+                for i in sheets[sheet].blocks.indices where sheets[sheet].blocks[i].panel == col {
+                    sheets[sheet].blocks[i].top += delta
+                    if flexible.contains(i) {
+                        sheets[sheet].blocks[i].height += extra
+                        delta += extra
+                    }
+                }
+            }
+            flexible.removeAll()
+        }
         func advance() throws {
+            finishPanel()
             col += 1
             if col == spec.columns {
                 guard sheets.count < 100 else { throw Invalid(line: "请分批生成，每次最多 100 面") }
@@ -271,9 +289,10 @@ struct ExamPlan {
                     func height() -> Double {
                         let natural: Double
                         if choice {
-                            natural = (choices ? 0.0 : 34.0) + 31 + Double(block.rows) * 20
+                            let compact = subject == .chinese && last - i < 3 && r.score == nil && !picture
+                            natural = (choices ? 0.0 : 34.0) + (compact ? 18.0 : 31.0) + Double(block.rows) * 20
                         } else if r.kind == .fill {
-                            natural = subject == .english ? 130 : 34 + 42 * Double(last - i + 1)
+                            natural = subject == .english ? 210 : 34 + 42 * Double(last - i + 1)
                         } else if fullEssay {
                             natural = 940
                         } else if subject == .chinese {
@@ -289,6 +308,9 @@ struct ExamPlan {
                     block.top = y
                     block.height = height()
                     block.column = col
+                    if r.share == 0 && !picture && (r.kind == .open || (subject == .english && r.kind == .fill)) {
+                        flexible.insert(sheets[sheets.count - 1].blocks.count)
+                    }
                     sheets[sheets.count - 1].blocks.append(block)
                     y += block.height
                     choices = choice
@@ -296,20 +318,9 @@ struct ExamPlan {
                 i = last + 1
             }
         }
+        finishPanel()
         let sheetCount = sheets.count
-        for i in sheets.indices {
-            sheets[i].red?.total = sheetCount
-            let index = sheets[i].blocks.indices
-            for j in index {
-                let b = sheets[i].blocks[j]
-                if j + 1 < index.endIndex && sheets[i].blocks[j + 1].panel == b.panel { continue }
-                // Extend a short last free response down to its panel edge.
-                let gap = RedSheet.end - b.top - b.height
-                if gap > 0 && gap < 110 && !b.choice && b.kind != .fill {
-                    sheets[i].blocks[j].height += gap
-                }
-            }
-        }
+        for i in sheets.indices { sheets[i].red?.total = sheetCount }
         return sheets
     }
     static func make(_ text: String, title: String, subject: Subject, pictures: [Int: Element], wide: Bool = true)

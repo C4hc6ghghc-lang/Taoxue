@@ -10,8 +10,8 @@ import UniformTypeIdentifiers
     @Published var errors: [String] = []
     @Published var last: UUID?
     @Published var working = false
-    @Published private var pendingProviders = 0
-    var busy: Bool { working || pendingProviders > 0 }
+    @Published private var waiting = Set<UUID>()
+    var busy: Bool { working || !waiting.isEmpty }
     @Published var available: [URL] = []
     private var discovery: Task<Void, Never>?
     private var delivery: Task<Void, Never>?
@@ -129,13 +129,15 @@ import UniformTypeIdentifiers
         queue += urls.map { ScopedInput($0) }
         await drain(store)
     }
-    private func drain(_ store: Store) async {
+    private func drain(_ store: Store, continuing: Bool = false) async {
         guard store.loaded, !working, !queue.isEmpty else { return }
         working = true
-        last = nil
-        errors = []
-        notice = ""
-        retryURLs = []
+        if !continuing {
+            last = nil
+            errors = []
+            notice = ""
+            retryURLs = []
+        }
         defer {
             working = false
             activity = ""
@@ -300,25 +302,35 @@ import UniformTypeIdentifiers
             errors = ["没有读到文件。请在「文件」长按书本点「拷贝」，回来点「粘贴导入」并允许粘贴。"]
             return
         }
-        pendingProviders += providers.count
-        var remaining = providers.count
-        var inputs: [ScopedInput] = []
-        var problems: [String] = []
+        if !busy {
+            errors = []
+            notice = ""
+            retryURLs = []
+            last = nil
+        }
         for provider in providers {
-            ProviderFile.read(provider) { result in
+            let token = UUID()
+            waiting.insert(token)
+            let timeout = Task { [weak self] in
+                do { try await Task.sleep(for: .seconds(90)) } catch { return }
+                guard let self, self.waiting.remove(token) != nil else { return }
+                self.errors.append("有文件未能按时传到涛学。请把原件存到本机「涛学」文件夹，然后点「收取本机文件」。")
+            }
+            ProviderFile.read(provider) { [weak self, weak store] result in
                 Task { @MainActor in
-                    self.pendingProviders -= 1
-                    remaining -= 1
-                    switch result {
-                    case .success(let file): inputs.append(file)
-                    case .failure(let issue): problems.append(issue.localizedDescription)
-                    }
-                    if remaining == 0 {
-                        self.queue += inputs
-                        await self.drain(store)
-                        if !problems.isEmpty {
-                            self.errors.append("有文件未能粘贴。请确认拷贝了书本原件并允许粘贴。" + (problems.first ?? ""))
+                    timeout.cancel()
+                    guard let self, let store, self.waiting.remove(token) != nil else {
+                        if case .success(let file) = result, file.temporary {
+                            try? FileManager.default.removeItem(at: file.url)
                         }
+                        return
+                    }
+                    switch result {
+                    case .success(let file):
+                        self.queue.append(file)
+                        await self.drain(store, continuing: true)
+                    case .failure(let issue):
+                        self.errors.append("有文件未能粘贴。请确认拷贝了书本原件并允许粘贴。" + issue.localizedDescription)
                     }
                 }
             }

@@ -81,14 +81,15 @@
                 completion(source, false, nil)
                 return nil
             }
-            intake.drop([representation], store: self)
+            intake.drop([NSItemProvider(), representation], store: self)
             for _ in 0..<120 {
                 if !intake.busy { break }
                 try? await Task.sleep(for: .milliseconds(100))
             }
             precondition(
-                intake.errors.isEmpty && library.files.first(where: { $0.name == "拷贝的课本" })?.pageCount == 2,
+                !intake.errors.isEmpty && library.files.first(where: { $0.name == "拷贝的课本" })?.pageCount == 2,
                 "Provider did not deliver PDF")
+            intake.errors = []
             var large = Paper(width: 3000, height: 3000)
             large.style(.study)
             let view = Board(page: Leaf(paper: large), link: CanvasLink(), failure: { _ in fatalError() })

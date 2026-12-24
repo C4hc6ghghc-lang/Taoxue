@@ -104,9 +104,9 @@ struct RedPrinting {
         for n in 0...tickCount {
             let x = 36 + (width - 88) * Double(n) / Double(tickCount)
             mark(x, 31, 16, 11)
-            mark(x, 1081, 16, 11)
+            mark(x, 1091, 16, 11)
         }
-        mark(36, 1061, 16, 16)
+        mark(36, 1072, 16, 16)
         if page.number == 1 {
             for i in 0..<10 { mark(33, 144 + Double(i) * 20, 14, 9) }
         }
@@ -143,11 +143,11 @@ struct RedPrinting {
             text(warning, 0, 1044, footSize, w, red, false, .center)
             let number = (page.number - 1) * s.columns + col + 1
             text(
-                "\(s.subject.rawValue)    第 \(number) 栏    共 \(s.total*s.columns) 栏", 0, 1077, 13, w, red, true,
+                "\(s.subject.rawValue)    第 \(number) 栏    共 \(s.total*s.columns) 栏", 0, 1069, 13, w, red, true,
                 .center)
             c.restoreGState()
         }
-        text("模拟练习", width - 164, 1052, 10, 118, red, false, .right)
+        text("模拟练习", width - 164, 1070, 11, 118, red, false, .right)
     }
 
     private func choice(_ b: ExamBlock, first: Bool, ticks: Bool) {
@@ -161,15 +161,21 @@ struct RedPrinting {
         box(11, top, w - 22, b.top + b.height - top, ink)
         let name = b.kind == .single ? "单项选择题" : (b.kind == .multi ? "多项选择题" : b.kind.rawValue)
         let points = b.points.map { "（每题 \($0) 分）" } ?? ""
-        text(name + points, 21, top + 3, 13.5, w - 48, ink, true)
+        let compact = s.subject == .chinese && b.last - b.first < 3 && b.points == nil && !b.picture
+        if compact {
+            text(name, 21, top + 6, 13, 81, ink, true)
+        } else {
+            text(name + points, 21, top + 3, 13.5, w - 48, ink, true)
+        }
         let options = b.kind.options
         let columns = options.count > 4 ? 2 : 4
         let advance = min(22.5, (w - 45) / Double(columns) / Double(options.count + 2))
         let bw = advance * 0.80
         for n in b.first...b.last {
             let row = (n - b.first) % b.rows
-            let x = 17 + Double((n - b.first) / b.rows) * (w - 30) / Double(columns)
-            let y = top + 25 + Double(row) * 20
+            let offset = Double((n - b.first) / b.rows)
+            let x = compact ? 94 + offset * (w - 118) / 3 : 17 + offset * (w - 30) / Double(columns)
+            let y = top + (compact ? 9 : 25) + Double(row) * 20
             if ticks && n - b.first < b.rows { mark(33 - s.left, y + 2, 14, 9) }
             text(String(n), x, y - 2, 12.5, 26, ink, true, .right)
             for (j, letter) in options.enumerated() {
@@ -191,7 +197,7 @@ struct RedPrinting {
         let y = top + 8
         if b.kind == .fill {
             let english = s.subject == .english
-            let cols = english && !b.picture ? 5 : 1
+            let cols = english && !b.picture ? 3 : 1
             let rows = ceil(Double(b.last - b.first + 1) / Double(cols))
             let step = (right - left) / Double(cols)
             text("填空题" + (b.points.map { "（每题 \($0) 分）" } ?? ""), left, y, 14.5, right - left, ink, true)
@@ -210,10 +216,10 @@ struct RedPrinting {
         let end = bottom - 16
         switch b.kind {
         case .essay:
-            let across = b.picture ? 10 : 20
-            let rows = b.essayStart != nil ? 1200 / s.essayPanels / 20 : max(1, Int((end - base) / 32))
+            let across = b.picture ? 10 : (narrow ? 16 : 20)
+            let rows = b.essayStart != nil ? 1200 / s.essayPanels / across : max(1, Int((end - base) / 32))
             let pitch = min((right - left - 22) / Double(across), (end - base) / Double(rows))
-            let cellY = b.essayStart == nil ? pitch : min(pitch * 1.3, (end - base) / Double(rows))
+            let cellY = b.essayStart == nil ? pitch : (end - base) / Double(rows)
             let x = left + (right - left - 20 - pitch * Double(across)) / 2
             for row in 0..<rows {
                 let v = base + Double(row) * cellY
@@ -224,7 +230,7 @@ struct RedPrinting {
                 }
                 for y in [v, v + h] { line(x, y, x + Double(across) * pitch, y, fine, 0.68) }
                 let count = (b.essayStart ?? 0) + (row + 1) * across
-                if count % 100 == 0 {
+                if count % (narrow ? 80 : 100) == 0 {
                     text(String(count), x + pitch * Double(across) + 2, v + h - 13, 10.7, 32, red, count == 800)
                 }
             }

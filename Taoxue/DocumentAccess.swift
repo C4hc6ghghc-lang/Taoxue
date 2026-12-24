@@ -73,9 +73,9 @@ func frontController() -> UIViewController? {
     }
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         guard current === controller else { return }
-        let handler = callback
+        // Secure the file URL while the picker still owns the selected item.
+        callback?(urls)
         finish(controller)
-        handler?(urls)
     }
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { finish(controller) }
     func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {

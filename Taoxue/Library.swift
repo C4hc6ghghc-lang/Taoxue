@@ -53,7 +53,7 @@ struct LibraryView: View {
                 }.padding(.horizontal)
             }
             if !intake.busy && !intake.available.isEmpty { pendingFiles }
-            if !intake.notice.isEmpty && !intake.busy {
+            if !intake.notice.isEmpty && !intake.working {
                 HStack {
                     Label(intake.notice, systemImage: "checkmark.circle.fill").font(.subheadline).lineLimit(2)
                     if let item = store.file(intake.last) {
