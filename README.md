@@ -1,14 +1,21 @@
-# 涛学 1.4 · Taoxue
+# 涛学 1.5 · Taoxue
 
 iPhone 与 iPad 原生本地应用，支持 iOS / iPadOS 17 及以上。请用 Xcode 26 或更新版本打开共享方案 `Taoxue.xcodeproj`。原生液态玻璃需要 iOS 26。
 
-**[1.4 安装包、截图和五科 PDF](https://github.com/C4hc6ghghc-lang/Taoxue/tree/taoxue14-download)**　·　[上一版 1.3](https://github.com/C4hc6ghghc-lang/Taoxue/tree/taoxue13-download)　·　[Xcode 构建](https://github.com/C4hc6ghghc-lang/Taoxue/actions/runs/51623065759)
+**[1.5 安装包和截图](https://github.com/C4hc6ghghc-lang/Taoxue/tree/taoxue15-download)**　·　[上一版 1.4](https://github.com/C4hc6ghghc-lang/Taoxue/tree/taoxue14-download)　·　[Xcode 构建](https://github.com/C4hc6ghghc-lang/Taoxue/actions/runs/51755205898)
 
-## 在闪签里认准新版
+## 覆盖安装
 
-1. 保留已安装的涛学。可先在书桌点「完整备份」，存一份到涛学文件夹以外的位置。覆盖安装沿用原目录，正常升级不必手动恢复。
-2. 用 Safari 登录有仓库权限的账号下载 ZIP，解压一次得到 `Taoxue14.ipa`。只把 IPA 交给闪签。在「未签名应用」确认版本为 **1.4**，用上次的签名团队、描述文件配置和实际应用标识重签，不开多开。原始包标识为 `com.taoxue.study`。
-3. 安装刚刚签好的 1.4。如出现卸载旧版的提示，请停下保留旧版。安装后打开涛学「书桌 → 右上角调色盘 → 关于涛学」，核对版本和原笔记。
+在书桌点「完整备份」，存到涛学文件夹以外的位置。保留原来的涛学。用已登录 GitHub 的 Safari 下载 ZIP，在「文件」里解压一次，把 Taoxue15.ipa 导入闪签。继续使用原来的签名团队、描述文件配置和实际应用标识，关闭多开。若提示卸载旧应用，先停下。装好后在「书桌 → 右上角调色盘 → 关于涛学」核对版本为 1.5。原始包标识为 `com.taoxue.study`。
+
+## 读书和演算
+
+- 在「资料库」看封面。PDF 默认显示第一页，其他文件优先使用图片或系统缩略图。系统无法预览时会显示文件类型。
+- 点书名阅读，或点「批注」直接写。点页码框，输入 156，稍停就跳到第 156 页。也能点「完成」。拖右边的小滑块看目标页，松手跳转。
+- 资料批注默认连续排列。用两指上下拖动、捏合缩放。选「移动纸张」后用一根手指拖，点第二次恢复适宽。需要单页时，在「更多」关闭「上下连续批注」。目录与书签也在「更多」里。
+- 批注时点「草稿」，选择资料靠左或靠右，另一边是独立演算纸。拖中线调宽度，双击恢复等宽。点「分栏」可以左右互换或切回居中。草稿会自动保存到书桌的「草稿纸」，名字以「演算」结尾。再次开分栏会接着写。底部草稿页码可加页。两边分别导出。
+- 在「更多 → 外观、护眼与续航 → 拖动灵敏度」调节大画布的拖动距离，范围为 0.5 至 4 倍。原速为 1 倍，建议先试 1.5 倍。长时间书写可以选「长续航」。
+- 在资料库点该行的「… → 删除」，或在书桌点本子旁的「… → 删除」。确认后永久删除选中项。其他笔记用到的底页和图钉附件会随笔记保留，删除最后一本引用它的笔记时释放。系统「文件」中的原件和单独保存的草稿不受影响。旧版已归档内容可从「旧版收藏」找回。
 
 ## 先导入那本书
 
@@ -25,7 +32,7 @@ iPhone 与 iPad 原生本地应用，支持 iOS / iPadOS 17 及以上。请用 X
 
 「生成并书写」创建新本子，书写页「更多」可打印、导出批注 PDF。原有 1.3 答题卡保留原先的版面，避免手写内容错位。需要红版时，在制作器的「我的模板」里选中旧模板后重新生成一份即可。
 
-以下样张由本版本模拟器直接导出，均为模拟练习用，与具体考试年份的正式卡可能有差异，不用于机器阅卷。
+以下样张由 1.4 模拟器直接导出，均为模拟练习用，与具体考试年份的正式卡可能有差异，不用于机器阅卷。
 
 [数学](https://github.com/C4hc6ghghc-lang/Taoxue/raw/refs/heads/taoxue14-download/practice-math.pdf) · [语文](https://github.com/C4hc6ghghc-lang/Taoxue/raw/refs/heads/taoxue14-download/practice-chinese.pdf) · [英语](https://github.com/C4hc6ghghc-lang/Taoxue/raw/refs/heads/taoxue14-download/practice-english.pdf) · [物理](https://github.com/C4hc6ghghc-lang/Taoxue/raw/refs/heads/taoxue14-download/practice-physics.pdf) · [化学](https://github.com/C4hc6ghghc-lang/Taoxue/raw/refs/heads/taoxue14-download/practice-chemistry.pdf)
 
@@ -35,7 +42,7 @@ iPhone 与 iPad 原生本地应用，支持 iOS / iPadOS 17 及以上。请用 X
 
 ## 写题、打印和护眼
 
-- 在资料库点 PDF 旁的「批注」，可直接手写。再点时继续使用批注本。「更多」中可扩展左右草稿区、导出原件、导出批注 PDF 或打印。选「加页」插入空白页。
+- 在资料库点 PDF 旁的「批注」，可直接手写。再点时继续使用批注本。「更多」中可以增加本页留白、导出原件、导出批注 PDF 或打印。选「在资料后加页」插入空白页。
 - 点资料标题进入阅读页。点「目录」跳页，点书签图标收藏，点「缩略图」浏览，点「单页」切换连续阅读。笔记右侧的资料栏仍支持框选截题。
 - 在「更多 → 纸张设置」里选择 A3 到 A8 或日规 B5、横纵方向和边距。自定义长宽时不再锁定标准打印尺寸。请先新建一页再改小纸张，避免原笔迹超出页面。
 - 在「外观」中选择护眼色调和范围。只有显示变化，导出保持原色。原生液态玻璃适用于 iOS / iPadOS 26 及以上。

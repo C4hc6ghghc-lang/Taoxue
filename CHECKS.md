@@ -1,3 +1,13 @@
+# 涛学 1.5 验证
+
+[构建及测试记录](https://github.com/C4hc6ghghc-lang/Taoxue/actions/runs/51755205898)。本地和 Xcode 的 60 项检查包括 1,216 页混合尺寸的页缝定位、每页对应的滑块位置、左右分栏互换后的位移方向、资料依赖保留、草稿解绑及备份还原。
+
+在两台模拟器上先从 52b1672 构建 1.4，写入笔迹与资料，再安装 1.5。连续批注测试用两页 PDF 交替作为 1,216 个页面的底图，跳到末页和第 156 页，检查分栏顺序、交换位置、同时显示第 156 和 157 页、分别写入并重读主笔记与草稿的 PencilKit 测试笔迹，以及按项删除独立文件。原来的大文件测试另外使用 315.2 MB 的两页合成 PDF。
+
+[iPad 资料库](https://github.com/C4hc6ghghc-lang/Taoxue/blob/taoxue15-download/iPad-library.png) · [iPad 分栏](https://github.com/C4hc6ghghc-lang/Taoxue/blob/taoxue15-download/iPad-flow.png) · [iPhone 分栏](https://github.com/C4hc6ghghc-lang/Taoxue/blob/taoxue15-download/iPhone-17-flow.png)
+
+没有使用用户真实课本或签名。测试程序直接驱动页面定位、分栏和笔迹写入方法。真实设备的触控手感、长文档滚动帧率、续航、温升和第三方签名覆盖安装仍需实机观察。
+
 # 涛学 1.4 验证
 
 [构建及测试记录](https://github.com/C4hc6ghghc-lang/Taoxue/actions/runs/51623065759)。本地用 `bash ci/core.sh` 运行 50 项检查。新增覆盖 1.3 答题卡反序列化、数学 19 题分值之和、语文作文跨栏计数、英语七选五、五科 A4 分页、配图、无后缀 PDF 和 300 题换栏。
