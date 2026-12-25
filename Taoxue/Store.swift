@@ -116,7 +116,37 @@ import UIKit
             }
         } catch { self.error = error.localizedDescription }
     }
-    func file(_ id: UUID?) -> Material? { library.files.first { $0.id == id } }
+    func file(_ id: UUID?) -> Material? { library.allFiles.first { $0.id == id } }
+    func pendingInk(_ id: UUID) -> PKDrawing? { pending[id] }
+
+    @discardableResult func deleteSelection(book: UUID? = nil, file: UUID? = nil) -> Bool {
+        guard ready, exports == 0, !intake.busy else {
+            error = "请等文件读写完成后再删除。"
+            return false
+        }
+        flush()
+        guard lastSaveOK else { return false }
+        var next = library
+        next.deleteSelection(book: book, file: file)
+        let removed = library.blobs.subtracting(next.blobs)
+        do {
+            try Disk.save(next.validated())
+            library = next
+            if let file, file == intake.last {
+                intake.last = nil
+                intake.notice = ""
+            }
+            for name in removed where FileManager.default.fileExists(atPath: Disk.url(name).path) {
+                do { try FileManager.default.removeItem(at: Disk.url(name)) } catch {
+                    self.error = "已删除条目，部分磁盘空间未能释放。"
+                }
+            }
+            return true
+        } catch {
+            self.error = error.localizedDescription
+            return false
+        }
+    }
     func book(_ id: UUID) -> Binding<Book>? {
         guard let fallback = library.books.first(where: { $0.id == id }) else { return nil }
         return Binding(

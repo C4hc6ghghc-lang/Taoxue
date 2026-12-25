@@ -66,6 +66,7 @@ extension View {
     }
 }
 struct ComfortSettings: View {
+    @AppStorage("paper.speed") private var speed = 1.0
     @AppStorage("power.mode") private var power = Performance.balanced
     @AppStorage("eye.mode") private var mode = EyeStyle.off
     @AppStorage("eye.opacity") private var amount = 0.24
@@ -73,6 +74,13 @@ struct ComfortSettings: View {
     @AppStorage("eye.rgb") private var rgb = 0xF7CE95
     var body: some View {
         Section("书写与续航") {
+            HStack {
+                Text("拖动灵敏度")
+                Slider(value: $speed, in: 0.5...4, step: 0.25)
+                Text(String(format: "%.3g×", speed)).monospacedDigit()
+                Button("还原") { speed = 1 }.buttonStyle(.borderless)
+            }
+            Text("移动纸张时单指拖动，书写时双指拖动。只改变移动距离，不改变笔尖位置。").font(.footnote).foregroundStyle(.secondary)
             Picker("性能模式", selection: $power) {
                 ForEach(Performance.allCases, id: \.self) { v in Text(v.rawValue).tag(v) }
             }

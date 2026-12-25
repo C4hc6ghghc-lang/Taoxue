@@ -108,6 +108,7 @@ struct Book: Codable, Identifiable {
     var pages = [Leaf()]
     var current = 0
     var source: UUID?
+    var scratchID: UUID?
     var examDirections: String?
 }
 struct Material: Codable, Identifiable {
@@ -128,10 +129,12 @@ struct Library: Codable {
     var version = 1
     var books: [Book] = []
     var files: [Material] = []
+    var attachments: [Material]?
+    var allFiles: [Material] { attachments.map { files + $0 } ?? files }
     var journal = Journal()
     var preferences = Preferences()
     var blobs: Set<String> {
-        var result = Set(files.flatMap { [$0.file, $0.preview] })
+        var result = Set(allFiles.flatMap { [$0.file, $0.preview] })
         for book in books {
             if let cover = book.cover { result.insert(cover) }
             for p in book.pages {
@@ -140,5 +143,25 @@ struct Library: Codable {
             }
         }
         return result
+    }
+}
+
+extension Library {
+    func usesMaterial(_ id: UUID) -> Bool {
+        books.contains { book in
+            book.source == id || book.pages.contains { page in page.objects.contains { $0.reference == id } }
+        }
+    }
+    mutating func deleteSelection(book: UUID? = nil, file: UUID? = nil) {
+        if let book {
+            books.removeAll { $0.id == book }
+            if preferences.recentBook == book { preferences.recentBook = nil }
+            for i in books.indices where books[i].scratchID == book { books[i].scratchID = nil }
+        }
+        if let file, let index = files.firstIndex(where: { $0.id == file }) {
+            let removed = files.remove(at: index)
+            if usesMaterial(file) { attachments = (attachments ?? []) + [removed] }
+        }
+        attachments = attachments?.filter { usesMaterial($0.id) }
     }
 }

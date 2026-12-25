@@ -38,7 +38,7 @@ struct Disk {
 extension Library {
     func validated() throws -> Self {
         guard version == 1, books.allSatisfy({ $0.pages.indices.contains($0.current) }),
-            Set(books.map(\.id)).count == books.count, Set(files.map(\.id)).count == files.count,
+            Set(books.map(\.id)).count == books.count, Set(allFiles.map(\.id)).count == allFiles.count,
             blobs.allSatisfy({ !$0.contains("/") && UUID(uuidString: String($0.prefix(36))) != nil })
         else { throw Failure.corrupt }
         for p in books.flatMap(\.pages) {

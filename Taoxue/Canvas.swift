@@ -62,6 +62,7 @@ final class Backing: UIView {
     var cache: [UUID: UIImage] = [:]
     var omit: UUID? { didSet { if omit != oldValue { setNeedsDisplay() } } }
     var transient: Element? { didSet { if transient != oldValue { setNeedsDisplay() } } }
+    var previewPixels: Int?
     private var requests = [UUID: Operation]()
     private var requestedPixels = [UUID: Int]()
     deinit { for operation in requests.values { operation.cancel() } }
@@ -90,7 +91,7 @@ final class Backing: UIView {
         let budget = max(
             256, min(Performance.constrained ? 1600 : 2600, Int(sqrt(8_000_000.0 / Double(max(1, images.count))))))
         for e in images where requests[e.id] == nil {
-            let limit = min(budget, max(480, Int(ceil(max(e.width, e.height) * 2.4))))
+            let limit = min(budget, previewPixels ?? budget, max(480, Int(ceil(max(e.width, e.height) * 2.4))))
             if let pixels = requestedPixels[e.id], pixels <= budget, pixels >= limit { continue }
             guard let name = e.kind == .photo ? e.value : materials.first(where: { $0.id == e.reference })?.preview
             else { continue }
@@ -143,8 +144,20 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
     private var previousSize = CGSize.zero, pageSize = CGSize.zero
     private lazy var drag = UIPanGestureRecognizer(target: self, action: #selector(pan(_:)))
     private lazy var tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
-    var centerOnPage: CGPoint { convert(CGPoint(x: bounds.midX, y: bounds.midY), to: backdrop) }
-    init(page: Leaf, link: CanvasLink, failure: @escaping (Error) -> Void) {
+    weak var flow: PaperScroll?
+    var activatePage: (() -> Void)?
+    private var externalZoom: CGFloat = 1
+    private let response = PanResponse()
+    func flowZoom(_ scale: CGFloat) {
+        guard externalZoom != scale else { return }
+        externalZoom = scale
+        updateResolution()
+    }
+    var centerOnPage: CGPoint {
+        if let flow { return flow.convert(CGPoint(x: flow.bounds.midX, y: flow.bounds.midY), to: backdrop) }
+        return convert(CGPoint(x: bounds.midX, y: bounds.midY), to: backdrop)
+    }
+    init(page: Leaf, link: CanvasLink, failure: @escaping (Error) -> Void, pending: PKDrawing? = nil) {
         super.init(frame: .zero)
         self.link = link
         link.board = self
@@ -166,7 +179,9 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
         ink.overrideUserInterfaceStyle = .light
         ink.contentInsetAdjustmentBehavior = .never
         ink.alwaysBounceVertical = true
-        if let name = page.ink {
+        if let pending {
+            ink.drawing = pending
+        } else if let name = page.ink {
             do { ink.drawing = try PKDrawing(data: Data(contentsOf: Disk.url(name))) } catch {
                 DispatchQueue.main.async { failure(error) }
             }
@@ -285,7 +300,7 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
             if #available(iOS 18, *) { ink.isDrawingEnabled = writing }
             ink.drawingGestureRecognizer.isEnabled = writing
             ink.panGestureRecognizer.minimumNumberOfTouches = t.mode == .move ? 1 : 2
-            if t.mode != .size {
+            if t.mode != .size && !backdrop.region.isNull {
                 backdrop.region = .null
                 backdrop.setNeedsDisplay()
             }
@@ -304,6 +319,10 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
     private var configured = false
     private var layingOut = false
     func fitPaper() {
+        if let flow {
+            flow.fitWidth()
+            return
+        }
         previousSize = .zero
         setNeedsLayout()
         layoutIfNeeded()
@@ -372,7 +391,8 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
     @objc private func updateResolution() {
         guard pageSize.width > 0 else { return }
         let scale = Performance.scale(
-            size: pageSize, zoom: ink.zoomScale, display: window?.screen.scale ?? traitCollection.displayScale)
+            size: pageSize, zoom: ink.zoomScale * externalZoom,
+            display: window?.screen.scale ?? traitCollection.displayScale)
         if abs(backdrop.contentScaleFactor - scale) > 0.06 {
             backdrop.contentScaleFactor = scale
             backdrop.setNeedsDisplay()
@@ -381,12 +401,17 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
     func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
         updateResolution()
     }
-    func scrollViewDidScroll(_ scrollView: UIScrollView) { sync() }
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { response.begin(scrollView) }
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        if flow == nil { response.adjust(scrollView) }
+        sync()
+    }
     func scrollViewDidZoom(_ scrollView: UIScrollView) {
         align()
         sync()
     }
     func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
+        activatePage?()
         cleanupTask?.cancel()
         writingSequence = true
         if allowsCleanup && burstStart == nil { burstStart = canvasView.drawing.strokes.count }
@@ -431,6 +456,7 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
         guard tools.mode == .size else { return }
         let p = g.location(in: backdrop)
         if g.state == .began {
+            activatePage?()
             finishText()
             start = p
         }
@@ -564,6 +590,7 @@ final class PageStack: UIView {
         }
         guard let board else { return }
         host.link.trackPet = host.trackPet
+        board.activatePage = host.activated
         board.saved = host.saved
         board.update = host.update
         board.open = host.open
@@ -578,7 +605,9 @@ final class PageStack: UIView {
         right.turn = { turn(1) }
         if change {
             board.layoutIfNeeded()
-            if let previous, host.index != index, window != nil, !UIAccessibility.isReduceMotionEnabled {
+            if let previous, abs(host.index - index) == 1, window != nil, !Performance.constrained,
+                !UIAccessibility.isReduceMotionEnabled
+            {
                 let curl: UIView.AnimationOptions = forward ? .transitionCurlUp : .transitionCurlDown
                 UIView.transition(with: self, duration: 0.46, options: [curl, .beginFromCurrentState]) {
                     previous.removeFromSuperview()
@@ -609,6 +638,7 @@ struct CanvasHost: UIViewRepresentable {
     let open: (UUID, Int) -> Void
     let edit: (Element) -> Void
     let failure: (Error) -> Void
+    var activated: (() -> Void)? = nil
     func makeUIView(context: Context) -> PageStack { PageStack(frame: .zero) }
     func updateUIView(_ stack: PageStack, context: Context) { stack.show(self) }
 }

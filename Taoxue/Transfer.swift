@@ -43,7 +43,7 @@ enum Output: String, CaseIterable {
             let text = book.pages.map { page in
                 ([page.title]
                     + page.objects.compactMap { e in
-                        if e.kind == .link { return e.pinTitle(library.files.first { $0.id == e.reference }) }
+                        if e.kind == .link { return e.pinTitle(library.allFiles.first { $0.id == e.reference }) }
                         return e.kind == .text ? e.value : nil
                     }).joined(separator: "\n")
             }.joined(separator: "\n\n")
@@ -58,7 +58,7 @@ enum Output: String, CaseIterable {
                         context.beginPage(withBounds: CGRect(origin: .zero, size: output), pageInfo: [:])
                         context.cgContext.scaleBy(
                             x: output.width / p.paper.width, y: output.height / p.paper.height)
-                        do { try Render.full(p, library.files, context.cgContext, sources: sources) } catch {
+                        do { try Render.full(p, library.allFiles, context.cgContext, sources: sources) } catch {
                             problem = error
                         }
                     }
@@ -75,7 +75,7 @@ enum Output: String, CaseIterable {
                     format.opaque = true
                     var issue: Error?
                     let image = UIGraphicsImageRenderer(size: p.paper.size, format: format).image { context in
-                        do { try Render.full(p, library.files, context.cgContext, sources: sources) } catch {
+                        do { try Render.full(p, library.allFiles, context.cgContext, sources: sources) } catch {
                             issue = error
                         }
                     }
@@ -180,7 +180,7 @@ struct TransferReceipt: Identifiable {
     let material: Material?
     var message: String {
         if let book { return "《" + book.name + "》已加入书桌，原笔记不变。" }
-        if let material { return "《" + material.name + "》已加入资料库" + (material.archived ? "的已归档列表。" : "。") }
+        if let material { return "《" + material.name + "》已加入资料库" + (material.archived ? "的旧版收藏。" : "。") }
         return "已保存副本。"
     }
 }

@@ -33,15 +33,15 @@ xcodebuild -quiet -project Taoxue.xcodeproj -scheme Taoxue -configuration Debug 
   ONLY_ACTIVE_ARCH=NO ARCHS="$(uname -m)" build
 app="$tmp/DD/Build/Products/Debug-iphonesimulator/Taoxue.app"
 bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
-# Install a genuine 1.3 simulator build first. Only the DEBUG smoke harness
+# Install a genuine 1.4 simulator build first. Only the DEBUG smoke harness
 # seeds two PencilKit strokes before the normal 1.3 save path runs.
-legacy=4754cf0e9a3db271761e19ef1a34a6e1678d0019
+legacy=52b16726a5324d5bf8efffa5c5238e24c8998fdc
 mkdir -p "$tmp/old"
 git archive "$legacy" Taoxue Taoxue.xcodeproj | tar -xf - -C "$tmp/old"
 sed -i '' 's/if wide { board.openPin(pin) }/board.replace(original); store.flush()/' "$tmp/old/Taoxue/SimulatorChecks.swift"
 xcodebuild -quiet -project "$tmp/old/Taoxue.xcodeproj" -scheme Taoxue -configuration Debug \
   -destination 'generic/platform=iOS Simulator' -derivedDataPath "$tmp/oldDD" \
-  ONLY_ACTIVE_ARCH=NO ARCHS="$(uname -m)" CURRENT_PROJECT_VERSION=9 build
+  ONLY_ACTIVE_ARCH=NO ARCHS="$(uname -m)" CURRENT_PROJECT_VERSION=11 build
 old="$tmp/oldDD/Build/Products/Debug-iphonesimulator/Taoxue.app"
 test "$bundle" = "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$old/Info.plist")"
 run_screen() {
@@ -73,7 +73,7 @@ while read -r device label model; do
   run_screen editor-verified - -checkEditor
   xcrun simctl install "$device" "$app"
   run_screen editor-verified -editor -checkEditor -verifyUpgrade
-  echo "Upgrade OK: 1.3 to 1.4, PDF, pin, current book, PencilKit strokes ($model)"
+  echo "Upgrade OK: 1.4 to 1.5, PDF, pin, current book, PencilKit strokes ($model)"
   run_screen - ""
   run_screen intake-verified -library -checkLibrary
   echo "Intake OK: failure isolation, originals, PDF annotation, output, A4, provider-backed PDF, large sheet ($model)"
@@ -89,6 +89,8 @@ while read -r device label model; do
     run_screen picker-verified -picker -checkPicker
     echo "UIKit picker presented on iPad"
   fi
+  run_screen flow-verified -flow -flowTest
+  echo "Continuous annotation: page 156 / 1216, page boundary, left/right split, ink on both sides, delete and reload OK ($model)"
   xcrun simctl shutdown "$device"
   device=""
 done < "$tmp/targets"

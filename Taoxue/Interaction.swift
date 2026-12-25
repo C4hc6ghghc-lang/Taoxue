@@ -1,4 +1,5 @@
 import Foundation
+
 #if canImport(CoreGraphics)
     import CoreGraphics
 #endif
@@ -57,5 +58,43 @@ struct PageDestination: Identifiable {
         return Element(
             kind: .link, value: trimmed.isEmpty ? file.name : String(trimmed.prefix(80)),
             reference: file.id, page: max(0, page), width: 290, height: 60)
+    }
+}
+
+extension PageDestination {
+    static func fromRail(_ position: CGFloat, count: Int) -> Int {
+        Int((max(0, min(1, position)) * CGFloat(max(0, count - 1))).rounded())
+    }
+}
+
+// A compact height index. Only views intersecting the viewport are instantiated.
+struct PageStrip {
+    let width: CGFloat = 800
+    private(set) var tops: [CGFloat] = [0]
+    init(_ pages: [Leaf]) {
+        tops.reserveCapacity(pages.count + 1)
+        for p in pages {
+            tops.append((tops.last ?? 0) + 6 + 794 * CGFloat(p.paper.height / p.paper.width))
+        }
+    }
+    var height: CGFloat { tops.last ?? 0 }
+    func index(_ y: CGFloat) -> Int {
+        var l = 0
+        var r = tops.count - 1
+        while l + 1 < r {
+            let mid = (l + r) / 2
+            if tops[mid] <= y { l = mid } else { r = mid }
+        }
+        return l
+    }
+    func frame(_ i: Int) -> CGRect {
+        CGRect(x: 0, y: tops[i], width: width, height: tops[i + 1] - tops[i])
+    }
+}
+
+enum SheetSplit {
+    static func adjust(_ origin: Double, translation: CGFloat, width: CGFloat, first: Bool) -> Double {
+        let diff = Double(translation / max(1, width - 26))
+        return min(0.78, max(0.22, origin + (first ? diff : -diff)))
     }
 }

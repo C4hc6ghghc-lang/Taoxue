@@ -20,6 +20,15 @@ struct Editor: View {
     @AppStorage("ink.color") private var savedColor = 0x111111
     @AppStorage("ink.width") private var savedWidth = 3.0
     @AppStorage("ink.pencilOnly.iPad") private var pencilOnlyOnPad = false
+    @StateObject private var draftLink = CanvasLink()
+    @State private var draftActive = false
+    @State private var splitting = false
+    @AppStorage("split.documentFirst") private var documentFirst = true
+    @State private var ratio = 0.5
+    @AppStorage("annotate.continuous") private var continuous = true
+    private var scrolling: Bool { continuous && book.source != nil && book.pages.count > 1 }
+    private var paired: Bool { splitting && !library && book.scratchID != nil }
+    private var activeLink: CanvasLink { paired && draftActive ? draftLink : link }
     @State private var paneWidth = 0.38
     @State private var startWidth: Double?
     @State private var editingPin: Element?
@@ -129,6 +138,12 @@ struct Editor: View {
                     ready = true
                 }
                 #if DEBUG && targetEnvironment(simulator)
+                    if ProcessInfo.processInfo.arguments.contains("-flowTest") {
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .milliseconds(800))
+                            await testSpread()
+                        }
+                    }
                     if ProcessInfo.processInfo.arguments.contains("-checkEditor") {
                         Task { @MainActor in
                             try? await Task.sleep(for: .milliseconds(600))
@@ -144,9 +159,11 @@ struct Editor: View {
                 store.flush()
             }
             .onChange(of: leaf.id) { _, _ in
-                link.drawing = false
-                link.selected = nil
-                store.flush()
+                if !scrolling {
+                    link.drawing = false
+                    link.selected = nil
+                    store.flush()
+                }
             }
     }
     var wide: Bool { size == .regular && UIDevice.current.userInterfaceIdiom == .pad }
@@ -158,7 +175,18 @@ struct Editor: View {
                 selectionTools
             }.padding(.vertical, 4).background(colors.bar)
             Divider()
-            surface.frame(maxWidth: .infinity, maxHeight: .infinity)
+            GeometryReader { space in
+                DeskSplit(documentFirst: documentFirst, fraction: ratio) {
+                    surface.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    if paired, let id = book.scratchID, let draft = store.book(id) {
+                        ScratchDivider(width: space.size.width, documentFirst: documentFirst, ratio: $ratio)
+                        ScratchSheet(draft: draft, tools: tools, link: draftLink) {
+                            draftActive = true
+                            link.selected = nil
+                        }
+                    }
+                }.frame(width: space.size.width, height: space.size.height)
+            }
         }.frame(maxWidth: .infinity)
     }
     @ViewBuilder var pane: some View {
@@ -197,8 +225,8 @@ struct Editor: View {
     }
     var surface: some View {
         let p = leaf
-        return CanvasHost(
-            index: book.current, count: book.pages.count, turn: turn, page: p, files: store.library.files,
+        let host = CanvasHost(
+            index: book.current, count: book.pages.count, turn: turn, page: p, files: store.library.allFiles,
             tools: tools, link: link, trackPet: store.library.preferences.editorCat.visible,
             saved: { drawing in
                 store.stage(drawing, page: p.id)
@@ -214,16 +242,35 @@ struct Editor: View {
                         opened = destination
                     }
                 }
-            }, edit: { typing = $0 }, failure: { store.error = $0.localizedDescription }
-        )
+            }, edit: { typing = $0 }, failure: { store.error = $0.localizedDescription },
+            activated: { draftActive = false })
+        return Group {
+            if scrolling {
+                FlowCanvas(
+                    host: host, pages: book.pages, store: store,
+                    select: { n in
+                        if book.pages.indices.contains(n) {
+                            book.current = n
+                            draftActive = false
+                        }
+                    },
+                    change: { id, e in
+                        guard let n = book.pages.firstIndex(where: { $0.id == id }) else { return }
+                        apply(e, at: n)
+                    })
+            } else {
+                host
+            }
+        }
         .background(colors.page)
         .readingTint()
         .overlay { if let sparks { BurstView(point: sparks, kind: .gather).allowsHitTesting(false) } }
         .overlay {
             Companion(
                 layout: $store.library.preferences.editorCat, writing: true,
-                paused: link.drawing || library || timer || paper || contents || appearance)
+                paused: paired || link.drawing || library || timer || paper || contents || appearance)
         }
+        .overlay { PageRail(index: book.current, count: book.pages.count) { turn($0 - book.current) } }
         .clipped()
     }
     func setColor(_ rgb: Int) {
@@ -245,8 +292,13 @@ struct Editor: View {
         guard book.pages.indices.contains(target) else { return }
         link.board?.finishText()
         link.selected = nil
-        store.flush()
-        book.current = target
+        draftActive = false
+        if scrolling, let flow = link.board?.flow {
+            flow.jump(target)
+        } else {
+            store.flush()
+            book.current = target
+        }
     }
     func leave(_ destination: Int) {
         link.board?.finishText()
@@ -270,25 +322,38 @@ struct Editor: View {
     var actions: some View {
         HStack(spacing: 3) {
             action("书桌", "chevron.backward") { leave(0) }
-            action("撤销", "arrow.uturn.backward") { link.board?.undoInk() }
-            action("重做", "arrow.uturn.forward") { link.board?.undoInk(redo: true) }
+            action("撤销", "arrow.uturn.backward") { activeLink.board?.undoInk() }
+            action("重做", "arrow.uturn.forward") { activeLink.board?.undoInk(redo: true) }
             if size == .regular && !library {
                 Text(book.name).lineLimit(1).font(.headline).frame(maxWidth: 200)
             }
             action("上一页", "chevron.left") { turn(-1) }.disabled(book.current == 0)
-            Button {
-                link.board?.finishText()
-                store.flush()
-                contents = true
-            } label: {
-                Text("\(book.current+1) / \(book.pages.count)").monospacedDigit().font(.caption.bold())
-                    .frame(minWidth: 54, minHeight: 36)
-            }.accessibilityLabel("目录与书签，第\(book.current+1)页")
+            JumpField(index: book.current, count: book.pages.count) { turn($0 - book.current) }
             action("下一页", "chevron.right") { turn(1) }.disabled(book.current + 1 == book.pages.count)
-            action("加页", "plus.square") { add([Leaf(paper: leaf.paper.plainContinuation)]) }
+            if book.source != nil {
+                splitMenu
+            } else {
+                action("加页", "plus.square") { add([Leaf(paper: leaf.paper.plainContinuation)]) }
+            }
             action(library ? "收起" : "资料库", library ? "books.vertical.fill" : "books.vertical") { library.toggle() }
             Menu {
                 Text(book.name)
+                if book.source != nil {
+                    Toggle(
+                        "上下连续批注",
+                        isOn: Binding(
+                            get: { continuous },
+                            set: { new in
+                                link.board?.finishText()
+                                store.flush()
+                                continuous = new
+                            }))
+                    Button("在资料后加页", systemImage: "plus.square") {
+                        add([Leaf(paper: leaf.paper.plainContinuation)])
+                    }
+                } else {
+                    splitMenu
+                }
                 Button("学习计时", systemImage: "timer") { timer = true }
                 Button("回到专注", systemImage: "sun.horizon") { leave(2) }
                 Button("学习统计", systemImage: "chart.bar") { leave(3) }
@@ -306,7 +371,7 @@ struct Editor: View {
                 Button("导出批注 PDF", systemImage: "square.and.arrow.up") { store.export(book, format: .pdf) }
                 Button("打印", systemImage: "printer") { store.export(book, format: .pdf, printNow: true) }
                 if leaf.paper.exam == nil {
-                    Menu("扩展草稿区") {
+                    Menu("本页增加留白") {
                         Button("在左边留白") { extend(true) }
                         Button("在右边留白") { extend(false) }
                     }.disabled(leaf.paper.width >= 2999)
@@ -332,6 +397,38 @@ struct Editor: View {
         }.font(.system(size: 15, weight: .medium)).buttonStyle(TaoButton(compact: true, radius: 13)).padding(
             .horizontal, 5)
     }
+    private var splitMenu: some View {
+        Menu {
+            Button("居中 · 只看当前纸张", systemImage: "rectangle") {
+                store.flush()
+                splitting = false
+                draftActive = false
+            }
+            Button("资料在左 · 草稿在右", systemImage: "rectangle.lefthalf.filled") { split(first: true) }
+            Button("资料在右 · 草稿在左", systemImage: "rectangle.righthalf.filled") { split(first: false) }
+            if paired {
+                Button("左右互换", systemImage: "arrow.left.arrow.right") { documentFirst.toggle() }
+                Button("两边等宽", systemImage: "rectangle.split.2x1") { ratio = 0.5 }
+            }
+        } label: {
+            navigationLabel(paired ? "分栏" : "草稿", "rectangle.split.2x1")
+        }.accessibilityLabel("扩展草稿区")
+    }
+    func split(first: Bool) {
+        link.board?.finishText()
+        store.flush()
+        guard store.lastSaveOK else { return }
+        if book.scratchID.flatMap({ store.book($0) }) == nil {
+            let draft = Book(name: book.name + " · 演算", draft: true)
+            store.library.books.append(draft)
+            book.scratchID = draft.id
+            store.flush()
+        }
+        library = false
+        ratio = 0.5
+        documentFirst = first
+        splitting = true
+    }
     func toolLabel(_ name: String, _ symbol: String, selected: Bool = false) -> some View {
         VStack(spacing: 3) {
             Image(systemName: symbol).font(.system(size: 17, weight: .medium)).frame(height: 20)
@@ -344,7 +441,7 @@ struct Editor: View {
         let active = mode == tools.mode
         return Button {
             if active && mode == .move {
-                link.board?.fitPaper()
+                activeLink.board?.fitPaper()
             } else if active && [.pen, .pencil, .gel, .highlight, .eraser].contains(mode) {
                 settings.toggle()
             } else {
@@ -423,13 +520,14 @@ struct Editor: View {
             }.padding(.top, 8)
         }
     }
-    func apply(_ e: Element) {
+    func apply(_ e: Element) { apply(e, at: book.current) }
+    func apply(_ e: Element, at index: Int) {
         if e.kind == .text && e.value.isEmpty {
-            book.pages[book.current].objects.removeAll { $0.id == e.id }
-        } else if let i = leaf.objects.firstIndex(where: { $0.id == e.id }) {
-            book.pages[book.current].objects[i] = e
+            book.pages[index].objects.removeAll { $0.id == e.id }
+        } else if let i = book.pages[index].objects.firstIndex(where: { $0.id == e.id }) {
+            book.pages[index].objects[i] = e
         } else {
-            book.pages[book.current].objects.append(e)
+            book.pages[index].objects.append(e)
         }
     }
     func scale(_ e: Element, by amount: Double) {
@@ -533,3 +631,55 @@ extension Material {
         return pages
     }
 }
+
+#if DEBUG && targetEnvironment(simulator)
+    extension Editor {
+        @MainActor func testSpread() async {
+            guard let flow = link.board?.flow, book.pages.count == 1216 else { fatalError("No flow") }
+            let drawing = try! PKDrawing(
+                data: Data(
+                    contentsOf: Disk.url(store.library.books.first(where: { $0.name == "数学笔记" })!.pages[0].ink!)))
+            flow.jump(1215)
+            try? await Task.sleep(for: .milliseconds(350))
+            precondition(book.current == 1215 && flow.visibleBoards.count <= 5, "last page")
+            flow.jump(155)
+            try? await Task.sleep(for: .milliseconds(350))
+            precondition(book.current == 155 && link.board?.backdrop.page.id == leaf.id, "page 156")
+            split(first: false)
+            try? await Task.sleep(for: .milliseconds(450))
+            guard let scratch = draftLink.board, let main = link.board else { fatalError("split missing") }
+            precondition(
+                scratch.convert(scratch.bounds, to: nil as UIView?).midX
+                    < main.convert(main.bounds, to: nil as UIView?).midX, "document right")
+            scratch.replace(drawing)
+            main.replace(drawing)
+            store.flush()
+            documentFirst = true
+            ratio = 0.56
+            try? await Task.sleep(for: .milliseconds(450))
+            guard let left = link.board, let right = draftLink.board, let showing = left.flow else {
+                fatalError("swap missing")
+            }
+            precondition(
+                left.convert(left.bounds, to: nil as UIView?).midX
+                    < right.convert(right.bounds, to: nil as UIView?).midX, "document left")
+            let strip = PageStrip(book.pages)
+            showing.contentOffset.y = strip.tops[156] * showing.zoomScale - showing.bounds.height * 0.52
+            try? await Task.sleep(for: .milliseconds(400))
+            precondition(showing.visibleBoards[155] != nil && showing.visibleBoards[156] != nil, "seam")
+            let persisted = try! Disk.load()
+            let sheet = persisted.books.first { $0.id == book.scratchID }!
+            let source = persisted.books.first { $0.id == book.id }!
+            for page in [sheet.pages[0], source.pages[155]] {
+                let strokes = try! PKDrawing(data: Data(contentsOf: Disk.url(page.ink!)))
+                precondition(strokes.strokes.count == 2)
+            }
+            let example = Material(name: "移除样本", file: try! Disk.put(Data("demo".utf8), "txt"))
+            store.library.files.append(example)
+            precondition(store.deleteSelection(file: example.id))
+            precondition(!FileManager.default.fileExists(atPath: Disk.url(example.file).path))
+            try! Data("OK".utf8).write(
+                to: FileManager.default.temporaryDirectory.appendingPathComponent("flow-verified"))
+        }
+    }
+#endif

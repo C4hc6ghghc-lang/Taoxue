@@ -38,7 +38,9 @@ struct BookShelf: View {
                             Label(subject?.rawValue ?? "全部学科", systemImage: "line.3.horizontal.decrease.circle")
                         }
                         Spacer()
-                        Button(archived ? "返回书桌" : "归档", systemImage: "archivebox") { archived.toggle() }
+                        if archived || store.library.books.contains(where: { $0.archived }) {
+                            Button(archived ? "返回书桌" : "旧版收藏") { archived.toggle() }
+                        }
                     }.font(.subheadline)
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 146, maximum: 230), spacing: 20)], spacing: 26)
                     {
@@ -212,6 +214,7 @@ struct BookShelf: View {
     }
 }
 struct Cover: View {
+    @EnvironmentObject var store: Store
     @Environment(\.palette) private var colors
     let book: Book
     var body: some View {
@@ -221,6 +224,8 @@ struct Cover: View {
                     Image(uiImage: image).resizable().scaledToFill().frame(
                         width: g.size.width, height: g.size.height)
                 }
+            } else if let file = store.file(book.source) {
+                FileCover(file: file, height: 193)
             } else {
                 LinearGradient(
                     colors: book.draft
@@ -251,6 +256,7 @@ struct BookForm: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) var dismiss
     @State private var choosingPaper = false
+    @State private var deleting = false
     @State var book: Book
     var save: (Book) -> Void
     @State private var photo: PhotosPickerItem?
@@ -266,7 +272,18 @@ struct BookForm: View {
                     Button("选择纸张与尺寸", systemImage: "doc") { choosingPaper = true }
                         .sheet(isPresented: $choosingPaper) { PaperSheet(paper: $book.pages[0].paper) }
                 }
-                Toggle("归档", isOn: $book.archived)
+                if book.archived { Button("移回书桌") { book.archived = false } }
+                if store.book(book.id) != nil {
+                    Button("删除", role: .destructive) { deleting = true }
+                        .alert("删除《\(book.name)》？", isPresented: $deleting) {
+                            Button("取消", role: .cancel) {}
+                            Button("永久删除", role: .destructive) {
+                                if store.deleteSelection(book: book.id) { dismiss() }
+                            }
+                        } message: {
+                            Text("删除本册所有页面和笔迹，不影响其他笔记、独立草稿和资料库中的原件。此操作无法撤销。")
+                        }
+                }
                 PhotosPicker(selection: $photo, matching: .images) { Label("选择封面", systemImage: "photo") }
                 if book.cover != nil { Cover(book: book) }
             }.navigationTitle(book.draft ? "草稿纸" : "笔记本").toolbar {

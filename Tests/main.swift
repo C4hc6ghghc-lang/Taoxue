@@ -372,3 +372,37 @@ let noSuffixPDF = try LocalFiles.stage(unnamed, progress: { _, _ in })
 check(noSuffixPDF.file.hasSuffix(".pdf"), "通过文件开头识别缺失扩展名的 PDF")
 let hundreds = try ExamPlan.pages("1-300单选", title: "测试", pictures: [])
 check(hundreds.flatMap(\.blocks).flatMap { Array($0.first...$0.last) } == Array(1...300), "长题段分组换栏无漏题")
+
+let longBook = (0..<1216).map { Leaf(title: String($0), paper: Paper(height: $0 % 3 == 0 ? 540 : 1123)) }
+let strip = PageStrip(longBook)
+check(
+    longBook.indices.allSatisfy { i in
+        strip.index(strip.frame(i).minY) == i && strip.index(strip.frame(i).maxY - 0.001) == i
+    }, "1216 页混合尺寸连续定位与跨缝")
+check(strip.index(-50) == 0 && strip.index(strip.height + 200) == 1215, "上下回弹不越界")
+check(
+    PageDestination.index(for: "156", count: 1216) == 155
+        && PageDestination.index(for: "1217", count: 1216) == nil, "页码直达")
+check(
+    longBook.indices.allSatisfy { PageDestination.fromRail(CGFloat($0) / 1215, count: 1216) == $0 }, "右侧滑块可到达全部页码")
+check(
+    SheetSplit.adjust(0.5, translation: 100, width: 1026, first: true) == 0.6
+        && SheetSplit.adjust(0.5, translation: 100, width: 1026, first: false) == 0.4, "左右互换后拖动方向")
+check(SheetSplit.adjust(0.5, translation: 3000, width: 1000, first: true) == 0.78, "分隔条极限")
+let independent = Book(name: "草稿")
+let material15 = Material(name: "课本", file: try Disk.put(Data("page".utf8), "pdf"))
+let marked = Book(name: "批注", draft: false, source: material15.id, scratchID: independent.id)
+var selection = Library(books: [marked, independent], files: [material15])
+selection.deleteSelection(file: material15.id)
+check(
+    selection.files.isEmpty && selection.allFiles.count == 1 && selection.blobs.contains(material15.file),
+    "删除资料保留批注依赖")
+let selectedCopy = try Package.read(Package.write(selection), backup: true)
+check(
+    selectedCopy.files.isEmpty && selectedCopy.allFiles.first?.id == material15.id
+        && selectedCopy.books.first?.scratchID == independent.id, "备份还原保留附件和关联草稿")
+selection.deleteSelection(book: marked.id)
+check(selection.blobs.isEmpty && selection.books.first?.id == independent.id, "删除最后一册释放附件，不删除演算草稿")
+var separate = Library(books: [marked, independent], files: [material15])
+separate.deleteSelection(book: independent.id)
+check(separate.books[0].scratchID == nil && separate.files.count == 1, "单删草稿不影响原件")

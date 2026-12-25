@@ -45,7 +45,8 @@ import UniformTypeIdentifiers
     private func known(_ url: URL, stamps: [String: String], store: Store) -> Material? {
         guard let key = localKey(url), let stamp = inboxStamp(url), let recorded = stamps[key],
             recorded.hasPrefix(stamp + "|"), let id = UUID(uuidString: String(recorded.suffix(36))),
-            let item = store.file(id), FileManager.default.fileExists(atPath: Disk.url(item.file).path)
+            let item = store.library.files.first(where: { $0.id == id }),
+            FileManager.default.fileExists(atPath: Disk.url(item.file).path)
         else { return nil }
         return item
     }

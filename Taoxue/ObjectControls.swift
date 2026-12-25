@@ -139,6 +139,7 @@ final class ObjectControls: UIView {
     }
     @objc private func tap(_ g: UITapGestureRecognizer) {
         guard let board, let e = board.hit(g.location(in: board.backdrop)) else { return }
+        board.activatePage?()
         board.finishText()
         if e.kind == .link {
             if board.tools.mode == .select { board.link?.selected = e.id }
@@ -151,6 +152,7 @@ final class ObjectControls: UIView {
     }
     private func begin(_ e: Element, at p: CGPoint) {
         guard let board else { return }
+        board.activatePage?()
         board.finishText()
         board.link?.selected = e.id
         base = e

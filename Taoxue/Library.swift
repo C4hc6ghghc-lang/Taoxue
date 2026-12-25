@@ -19,6 +19,7 @@ struct LibraryView: View {
     @State private var archived = false
     @State private var busy = false
     @State private var photo: PhotosPickerItem?
+    @State private var deleting: Material?
     @State private var editing: Material?
     @State private var reader: Material?
     @State private var restore: URL?
@@ -80,7 +81,7 @@ struct LibraryView: View {
                 }
             } else {
                 List {
-                    Section(archived ? "已归档" : (category ?? "最近导入")) {
+                    Section(archived ? "旧版收藏" : (category ?? "最近导入")) {
                         ForEach(results) { file in row(file) }
                     }
                 }.listStyle(.plain)
@@ -100,6 +101,17 @@ struct LibraryView: View {
         .onAppear {
             intake.inspect(store)
             if intake.last != nil && !intake.notice.isEmpty { resetFilters() }
+        }
+        .alert(
+            "删除这份资料？", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+            presenting: deleting
+        ) { file in
+            Button("取消", role: .cancel) {}
+            Button("永久删除", role: .destructive) { store.deleteSelection(file: file.id) }
+        } message: { file in
+            Text(
+                "《\(file.name)》将从资料库永久删除，外部原件不受影响。"
+                    + (store.library.usesMaterial(file.id) ? "其他笔记仍引用它，将保留必要的附件，最后一本关联笔记删除时释放。" : "将清除本地副本。"))
         }
         .sheet(isPresented: $help) { ImportHelp() }
         .fullScreenCover(item: $standalone) { b in if let binding = store.book(b.id) { Editor(book: binding) } }
@@ -211,9 +223,11 @@ struct LibraryView: View {
                 Text("资料库").font(.title2.bold()).lineLimit(1)
                 Spacer()
                 Menu {
-                    Button(archived ? "全部资料" : "已归档") {
-                        archived.toggle()
-                        category = nil
+                    if archived || store.library.files.contains(where: { $0.archived }) {
+                        Button(archived ? "全部资料" : "旧版收藏") {
+                            archived.toggle()
+                            category = nil
+                        }
                     }
                     Button("直接打开文件", systemImage: "doc") { openPicker(.open) }
                     Button("导入文件夹", systemImage: "folder") { openPicker(.directory) }
@@ -269,9 +283,7 @@ struct LibraryView: View {
                 if let sideReader { sideReader(file) } else { reader = file }
             } label: {
                 HStack(spacing: 10) {
-                    Image(systemName: file.preview.lowercased().hasSuffix(".pdf") ? "doc.richtext" : "doc")
-                        .font(.title3).frame(width: 42, height: 50).background(
-                            colors.ink.opacity(0.055), in: RoundedRectangle(cornerRadius: 10))
+                    FileCover(file: file, height: 76)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(file.name).font(.body.weight(.medium)).lineLimit(2)
                         Text(details.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
@@ -288,6 +300,7 @@ struct LibraryView: View {
                 Button("重新生成预览") { Task { await intake.preview(file, store: store) } }
                 Button("隔空投送资料") { store.sendMaterial(file) }
                 Button("分享原件") { store.presentShare([Disk.url(file.file)]) }
+                if insert == nil { Button("删除", systemImage: "trash", role: .destructive) { deleting = file } }
             } label: {
                 Image(systemName: "ellipsis.circle").font(.title3).frame(width: 30, height: 40)
             }
@@ -316,7 +329,7 @@ struct MaterialForm: View {
                 TextField("资料名", text: $file.name)
                 TextField("文件夹名称", text: $file.category)
                 TextField("标签", text: $file.tags)
-                Toggle("归档", isOn: $file.archived)
+                if file.archived { Button("移回资料库") { file.archived = false } }
             }.navigationTitle("整理资料").toolbar {
                 Button("保存") {
                     if let i = store.library.files.firstIndex(where: { $0.id == file.id }) {
@@ -340,7 +353,7 @@ struct Reader: View {
     var insert: ((Citation) -> Void)?
     var closePane: (() -> Void)?
     var startPage: Int?
-    @AppStorage("pdf.flow") private var continuous = false
+    @AppStorage("pdf.flow.v15") private var continuous = true
     @State private var thumbs = false
     @State private var finder = false
     @State private var zoom = 1.0
@@ -374,6 +387,7 @@ struct Reader: View {
                 readingTools
                 PDFReader(document: pdf, index: $index, zoom: $zoom, continuous: continuous, thumbnails: thumbs)
                     .readingTint(.pdf)
+                    .overlay { PageRail(index: index, count: pdf.pageCount) { index = $0 } }
                 pageControls(pdf.pageCount)
             } else {
                 Preview(url: Disk.url(file.file))
@@ -465,7 +479,7 @@ struct Reader: View {
             Button("上一页") { index = max(0, index - 1) }.disabled(index == 0)
             Slider(value: position, in: 0...Double(max(1, count - 1)), step: 1)
                 .disabled(count < 2)
-            Button("\(index+1)/\(count)") { finder = true }.font(.caption.monospacedDigit()).buttonStyle(.plain)
+            JumpField(index: index, count: count) { index = $0 }
             Button("下一页") { index = min(count - 1, index + 1) }.disabled(index + 1 >= count)
         }.padding(.horizontal)
     }
