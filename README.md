@@ -1,5 +1,9 @@
 # 涛学 1.5（构建 12）
 
+**[下载 TX15.ipa · 20.5 MB](https://github.com/C4hc6ghghc-lang/Taoxue/raw/refs/heads/taoxue15-download/TX15.ipa)**
+
+如果 9.9 MB 的文件在闪签导入时提示 ZIP 错误，请先下载上面的 TX15.ipa。它使用 ZIP 标准的存储模式，各文件保留原始字节。无需解压或改名。先用 Safari 保存到本机「文件」，再从闪签内部导入。还没在你的 iPad 验证兼容性。请保留旧版，继续使用原签名团队和原应用标识。
+
 **[直接下载 Taoxue15-B12.ipa](https://github.com/C4hc6ghghc-lang/Taoxue/raw/refs/heads/taoxue15-download/Taoxue15-B12.ipa)**　·　[备用 ZIP](https://github.com/C4hc6ghghc-lang/Taoxue/raw/refs/heads/taoxue15-download/Taoxue15-B12.zip)
 
 如果闪签报「分享导入失败」，用 Safari 登录 GitHub 后下载到「文件」，等下载完再从闪签的「文件」页选择本地导入。选 Taoxue15-B12.ipa，大小为 9,994,205 字节。请勿直接分享浏览器网页或下载链接。备用 ZIP 需要在苹果「文件」里解压一次，只把里面的 IPA 导入闪签。IPA 本身无需解压。
