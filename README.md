@@ -1,12 +1,14 @@
 # 涛学 1.5（构建 12）
 
-**[下载 Taoxue15.zip](https://github.com/C4hc6ghghc-lang/Taoxue/raw/refs/heads/taoxue15-download/Taoxue15.zip)**　·　[单独下载 Taoxue15.ipa](https://github.com/C4hc6ghghc-lang/Taoxue/raw/refs/heads/taoxue15-download/Taoxue15.ipa)
+**[直接下载 Taoxue15-B12.ipa](https://github.com/C4hc6ghghc-lang/Taoxue/raw/refs/heads/taoxue15-download/Taoxue15-B12.ipa)**　·　[备用 ZIP](https://github.com/C4hc6ghghc-lang/Taoxue/raw/refs/heads/taoxue15-download/Taoxue15-B12.zip)
+
+如果闪签报「分享导入失败」，用 Safari 登录 GitHub 后下载到「文件」，等下载完再从闪签的「文件」页选择本地导入。选 Taoxue15-B12.ipa，大小为 9,994,205 字节。请勿直接分享浏览器网页或下载链接。备用 ZIP 需要在苹果「文件」里解压一次，只把里面的 IPA 导入闪签。IPA 本身无需解压。
 
 这是未签名的 iOS 17 及以上真机程序包。来自[第 12 次 Xcode 构建](https://github.com/C4hc6ghghc-lang/Taoxue/actions/runs/51755205898)。ZIP 中只有同一份 IPA。
 
 ## 覆盖安装
 
-在书桌点「完整备份」，存到涛学文件夹以外的位置。保留原来的涛学。用已登录 GitHub 的 Safari 下载 ZIP，在「文件」里解压一次，把 Taoxue15.ipa 导入闪签。继续使用原来的签名团队、描述文件配置和实际应用标识，关闭多开。若提示卸载旧应用，先停下。装好后在「书桌 → 右上角调色盘 → 关于涛学」核对版本为 1.5。原始包标识为 `com.taoxue.study`。
+在书桌点「完整备份」，存到涛学文件夹以外的位置。保留原来的涛学。用已登录 GitHub 的 Safari 下载 ZIP，在「文件」里解压一次，把 Taoxue15-B12.ipa 导入闪签。继续使用原来的签名团队、描述文件配置和实际应用标识，关闭多开。若提示卸载旧应用，先停下。装好后在「书桌 → 右上角调色盘 → 关于涛学」核对版本为 1.5。原始包标识为 `com.taoxue.study`。
 
 ## 读书和演算
 
@@ -27,5 +29,5 @@
 
 | 文件 | 字节 | SHA-256 |
 |---|---:|---|
-| Taoxue15.zip | 9,562,242 | `e23e4455335dda90c7d2acdaadb42bb15d9eeb3c7373e108ced2b3de75432f20` |
-| Taoxue15.ipa | 10,012,652 | `6c66141a32f2cb29dae462744f60a7a0805afbd7f985463c51272605bd112578` |
+| Taoxue15-B12.zip | 9,552,795 | `30e9ea87122b26f11d1ce29e80e13388f04707f91de101959fd1bea2d3915cb0` |
+| Taoxue15-B12.ipa | 9,994,205 | `0899759de582ca58d553105c8324ae1a99cbfb79353cfe80e9b2ea0820341314` |
