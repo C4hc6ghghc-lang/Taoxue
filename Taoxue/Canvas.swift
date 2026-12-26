@@ -129,8 +129,19 @@ final class Backing: UIView {
     }
 }
 
+// UIKit otherwise permits sibling responders to share the window's undo manager.
+// Isolate live pages, including floating notes, and cap the lifetime of old drawings.
+final class InkCanvas: PKCanvasView {
+    private let history: UndoManager = {
+        let value = UndoManager()
+        value.levelsOfUndo = 48
+        return value
+    }()
+    override var undoManager: UndoManager? { history }
+}
+
 final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
-    let ink = PKCanvasView()
+    let ink = InkCanvas()
     let backdrop = Backing()
     private let controls = ObjectControls(frame: .zero)
     var linkIsDrawing: Bool { link?.drawing == true }
@@ -186,6 +197,7 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
                 DispatchQueue.main.async { failure(error) }
             }
         }
+        ink.undoManager?.removeAllActions()
         ink.delegate = self
         for name in [
             Performance.changed, ProcessInfo.thermalStateDidChangeNotification, .NSProcessInfoPowerStateDidChange,
@@ -485,8 +497,11 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
     }
     func replace(_ drawing: PKDrawing) {
         let old = ink.drawing
-        ink.undoManager?.registerUndo(withTarget: self) { $0.replace(old) }
+        let history = ink.undoManager
+        history?.disableUndoRegistration()
         ink.drawing = drawing
+        history?.enableUndoRegistration()
+        history?.registerUndo(withTarget: self) { $0.replace(old) }
         saved?(drawing)
     }
 }

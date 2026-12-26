@@ -92,14 +92,17 @@ struct PageNotePanel: View {
                 typingArea.frame(height: typing ? max(42, panelHeight - 50) : min(104, panelHeight * 0.2))
                 Divider()
             }
-            if !typing {
-                actions
-                drawing
-                    .background(Color.white)
-                    .readingTint()
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .padding([.horizontal, .bottom], 8)
-            }
+            if !typing { actions }
+            // Preserve the canvas and its private undo history while using the keyboard.
+            drawing
+                .background(Color.white)
+                .readingTint()
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .padding([.horizontal, .bottom], 8)
+                .frame(height: typing ? 0 : nil)
+                .opacity(typing ? 0 : 1)
+                .allowsHitTesting(!typing)
+                .accessibilityHidden(typing)
         }
         .frame(width: panelWidth, height: panelHeight, alignment: .top)
         .background(colors.bar, in: RoundedRectangle(cornerRadius: 20, style: .continuous))

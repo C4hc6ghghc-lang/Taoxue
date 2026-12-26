@@ -204,7 +204,11 @@ extension Editor {
         guard desk.visible(slot, wide: allowsTwo), focus != slot else { return }
         let previous = linkFor(focus)
         previous.board?.finishText()
-        previous.selected = nil
+        if previous.selected != nil { previous.selected = nil }
+        if slot != .main && desk.both && desk.primary != slot {
+            desk.preferSecond = slot == .second
+            book.remember(desk)
+        }
         focus = slot
     }
     func recordPositions() {

@@ -204,7 +204,7 @@ extension Editor {
                     return copy
                 })
             board.ink.drawing = drawing
-            board.ink.undoManager?.removeAllActions(withTarget: board)
+            board.ink.undoManager?.removeAllActions()
             store.stage(drawing, at: InkAddress(page: PageAddress(target.wrappedValue)))
         }
         target.wrappedValue.pages[target.wrappedValue.current] = value

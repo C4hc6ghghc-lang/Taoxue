@@ -137,7 +137,7 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
         if let model, let point = point() { model.store.savePoint(point, book: model.book.id) }
     }
     func fitWidth() {
-        let top = contentOffset.y / max(0.001, zoomScale)
+        let top = model?.book.draft == true ? strip.tops[current] : contentOffset.y / max(0.001, zoomScale)
         previousWidth = 0
         rebuild()
         contentOffset.y = max(
@@ -221,8 +221,11 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
             return
         }
         activeRange = visible
-        for (i, board) in visibleBoards where i < first || i > last || model.pages[i].id != board.backdrop.page.id
+        for (i, board) in visibleBoards
+        where i < first || i > last || !model.pages.indices.contains(i)
+            || model.pages[i].id != board.backdrop.page.id
         {
+            board.finishText()
             board.cancelCleanup()
             board.ink.delegate = nil
             board.removeFromSuperview()

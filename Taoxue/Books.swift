@@ -142,7 +142,19 @@ struct BookShelf: View {
                     }
                 }
                 .fullScreenCover(item: $opened) { b in
-                    if let binding = store.book(b.id) { Editor(book: binding) }
+                    if let binding = store.book(b.id) {
+                        #if DEBUG && targetEnvironment(simulator)
+                            if UIDevice.current.userInterfaceIdiom == .pad
+                                && ProcessInfo.processInfo.arguments.contains("-flowTest")
+                            {
+                                WideEditorFixture(book: binding)
+                            } else {
+                                Editor(book: binding)
+                            }
+                        #else
+                            Editor(book: binding)
+                        #endif
+                    }
                 }
         }
     }

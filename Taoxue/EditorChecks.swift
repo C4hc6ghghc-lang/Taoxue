@@ -86,17 +86,29 @@
         }
     }
 
+    // Headless iPad simulators may decline scene rotation. The fixture lays out the
+    // *live* editor at the landscape dimensions of this device and turns the host.
+    // Page widths, touch boards, drawing and persistence use production code.
+    struct WideEditorFixture: View {
+        @Binding var book: Book
+        var body: some View {
+            GeometryReader { area in
+                let w = area.size.width
+                let h = area.size.height
+                Editor(book: $book)
+                    .frame(width: max(w, h), height: min(w, h))
+                    .rotationEffect(.degrees(h > w ? 90 : 0))
+                    .position(x: w / 2, y: h / 2)
+            }.ignoresSafeArea()
+        }
+    }
+
     extension Editor {
         func runEditorChecks() {
             let commands = ProcessInfo.processInfo.arguments
             if commands.contains("-flowTest") {
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(800))
-                    if tablet {
-                        link.board?.window?.windowScene?.requestGeometryUpdate(
-                            .iOS(interfaceOrientations: .landscapeRight))
-                        try? await Task.sleep(for: .milliseconds(950))
-                    }
                     await testSpread()
                 }
             }
@@ -109,8 +121,15 @@
         }
         private func snapshot(_ label: String) {
             guard let window = link.board?.window else { fatalError("No live window") }
-            let renderer = UIGraphicsImageRenderer(bounds: window.bounds)
-            let image = renderer.image { _ in _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            let turn = tablet && window.bounds.height > window.bounds.width
+            let size = turn ? CGSize(width: window.bounds.height, height: window.bounds.width) : window.bounds.size
+            let renderer = UIGraphicsImageRenderer(size: size)
+            let image = renderer.image { context in
+                if turn {
+                    context.cgContext.translateBy(x: 0, y: window.bounds.width)
+                    context.cgContext.rotate(by: -.pi / 2)
+                }
+                _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
             }
             let output = FileManager.default.temporaryDirectory.appendingPathComponent("workspace-\(label).png")
             try! image.pngData()!.write(to: output)
@@ -119,7 +138,15 @@
         private func before(_ a: Board, _ b: Board) -> Bool {
             let x = a.convert(a.bounds, to: nil as UIView?)
             let y = b.convert(b.bounds, to: nil as UIView?)
-            return stacked ? x.midY < y.midY : x.midX < y.midX
+            let turned = tablet && (a.window?.bounds.height ?? 0) > (a.window?.bounds.width ?? 0)
+            return stacked || turned ? x.midY < y.midY : x.midX < y.midX
+        }
+        private func noteBoard(in root: UIView, matching id: UUID) -> Board? {
+            if let board = root as? Board, board.backdrop.page.id == id { return board }
+            for child in root.subviews {
+                if let found = noteBoard(in: child, matching: id) { return found }
+            }
+            return nil
         }
         private func verifyInk(_ name: String?, _ count: Int) {
             guard let name else { fatalError("No ink saved") }
@@ -130,6 +157,7 @@
         }
         @MainActor func testSpread() async {
             guard let flow = link.board?.flow, book.pages.count == 1216 else { fatalError("No flow") }
+            if tablet { precondition(allowsTwo, "iPad must exercise a wide layout") }
             let original = store.library.books.first(where: { $0.name == "数学笔记" })!
             let drawing = try! PKDrawing(data: Data(contentsOf: Disk.url(original.pages[0].ink!)))
             let one = PKDrawing(strokes: Array(drawing.strokes.prefix(1)))
@@ -146,6 +174,18 @@
             toggleNote()
             await settle(600)
             precondition(memo?.pageID == at156.pageID && leaf.memo?.text.isEmpty == false)
+            guard let window = link.board?.window, let card = noteBoard(in: window, matching: note.id) else {
+                fatalError("No note canvas")
+            }
+            precondition(card.ink.undoManager !== link.board?.ink.undoManager, "note must own its history")
+            precondition(card.ink.drawing.strokes.count == 1, "memo did not load hand drawing")
+            card.replace(drawing)
+            await settle(220)
+            card.undoInk()
+            await settle(170)
+            precondition(
+                card.ink.drawing.strokes.count == 1 && link.board?.ink.drawing.strokes.isEmpty == true, "memo undo"
+            )
             snapshot("note")
             flow.jump(156)
             await settle()
@@ -162,8 +202,21 @@
             precondition(before(scratch, main), "draft before document")
             precondition(
                 scratch.ink.drawing.strokes.count == 2 && desk.first == original.id, "reuse 1.5 pencil marks")
+            precondition(scratch.ink.undoManager !== main.ink.undoManager, "sibling pages share history")
             scratch.replace(one)
             main.replace(drawing)
+            await settle(250)
+            activate(.first)
+            undo()
+            await settle(140)
+            precondition(
+                scratch.ink.drawing.strokes.count == 2 && main.ink.drawing.strokes.count == 2, "undo crossed panes"
+            )
+            undo(true)
+            await settle(140)
+            precondition(
+                scratch.ink.drawing.strokes.count == 1 && main.ink.drawing.strokes.count == 2, "redo crossed panes"
+            )
             scroll.setZoomScale(scroll.zoomScale * 1.42, animated: false)
             await settle(250)
             let expectedZoom = scroll.point()!.zoom
@@ -187,6 +240,7 @@
             }
             precondition(before(left, right), "document before draft")
             precondition(right.ink.drawing.strokes.count == 1, "swap reused the same draft")
+            precondition(abs(restored.contentOffset.y) < 1, "fit width should show the draft header")
             snapshot("paired")
             let strip = PageStrip(book.pages)
             showing.contentOffset.y = strip.tops[156] * showing.zoomScale - showing.bounds.height * 0.52

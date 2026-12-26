@@ -126,7 +126,7 @@ extension Editor {
                 HStack(spacing: 5) {
                     Image(systemName: active ? "pencil.circle.fill" : (main ? "doc.text" : target.paperSymbol))
                         .font(.system(size: 15, weight: .medium))
-                    Text(width < 245 ? label : name).font(.subheadline.weight(active ? .semibold : .regular))
+                    Text(width < 175 ? label : name).font(.subheadline.weight(active ? .semibold : .regular))
                         .lineLimit(1).truncationMode(.middle)
                 }
                 .foregroundStyle(active ? colors.ink : colors.ink.opacity(0.62))

@@ -89,13 +89,18 @@ while read -r device label model; do
     run_screen picker-verified -picker -checkPicker
     echo "UIKit picker presented on iPad"
   fi
-  run_screen flow-verified -flow -flowTest
+  run_screen flow-verified - -flowTest
   for image in "$root"/tmp/workspace-*.png; do
     if [[ -f "$image" ]]; then
       cp "$image" "$out/$label-$(basename "$image")"
     fi
   done
-  test -s "$out/$label-workspace-note.png" && test -s "$out/$label-workspace-paired.png"
+  test -s "$out/$label-workspace-note.png"
+  test -s "$out/$label-workspace-paired.png"
+  if [[ "$label" == "iPad" ]]; then
+    test -s "$out/$label-workspace-triple.png"
+    echo "Wide iPad viewport OK: both linked drafts visible, independent undo+redo and PencilKit storage verified"
+  fi
   echo "Draft and notes: old and newly linked drafts, zoom retention, separate typed and handwritten memo, narrow and wide layouts ($model)"
   echo "Continuous annotation: page 156 / 1216, page boundary, left/right split, ink on both sides, delete and reload OK ($model)"
   xcrun simctl shutdown "$device"
