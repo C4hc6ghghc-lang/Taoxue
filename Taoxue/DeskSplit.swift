@@ -219,12 +219,14 @@ extension Editor {
         }
     }
     func arrange(_ new: Workspace, focus target: DeskSlot) {
+        tray.close()
         recordPositions()
         book.remember(new)
         desk = new
         activate(new.visible(target, wide: allowsTwo) ? target : .main)
     }
     func chooseDraft(_ slot: DeskSlot, beside: Bool, left: Bool? = nil) {
+        tray.close()
         recordPositions()
         draftRequest = DraftRequest(slot: slot, beside: beside, left: left)
     }
@@ -275,6 +277,7 @@ extension Editor {
         openSide(slot, beside: false, left: left)
     }
     func showDraft() {
+        tray.close()
         if desk.open {
             hide()
         } else if desk.id(desk.primary) == nil {
@@ -288,7 +291,10 @@ extension Editor {
     }
     func setWidths(_ next: Workspace, end: Bool) {
         desk = next
-        if end { book.remember(next) }
+        if end {
+            tray.close()
+            book.remember(next)
+        }
     }
     @ViewBuilder var layoutCommands: some View {
         Button("居中 · 收起草稿", systemImage: "rectangle") { hide() }.disabled(!desk.open)

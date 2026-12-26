@@ -3,6 +3,9 @@ import SwiftUI
 import UIKit
 
 struct ExamBuilder: View {
+    @Environment(\.taoStyle) private var style
+    private enum Source { case examples, templates }
+    @State private var source: Source?
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) private var dismiss
     @Environment(\.palette) private var colors
@@ -142,6 +145,67 @@ struct ExamBuilder: View {
     private var inputs: some View {
         ScrollView { inputsBody.padding(16) }
     }
+    @ViewBuilder private var examples: some View {
+        ForEach(ExamPlan.subjects, id: \.self) { s in
+            Button(s.rawValue + "示例") {
+                source = nil
+                subject = s
+                name = s.rawValue + "答题卡"
+                rules = ExamPlan.example(s)
+                pictures = [:]
+            }
+        }
+    }
+    @ViewBuilder private var templates: some View {
+        let templates = store.library.books.filter { $0.examDirections != nil }
+        if templates.isEmpty { Text("生成后自动保留模板") }
+        ForEach(templates) { b in
+            Button(b.name) {
+                source = nil
+                subject = b.subject ?? .math
+                landscape = b.pages.first?.paper.exam?.red?.wide ?? false
+                name = b.name
+                rules = b.examDirections ?? ""
+                pictures = [:]
+                for page in b.pages {
+                    for e in page.objects where e.isImage {
+                        if let n = e.questionNumber {
+                            var copy = e
+                            copy.id = UUID()
+                            pictures[n] = copy
+                        }
+                    }
+                }
+            }
+        }
+    }
+    private var templateControls: some View {
+        VStack(spacing: 6) {
+            if style == .simple {
+                HStack {
+                    Button(subject.rawValue + "示例", systemImage: "doc.text") {
+                        source = source == .examples ? nil : .examples
+                    }.buttonStyle(TaoButton(selected: source == .examples))
+                    Spacer()
+                    Button("我的模板", systemImage: "square.stack") {
+                        source = source == .templates ? nil : .templates
+                    }.buttonStyle(TaoButton(selected: source == .templates))
+                }
+                if source == .examples { InlineGrid(minimum: 96) { examples } }
+                if source == .templates { InlineGrid { templates } }
+            } else {
+                HStack {
+                    Menu {
+                        examples
+                    } label: {
+                        Label(subject.rawValue + "示例", systemImage: "doc.text")
+                    }
+                    Spacer()
+                    Menu("我的模板") { templates }
+                }
+            }
+        }.font(.subheadline)
+    }
     private var inputsBody: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
@@ -155,62 +219,38 @@ struct ExamBuilder: View {
                 Text("A4 单栏").tag(false)
             }.pickerStyle(.segmented).onChange(of: landscape) { _, _ in selected = 0 }
             TextField("试卷标题", text: $name).font(.title3.bold()).focused($typing)
-            HStack {
-                Menu {
-                    ForEach(ExamPlan.subjects, id: \.self) { s in
-                        Button(s.rawValue + "示例") {
-                            subject = s
-                            name = s.rawValue + "答题卡"
-                            rules = ExamPlan.example(s)
-                            pictures = [:]
-                        }
-                    }
-                } label: {
-                    Label(subject.rawValue + "示例", systemImage: "doc.text")
-                }
-                Spacer()
-                Menu("我的模板") {
-                    let templates = store.library.books.filter { $0.examDirections != nil }
-                    if templates.isEmpty { Text("生成后自动保留模板") }
-                    ForEach(templates) { b in
-                        Button(b.name) {
-                            subject = b.subject ?? .math
-                            landscape = b.pages.first?.paper.exam?.red?.wide ?? false
-                            name = b.name
-                            rules = b.examDirections ?? ""
-                            pictures = [:]
-                            for page in b.pages {
-                                for e in page.objects where e.isImage {
-                                    if let n = e.questionNumber {
-                                        var copy = e
-                                        copy.id = UUID()
-                                        pictures[n] = copy
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }.font(.subheadline)
+            templateControls
             Text("题目分布").font(.headline)
             TextEditor(text: $rules).focused($typing).frame(height: 114).padding(9)
                 .scrollContentBackground(.hidden).background(colors.bar, in: RoundedRectangle(cornerRadius: 15))
             Text("每段用逗号分开。横版的「一页」占一栏，「作文一页」生成 1200 格。").font(.footnote).foregroundStyle(.secondary)
             DisclosureGroup("逐项添加题型") {
                 VStack(spacing: 12) {
-                    HStack {
-                        TextField("题号，如 9-12", text: $rangeText).focused($typing)
-                        Picker("题型", selection: $kind) {
-                            ForEach(ResponseKind.allCases, id: \.self) { k in Text(k.rawValue).tag(k) }
-                        }.labelsHidden()
-                    }
-                    HStack {
-                        TextField("每题分值", text: $score).keyboardType(.numberPad).focused($typing)
-                        Picker("区域", selection: $area) {
-                            ForEach(["", "四分之一页", "三分之一页", "半页", "一页"], id: \.self) { s in
-                                Text(s.isEmpty ? "自动留白" : s).tag(s)
-                            }
-                        }.labelsHidden()
+                    if style == .simple {
+                        HStack {
+                            TextField("题号，如 9-12", text: $rangeText).focused($typing)
+                            TextField("每题分值", text: $score).keyboardType(.numberPad).focused($typing)
+                        }.textFieldStyle(.roundedBorder)
+                        ChoiceStrip(choices: ResponseKind.allCases, selection: $kind) { $0.rawValue }
+                            .accessibilityLabel("题型")
+                        ChoiceStrip(choices: ["", "四分之一页", "三分之一页", "半页", "一页"], selection: $area) {
+                            $0.isEmpty ? "自动留白" : $0
+                        }.accessibilityLabel("区域")
+                    } else {
+                        HStack {
+                            TextField("题号，如 9-12", text: $rangeText).focused($typing)
+                            Picker("题型", selection: $kind) {
+                                ForEach(ResponseKind.allCases, id: \.self) { k in Text(k.rawValue).tag(k) }
+                            }.labelsHidden()
+                        }
+                        HStack {
+                            TextField("每题分值", text: $score).keyboardType(.numberPad).focused($typing)
+                            Picker("区域", selection: $area) {
+                                ForEach(["", "四分之一页", "三分之一页", "半页", "一页"], id: \.self) { s in
+                                    Text(s.isEmpty ? "自动留白" : s).tag(s)
+                                }
+                            }.labelsHidden()
+                        }
                     }
                     Button("追加", systemImage: "plus") {
                         rules +=
@@ -242,7 +282,11 @@ struct ExamBuilder: View {
                 }
             }
             if !error.isEmpty { Text(error).foregroundStyle(.red) }
-            Text("生成后从「更多」打印、导出 PDF。模板会保留在这本笔记里。").font(.footnote).foregroundStyle(.secondary)
+            Text(
+                style == .simple
+                    ? "生成后点「功能」里的「导出」，就能打印或存为 PDF。模板保留在笔记里。"
+                    : "生成后从「更多」打印、导出 PDF。模板会保留在这本笔记里。"
+            ).font(.footnote).foregroundStyle(.secondary)
         }
     }
     @ViewBuilder private func preview(_ draft: Result<Book, Error>) -> some View {

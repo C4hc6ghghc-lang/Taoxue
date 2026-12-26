@@ -2,7 +2,7 @@ import QuickLookThumbnailing
 import SwiftUI
 import UIKit
 
-private actor CoverCache {
+actor CoverCache {
     static let shared = CoverCache()
     private let images = NSCache<NSString, UIImage>()
     init() {

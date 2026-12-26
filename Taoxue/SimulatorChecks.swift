@@ -9,7 +9,7 @@
         func verifyLegacyNotebook() {
             guard let book = library.books.first, let page = book.pages.first, let ink = page.ink,
                 let file = library.files.first, let link = page.objects.first
-            else { fatalError("1.5 data missing") }
+            else { fatalError("1.6 data missing") }
             precondition(book.name == "数学笔记" && link.reference == file.id && link.page == 1)
             precondition(PDFDocument(url: Disk.url(file.preview))?.pageCount == 2)
             let drawing = try! PKDrawing(data: Data(contentsOf: Disk.url(ink)))
@@ -99,7 +99,7 @@
             precondition(view.backdrop.contentScaleFactor * 3000 <= 3021)
             let reloaded = try! Disk.load()
             precondition(reloaded.books.contains { $0.id == book.id } && reloaded.files.count == 5)
-            tab = 1
+            tab = .library
             try! Data("OK".utf8).write(
                 to: FileManager.default.temporaryDirectory.appendingPathComponent("intake-verified"))
         }
@@ -129,7 +129,7 @@
                 to: FileManager.default.temporaryDirectory.appendingPathComponent("share-verified"))
         }
         func checkPicker() async {
-            tab = 1
+            tab = .library
             try? await Task.sleep(for: .milliseconds(800))
             let kinds: [DocumentAccess.Mode] = [.copy, .open, .directory]
             for kind in kinds {

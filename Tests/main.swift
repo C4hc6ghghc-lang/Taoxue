@@ -549,3 +549,77 @@ do {
             && shared.value.books[1].pages[2].ink != nil, "擦除不回收另一页仍在使用的笔迹")
     shared.discard()
 }
+
+do {
+    check(
+        HomeArea.allCases.map(\.rawValue) == [0, 1, 2, 3]
+            && HomeArea.allCases.map(\.title) == ["书桌", "资料库", "专注", "统计"], "首页导航与旧入口逐项一致")
+    check(
+        InterfaceStyle.allCases.map { InterfaceStyle(rawValue: $0.rawValue) } == [.simple, .classic],
+        "两套布局都可作为独立设备偏好还原")
+    check(
+        LayoutRules.useRail(width: 820, height: 1180)
+            && LayoutRules.useRail(width: 1180, height: 820)
+            && !LayoutRules.useRail(width: 760, height: 380)
+            && !LayoutRules.useRail(width: 560, height: 960),
+        "iPad 横竖屏侧栏、分屏与手机底栏")
+    for width in [320, 375, 402, 500, 600, 780, 820, 1140, 1366] {
+        for height in [260, 360, 580, 700, 1024, 1194] {
+            let tray = LayoutRules.trayHeight(total: CGFloat(height), width: CGFloat(width))
+            let remaining = max(0, CGFloat(height) - (width >= 820 ? 58 : 102) - tray)
+            let note = LayoutRules.noteHeight(available: remaining)
+            precondition(note >= 0 && note <= 314 && note <= remaining && tray <= 244 && tray >= 100)
+            precondition(remaining > 0 && remaining - note > 0)
+        }
+    }
+    check(LayoutRules.noteHeight(available: 0) == 0, "窄屏、键盘、批注和本页笔记同时打开仍有文档空间")
+    let narrow = CGSize(width: 402, height: 368)
+    let split = DeskGeometry(size: narrow, layout: Workspace(), tablet: false, keepNarrowStack: true)
+    check(
+        split.stacked && !DeskGeometry(size: narrow, layout: Workspace(), tablet: false).stacked,
+        "简约模式展开笔记和命令不会让手机分栏突然转向")
+    var tray = EditorTray()
+    tray.toggle(.page, on: .first)
+    tray.toggle(.layout, on: .first)
+    check(tray.category == .layout && tray.target == .first, "页面内只能展开一组操作")
+    tray.focusChanged(to: .first)
+    precondition(tray.category == .layout)
+    tray.focusChanged(to: .second)
+    check(tray == EditorTray(), "切换草稿时收起上一栏的操作")
+    tray.toggle(.page, on: .first)
+    tray.toggle(.page, on: .second)
+    precondition(tray.target == .second)
+    tray.toggle(.page, on: .second)
+    check(tray.category == nil && tray.target == nil, "重复点同一操作会收起，另一张纸可直接接管")
+}
+do {
+    var session = Journal()
+    check(session.nextCheck(after: at(1), calendar: calendar) == nil, "未计时不安排五秒轮询")
+    session.begin(.chinese, task: "古文", at: at(0))
+    let key = StudySchedule(session)
+    session.active?.events.append(ActivityLog(when: at(1), name: "写字", kind: .newPage, count: 1))
+    check(
+        StudySchedule(session) == key && session.nextCheck(after: at(33), calendar: calendar) == at(21600.25),
+        "手写活动不推迟六小时提醒，也不反复重设定时器")
+    session.nextReminder = at(900)
+    check(session.nextCheck(after: at(4), calendar: calendar) == at(900), "按最近一次随机提醒唤醒")
+    session.toggle(at(100))
+    check(session.nextCheck(after: at(222), calendar: calendar) == nil, "暂停学习后取消提醒检查")
+    session.toggle(at(300))
+    session.nextReminder = nil
+    check(session.nextCheck(after: at(500), calendar: calendar) == at(21800.25), "恢复时排除暂停时间")
+    check(
+        !session.celebrate(at(21800), calendar: calendar) && session.celebrate(at(21800.25), calendar: calendar)
+            && session.nextCheck(after: at(21801), calendar: calendar) == day.end,
+        "超过六小时只庆祝一次，并按本地午夜更新")
+    session.stop(at(22000), completed: true)
+    session.begin(.math, task: "练习", at: at(86380))
+    for now in [at(86420), at(86720)] {
+        for range in [day, calendar.dateInterval(of: .day, for: now)!] {
+            precondition(session.elapsed(in: range, now: now) == session.report(range, now: now).total)
+        }
+    }
+    check(
+        session.nextCheck(after: at(86420), calendar: calendar) == at(108000.25),
+        "跨夜后按新一天累计，精简统计与完整报告一致")
+}

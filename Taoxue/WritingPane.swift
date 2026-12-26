@@ -53,7 +53,7 @@ struct WritingPane: View {
 
 extension Editor {
     func stage(in size: CGSize) -> some View {
-        let frames = DeskGeometry(size: size, layout: desk, tablet: tablet)
+        let frames = DeskGeometry(size: size, layout: desk, tablet: tablet, keepNarrowStack: style == .simple)
         return ZStack(alignment: .topLeading) {
             paneContent(.main, $book, in: frames)
             if desk.visible(.first, wide: frames.wide), let first = bindingFor(.first) {
@@ -110,7 +110,7 @@ extension Editor {
                     Companion(
                         layout: $store.library.preferences.editorCat, writing: true,
                         paused: link.drawing || library || timer || editPaper != nil || directory != nil
-                            || appearance || memo != nil)
+                            || appearance || memo != nil || tray.category != nil)
                 }
             }
         }.clipped().placed(in: frame)
@@ -148,28 +148,41 @@ extension Editor {
                 }
                 .accessibilityLabel("加一页草稿")
             }
-            Menu {
-                Text(target.name + " · 第 \(target.current+1) 页")
-                if !main {
-                    Button("更换草稿", systemImage: "arrow.triangle.2.circlepath") {
-                        chooseDraft(slot, beside: allowsTwo && desk.both)
-                    }
-                }
-                Button("加一页", systemImage: "plus.square") { addPage(slot) }
-                Button("目录与书签", systemImage: "list.bullet") { catalog(slot) }
-                Button("纸张设置", systemImage: "doc") { editSheet(slot) }
-                Button("恢复适宽", systemImage: "arrow.left.and.right") {
+            if style == .simple {
+                Button {
                     activate(slot)
-                    linkFor(slot).board?.fitPaper()
-                }
-                if !main {
-                    Button("导出这份草稿", systemImage: "square.and.arrow.up") { store.export(target, format: .pdf) }
-                }
-                Divider()
-                layoutCommands
-            } label: {
-                Image(systemName: "ellipsis").frame(width: 38, height: 40).contentShape(Rectangle())
-            }.accessibilityLabel("\(label)页面操作")
+                    tray.toggle(.page, on: slot)
+                } label: {
+                    Image(
+                        systemName: tray.target == slot && tray.category == .page
+                            ? "chevron.up" : "slider.horizontal.3"
+                    )
+                    .frame(width: 38, height: 40).contentShape(Rectangle())
+                }.accessibilityLabel("\(label)页面操作")
+            } else {
+                Menu {
+                    Text(target.name + " · 第 \(target.current+1) 页")
+                    if !main {
+                        Button("更换草稿", systemImage: "arrow.triangle.2.circlepath") {
+                            chooseDraft(slot, beside: allowsTwo && desk.both)
+                        }
+                    }
+                    Button("加一页", systemImage: "plus.square") { addPage(slot) }
+                    Button("目录与书签", systemImage: "list.bullet") { catalog(slot) }
+                    Button("纸张设置", systemImage: "doc") { editSheet(slot) }
+                    Button("恢复适宽", systemImage: "arrow.left.and.right") {
+                        activate(slot)
+                        linkFor(slot).board?.fitPaper()
+                    }
+                    if !main {
+                        Button("导出这份草稿", systemImage: "square.and.arrow.up") { store.export(target, format: .pdf) }
+                    }
+                    Divider()
+                    layoutCommands
+                } label: {
+                    Image(systemName: "ellipsis").frame(width: 38, height: 40).contentShape(Rectangle())
+                }.accessibilityLabel("\(label)页面操作")
+            }
             if !main {
                 Button {
                     hide(slot)

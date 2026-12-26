@@ -33,15 +33,15 @@ xcodebuild -quiet -project Taoxue.xcodeproj -scheme Taoxue -configuration Debug 
   ONLY_ACTIVE_ARCH=NO ARCHS="$(uname -m)" build
 app="$tmp/DD/Build/Products/Debug-iphonesimulator/Taoxue.app"
 bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
-# Install a genuine 1.5 simulator build first. Only the DEBUG smoke harness
-# seeds two PencilKit strokes before the normal 1.5 save path runs.
-legacy=66c59b61dc044d134c6809aa92832ecfb3125ab9
+# Install a genuine 1.6 simulator build first. Only the DEBUG smoke harness
+# seeds two PencilKit strokes before the normal 1.6 save path runs.
+legacy=2df87bf7ab7c7be24bd16f9d7a87cabf76be9c70
 mkdir -p "$tmp/old"
 git archive "$legacy" Taoxue Taoxue.xcodeproj | tar -xf - -C "$tmp/old"
 sed -i '' 's/if wide { board.openPin(pin) }/board.replace(original); store.flush()/' "$tmp/old/Taoxue/SimulatorChecks.swift"
 xcodebuild -quiet -project "$tmp/old/Taoxue.xcodeproj" -scheme Taoxue -configuration Debug \
   -destination 'generic/platform=iOS Simulator' -derivedDataPath "$tmp/oldDD" \
-  ONLY_ACTIVE_ARCH=NO ARCHS="$(uname -m)" CURRENT_PROJECT_VERSION=12 build
+  ONLY_ACTIVE_ARCH=NO ARCHS="$(uname -m)" CURRENT_PROJECT_VERSION=14 build
 old="$tmp/oldDD/Build/Products/Debug-iphonesimulator/Taoxue.app"
 test "$bundle" = "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$old/Info.plist")"
 run_screen() {
@@ -73,8 +73,9 @@ while read -r device label model; do
   run_screen editor-verified - -checkEditor
   xcrun simctl install "$device" "$app"
   run_screen editor-verified -editor -checkEditor -verifyUpgrade
-  echo "Upgrade OK: 1.5 to 1.6, PDF, pin, current book, PencilKit strokes ($model)"
+  echo "Upgrade OK: 1.6 to 1.7, PDF, pin, current book, PencilKit strokes ($model)"
   run_screen - ""
+  run_screen - -layout -showLayout
   run_screen intake-verified -library -checkLibrary
   echo "Intake OK: failure isolation, originals, PDF annotation, output, A4, provider-backed PDF, large sheet ($model)"
   root=$(xcrun simctl get_app_container "$device" "$bundle" data)
@@ -97,6 +98,9 @@ while read -r device label model; do
   done
   test -s "$out/$label-workspace-note.png"
   test -s "$out/$label-workspace-paired.png"
+  test -s "$out/$label-workspace-commands.png"
+  test -s "$out/$label-workspace-classic.png"
+  echo "Interface OK: simple/inline commands, switch to classic and back, same page, scrolls, ink, undos and page memo ($model)"
   if [[ "$label" == "iPad" ]]; then
     test -s "$out/$label-workspace-triple.png"
     echo "Wide iPad viewport OK: both linked drafts visible, independent undo+redo and PencilKit storage verified"

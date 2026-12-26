@@ -6,6 +6,8 @@ import UIKit
 
 struct Editor: View {
     @Binding var book: Book
+    @AppStorage(InterfaceStyle.key) var style = InterfaceStyle.simple
+    @State var tray = EditorTray()
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) var dismiss
     @Environment(\.horizontalSizeClass) var size
@@ -56,7 +58,7 @@ struct Editor: View {
     var tablet: Bool { UIDevice.current.userInterfaceIdiom == .pad }
     var wide: Bool { tablet && size == .regular }
     var allowsTwo: Bool { tablet && writingSize.width >= 880 }
-    var stacked: Bool { writingSize.width < 525 && writingSize.height > writingSize.width }
+    var stacked: Bool { writingSize.width < 525 && (style == .simple || writingSize.height > writingSize.width) }
     var useSidebar: Bool { wide && !desk.open }
     var scrolling: Bool {
         book.source != nil || book.draft || desk.open ? continuous : notebookContinuous
@@ -66,16 +68,21 @@ struct Editor: View {
     var body: some View {
         NavigationStack {
             GeometryReader { workspace in
+                let paneSize = max(286, min(workspace.size.width - 340, workspace.size.width * paneWidth))
                 HStack(spacing: 0) {
-                    writingArea
-                    if library && useSidebar {
+                    if library && useSidebar && style == .simple {
+                        pane.frame(width: paneSize)
                         paneDivider(total: workspace.size.width)
-                        pane.frame(
-                            width: max(286, min(workspace.size.width - 340, workspace.size.width * paneWidth)))
+                    }
+                    writingArea
+                    if library && useSidebar && style == .classic {
+                        paneDivider(total: workspace.size.width)
+                        pane.frame(width: paneSize)
                     }
                 }
             }.background(colors.page.ignoresSafeArea()).toolbar(.hidden, for: .navigationBar)
         }.themed(colors).readingTint(.whole)
+            .environment(\.taoStyle, style)
             .sheet(isPresented: $timer) { TimerPanel() }
             .sheet(isPresented: $appearance) { AppearanceSettings(palette: $store.library.preferences.look) }
             .sheet(isPresented: $settings) {
@@ -144,6 +151,12 @@ struct Editor: View {
             .onChange(of: leaf.id) { _, next in
                 if let memo, memo.bookID == book.id && memo.id != next { self.memo = nil }
             }
+            .onChange(of: style) { _, _ in
+                tray.close()
+                startWidth = nil
+                checkpoint()
+            }
+            .onChange(of: active) { _, slot in tray.focusChanged(to: slot) }
             .onChange(of: phase) { _, now in if now != .active { checkpoint() } }
             .onAppear(perform: enter)
             .onDisappear {
@@ -155,17 +168,21 @@ struct Editor: View {
     var writingArea: some View {
         GeometryReader { box in
             VStack(spacing: 0) {
-                editorBar(width: box.size.width)
+                editorBar(width: box.size.width, height: box.size.height)
                 Divider()
                 GeometryReader { area in
-                    stage(in: area.size)
-                        .overlay {
-                            if let memo {
-                                PageNotePanel(address: memo, initialTools: tools, available: area.size) {
-                                    self.memo = nil
-                                }.id(memo.id)
-                            }
+                    let dock = memo != nil && style == .simple
+                    let reserved = dock ? LayoutRules.noteHeight(available: area.size.height) : 0
+                    let pageSize = CGSize(width: area.size.width, height: max(0, area.size.height - reserved))
+                    ZStack(alignment: .bottom) {
+                        stage(in: pageSize).frame(maxHeight: .infinity, alignment: .top)
+                        if let memo {
+                            let available = dock ? CGSize(width: area.size.width, height: reserved) : area.size
+                            PageNotePanel(address: memo, initialTools: tools, available: available) {
+                                self.memo = nil
+                            }.id(memo.id)
                         }
+                    }
                 }
             }
         }.frame(maxWidth: .infinity)
@@ -191,7 +208,7 @@ struct Editor: View {
         if book.workspace != desk && (desk.first != nil || desk.second != nil) { book.remember(desk) }
         store.flush()
     }
-    func leave(_ destination: Int) {
+    func leave(_ destination: HomeArea) {
         checkpoint()
         guard store.lastSaveOK else { return }
         dismiss()
@@ -245,6 +262,7 @@ struct Editor: View {
         store.flush()
     }
     func toggleNote() {
+        tray.close()
         let target = PageAddress(book)
         if memo?.id == target.id {
             memo = nil
@@ -260,6 +278,7 @@ struct Editor: View {
         activeLink.board?.installInk(tools)
     }
     func choose(_ mode: Instrument) {
+        tray.close()
         if mode.canWrite { lastWriter = mode }
         for slot in DeskSlot.allCases {
             let owner = linkFor(slot)
@@ -297,7 +316,8 @@ struct Editor: View {
                     .onChanged { event in
                         if startWidth == nil { startWidth = paneWidth }
                         let dx = Double(event.translation.width / max(1, total))
-                        paneWidth = ((startWidth ?? paneWidth) - dx).clamped(0.28...0.57)
+                        paneWidth = ((startWidth ?? paneWidth) + (style == .simple ? dx : -dx)).clamped(
+                            0.28...0.57)
                     }.onEnded { _ in startWidth = nil }
             )
             .accessibilityLabel("调整资料栏宽度")

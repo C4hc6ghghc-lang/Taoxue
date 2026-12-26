@@ -4,7 +4,7 @@
     import SwiftUI
 
     extension Store {
-        // Only used by the simulator after the 1.5 upgrade check. Keep the old PDF untouched.
+        // Only used by the simulator after the 1.6 upgrade check. Keep the old PDF untouched.
         func studyFixture() -> Material {
             let size = CGRect(x: 0, y: 0, width: 530, height: 740)
             let data = UIGraphicsPDFRenderer(bounds: size).pdfData { context in
@@ -155,6 +155,44 @@
                 snapshot.strokes.count == count,
                 "Unexpected stroke count \(snapshot.strokes.count) expected \(count)")
         }
+        // Exercise the real AppStorage preference while both live scroll views and PencilKit
+        // histories are mounted. A layout must never construct a second copy of the book.
+        @MainActor private func verifyLayouts(on document: PaperScroll, draft: Board, page: PageAddress) async {
+            precondition(style == .simple, "fresh installs start in the simple layout")
+            let savedLayout = desk
+            let activeDocument = book.id
+            let pageInk = link.board?.ink.drawing.strokes.count
+            let undo = draft.ink.undoManager
+            activate(.main)
+            tray.show(.layout, on: .main)
+            await settle(550)
+            precondition(tray.category == .layout && tray.target == .main)
+            snapshot("commands")
+            activate(.first)
+            await settle(330)
+            precondition(tray.target == nil, "changing document must dismiss the previous tools")
+            tray.show(.page, on: .first)
+            await settle()
+            style = .classic
+            await settle(750)
+            precondition(style == .classic && tray.category == nil, "classic preference dismisses commands")
+            precondition(UserDefaults.standard.string(forKey: InterfaceStyle.key) == "classic")
+            snapshot("classic")
+            style = .simple
+            await settle(750)
+            precondition(UserDefaults.standard.string(forKey: InterfaceStyle.key) == "simple")
+            precondition(
+                book.id == activeDocument && desk == savedLayout && page.id == leaf.id, "layout switch moved book")
+            precondition(
+                link.board?.flow === document && firstLink.board === draft,
+                "canvases replaced during layout switch")
+            precondition(draft.ink.undoManager === undo && draft.ink.drawing.strokes.count == 1, "draft identity")
+            precondition(link.board?.ink.drawing.strokes.count == pageInk, "layout switch changed ink")
+            precondition(store.memo(at: page)?.text.contains("变号") == true, "lost page note")
+            precondition(document.visibleBoards.count <= 6, "page working set grew")
+            activate(.main)
+            await settle(250)
+        }
         @MainActor func testSpread() async {
             guard let flow = link.board?.flow, book.pages.count == 1216 else { fatalError("No flow") }
             if tablet { precondition(allowsTwo, "iPad must exercise a wide layout") }
@@ -242,6 +280,7 @@
             precondition(right.ink.drawing.strokes.count == 1, "swap reused the same draft")
             precondition(abs(restored.contentOffset.y) < 1, "fit width should show the draft header")
             snapshot("paired")
+            await verifyLayouts(on: showing, draft: right, page: at156)
             let strip = PageStrip(book.pages)
             showing.contentOffset.y = strip.tops[156] * showing.zoomScale - showing.bounds.height * 0.52
             await settle()

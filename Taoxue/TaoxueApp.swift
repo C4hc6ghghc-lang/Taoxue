@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import UIKit
 import UserNotifications
@@ -64,32 +65,71 @@ extension Store {
 }
 @main struct TaoxueApp: App {
     @StateObject private var store = Store()
+    @AppStorage(InterfaceStyle.key) private var style = InterfaceStyle.simple
     var body: some Scene {
         WindowGroup {
             Home().readingTint(.whole).environmentObject(store).environmentObject(store.intake).themed(
                 store.library.preferences.look
             )
+            .environment(\.taoStyle, style)
             .preferredColorScheme(.light)
             .environment(\.locale, Locale(identifier: "zh_CN"))
         }
     }
 }
+private struct StudyWake: Equatable {
+    var schedule: StudySchedule?
+    var generation: Int
+}
 struct Home: View {
     @EnvironmentObject var intake: Intake
     @EnvironmentObject var store: Store
     @Environment(\.scenePhase) private var phase
+    @Environment(\.taoStyle) private var style
+    private var tabVisibility: Visibility { style == .simple ? .hidden : .automatic }
+    @State private var clockReset = 0
+    private var schedule: StudySchedule? {
+        phase == .active ? StudySchedule(store.library.journal) : nil
+    }
+
+    private var pages: some View {
+        TabView(selection: $store.tab) {
+            BookShelf().toolbar(tabVisibility, for: .tabBar)
+                .tabItem { Label(HomeArea.desk.title, systemImage: HomeArea.desk.symbol) }.tag(HomeArea.desk)
+            LibraryView().toolbar(tabVisibility, for: .tabBar)
+                .tabItem { Label(HomeArea.library.title, systemImage: HomeArea.library.symbol) }
+                .badge(intake.available.count).tag(HomeArea.library)
+            FocusView().toolbar(tabVisibility, for: .tabBar)
+                .tabItem { Label(HomeArea.focus.title, systemImage: HomeArea.focus.symbol) }.tag(HomeArea.focus)
+            Statistics().toolbar(tabVisibility, for: .tabBar)
+                .tabItem { Label(HomeArea.statistics.title, systemImage: HomeArea.statistics.symbol) }
+                .tag(HomeArea.statistics)
+        }
+        .toolbar(tabVisibility, for: .tabBar)
+    }
+
+    private func navigation(_ vertical: Bool) -> some View {
+        HomeNavigation(selection: $store.tab, count: intake.available.count, vertical: vertical)
+    }
+
     var body: some View {
         Group {
             if store.loaded {
-                TabView(selection: $store.tab) {
-                    BookShelf().tabItem { Label("书桌", systemImage: "book.closed") }.tag(0)
-                    LibraryView().tabItem { Label("资料库", systemImage: "books.vertical") }.badge(
-                        intake.available.count
-                    ).tag(1)
-                    FocusView().tabItem { Label("专注", systemImage: "sun.horizon") }.tag(2)
-                    Statistics().tabItem { Label("统计", systemImage: "chart.bar") }.tag(3)
+                GeometryReader { geo in
+                    let rail = LayoutRules.useRail(width: geo.size.width, height: geo.size.height)
+                    HStack(spacing: 0) {
+                        if style == .simple && rail {
+                            navigation(true).padding(.leading, 12).padding(.trailing, 6)
+                        }
+                        VStack(spacing: 0) {
+                            pages
+                            if style == .simple && !rail {
+                                navigation(false).padding(.horizontal, 14).padding(.vertical, 4)
+                            }
+                        }
+                    }.background(store.library.preferences.look.page.ignoresSafeArea())
                 }.overlay {
-                    if store.hearts && store.tab != 2 {
+                    if store.hearts && store.tab != .focus {
                         Celebration().allowsHitTesting(false)
                     }
                 }
@@ -114,7 +154,8 @@ struct Home: View {
             }
             return Alert(
                 title: Text("已收到资料"), message: Text(receipt.message),
-                primaryButton: .default(Text("去资料库")) { store.tab = 1 }, secondaryButton: .cancel(Text("稍后")))
+                primaryButton: .default(Text("去资料库")) { store.tab = .library },
+                secondaryButton: .cancel(Text("稍后")))
         }
         .onChange(of: phase) { _, new in
             if new == .active {
@@ -152,9 +193,20 @@ struct Home: View {
                 if args.contains("-checkPicker") { await store.checkPicker() }
                 if args.contains("-checkLibrary") { await store.verifyIntakeAndExport() }
             #endif
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) {
+            _ in
+            clockReset &+= 1
+        }
+        .task(id: StudyWake(schedule: schedule, generation: clockReset)) {
+            guard schedule != nil, !Task.isCancelled else { return }
             while !Task.isCancelled {
-                if phase == .active { store.tick() }
-                do { try await Task.sleep(for: .seconds(5)) } catch { return }
+                store.tick()
+                let now = Date.now
+                guard let next = store.library.journal.nextCheck(after: now, calendar: .current) else { return }
+                do {
+                    try await Task.sleep(for: .seconds(next.timeIntervalSince(now)), tolerance: .milliseconds(300))
+                } catch { return }
             }
         }
     }

@@ -3,7 +3,17 @@ import SwiftUI
 
 // The same actions serve the phone and both iPad orientations. Only the grouping changes.
 extension Editor {
-    func editorBar(width: CGFloat) -> some View {
+    func editorBar(width: CGFloat, height: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            if style == .simple {
+                commandBar(width: width, height: height)
+            } else {
+                classicBar(width: width)
+            }
+        }
+        .photosPicker(isPresented: $photoPicker, selection: $photo, matching: .images)
+    }
+    func classicBar(width: CGFloat) -> some View {
         let oneRow = width >= 960
         return VStack(spacing: 4) {
             HStack(spacing: 6) {
@@ -42,7 +52,6 @@ extension Editor {
         }
         .padding(.horizontal, 6).padding(.vertical, 5)
         .background(colors.page)
-        .photosPicker(isPresented: $photoPicker, selection: $photo, matching: .images)
     }
     func shelf<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         HStack(spacing: 0, content: content)
@@ -73,7 +82,10 @@ extension Editor {
         Button(action: perform) { cap(title, symbol, selected: selected, marked: marked) }
             .accessibilityLabel(title).accessibilityAddTraits(selected ? .isSelected : [])
     }
-    func undo(_ redo: Bool = false) { activeLink.board?.undoInk(redo: redo) }
+    func undo(_ redo: Bool = false) {
+        tray.close()
+        activeLink.board?.undoInk(redo: redo)
+    }
     @ViewBuilder var undoButtons: some View {
         action("撤销", "arrow.uturn.backward") { undo() }
         action("重做", "arrow.uturn.forward") { undo(true) }
@@ -81,7 +93,7 @@ extension Editor {
     var historyActions: some View { shelf { undoButtons } }
     func deskActions(width: CGFloat, oneRow: Bool) -> some View {
         shelf {
-            action("书桌", "chevron.backward") { leave(0) }
+            action("书桌", "chevron.backward") { leave(.desk) }
             if oneRow || width >= 650 { undoButtons }
         }
     }
@@ -98,7 +110,7 @@ extension Editor {
             }
         }
     }
-    private var currentHasMemo: Bool {
+    var currentHasMemo: Bool {
         if let note = leaf.memo {
             return note.hasContent || store.pendingInk(note.id)?.strokes.isEmpty == false
         }
@@ -220,17 +232,7 @@ extension Editor {
         Menu("纸张与书写", systemImage: "pencil.and.ruler") {
             Toggle(
                 "上下连续书写",
-                isOn: Binding(
-                    get: { scrolling },
-                    set: { on in
-                        checkpoint()
-                        guard store.lastSaveOK else { return }
-                        if book.source != nil || book.draft || desk.open {
-                            continuous = on
-                        } else {
-                            notebookContinuous = on
-                        }
-                    }))
+                isOn: continuousMode)
             Toggle("自动整理笔迹", isOn: $tools.tidy)
             Button("恢复手指和笔书写", systemImage: "hand.draw") {
                 tools.pencilOnly = false
@@ -248,8 +250,8 @@ extension Editor {
         Menu("导出与打印", systemImage: "square.and.arrow.up") { exportActions(target) }
         Menu("学习", systemImage: "timer") {
             Button("学习计时", systemImage: "timer") { timer = true }
-            Button("回到专注", systemImage: "sun.horizon") { leave(2) }
-            Button("学习统计", systemImage: "chart.bar") { leave(3) }
+            Button("回到专注", systemImage: "sun.horizon") { leave(.focus) }
+            Button("学习统计", systemImage: "chart.bar") { leave(.statistics) }
             Button("小橘", systemImage: "cat") { store.library.preferences.editorCat.visible.toggle() }
         }
         Button("外观、护眼与续航", systemImage: "paintpalette") { appearance = true }

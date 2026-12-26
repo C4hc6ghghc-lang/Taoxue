@@ -4,12 +4,12 @@ import UIKit
 
 @MainActor final class Store: ObservableObject {
     @Published var library = Library() { didSet { schedule() } }
-    @Published var tab = 0
+    @Published var tab = HomeArea.desk
     @Published var resumeID: UUID?
     var recent: Book? { library.books.first { $0.id == library.preferences.recentBook && !$0.archived } }
     func resume(_ book: Book) {
         resumeID = book.id
-        tab = 0
+        tab = .desk
     }
     @Published var error: String?
     let intake = Intake()

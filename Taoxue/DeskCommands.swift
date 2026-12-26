@@ -1,0 +1,359 @@
+import SwiftUI
+
+extension Editor {
+    var continuousMode: Binding<Bool> {
+        Binding(
+            get: { scrolling },
+            set: { on in
+                checkpoint()
+                guard store.lastSaveOK else { return }
+                if book.source != nil || book.draft || desk.open {
+                    continuous = on
+                } else {
+                    notebookContinuous = on
+                }
+            })
+    }
+
+    func commandBar(width: CGFloat, height: CGFloat) -> some View {
+        let oneRow = width >= 820
+        return VStack(spacing: 4) {
+            VStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    action("书桌", "chevron.backward") { leave(.desk) }
+                    if oneRow {
+                        undoButtons
+                        rule
+                    }
+                    if !oneRow && width >= 620 || oneRow && width >= 1140 {
+                        Text(book.name.replacingOccurrences(of: " · 批注", with: ""))
+                            .font(.subheadline.bold()).lineLimit(1).truncationMode(.middle)
+                            .frame(maxWidth: 148, alignment: .leading)
+                    }
+                    Spacer(minLength: 0)
+                    pageNumber(arrows: (oneRow && width >= 940) || (!oneRow && width >= 542))
+                    Spacer(minLength: 0)
+                    if oneRow {
+                        instruments(width: width, addMedia: width >= 1040)
+                        Spacer(minLength: 0)
+                    }
+                    workspaceButtons(width)
+                }
+                if !oneRow {
+                    HStack(spacing: 0) {
+                        action("撤销", "arrow.uturn.backward") { undo() }
+                        if width >= 348 { action("重做", "arrow.uturn.forward") { undo(true) } }
+                        Spacer(minLength: 0)
+                        instruments(width: width, addMedia: width >= 541)
+                        if width >= 490 {
+                            Spacer(minLength: 0)
+                            action("目录", "list.bullet") {
+                                tray.close()
+                                catalog(active)
+                            }
+                        }
+                    }
+                }
+            }
+            .buttonStyle(.plain).padding(.vertical, 3).padding(.horizontal, 5)
+            .surfaceFinish(radius: 18)
+            if let category = tray.category, tray.target == active {
+                trayContent(category, width: width, height: height)
+            } else {
+                selectionTools
+            }
+        }
+        .padding(.horizontal, 5).padding(.vertical, 4)
+        .background(colors.page)
+        .accessibilityIdentifier("editor.simple")
+    }
+
+    private var rule: some View { Divider().frame(height: 23).padding(.horizontal, 4) }
+
+    @ViewBuilder private func pageNumber(arrows: Bool) -> some View {
+        if arrows {
+            action("上一页", "chevron.left") {
+                tray.close()
+                jump(.main, by: -1)
+            }
+            .disabled(book.current == 0)
+        }
+        JumpField(index: book.current, count: book.pages.count) {
+            tray.close()
+            jump(.main, by: $0 - book.current)
+        }.padding(.horizontal, 2).frame(height: 44)
+        if arrows {
+            action("下一页", "chevron.right") {
+                tray.close()
+                jump(.main, by: 1)
+            }
+            .disabled(book.current + 1 >= book.pages.count)
+        }
+    }
+
+    @ViewBuilder private func workspaceButtons(_ width: CGFloat) -> some View {
+        action(
+            width >= 410 ? "本页笔记" : "笔记", currentHasMemo ? "note.text" : "square.and.pencil",
+            selected: memo?.id == leaf.id, marked: currentHasMemo
+        ) { toggleNote() }
+        .accessibilityLabel(currentHasMemo ? "打开本页已有笔记" : "本页笔记")
+        action(
+            desk.open ? "收起" : "草稿",
+            desk.open ? "arrow.down.right.and.arrow.up.left" : "rectangle.split.2x1",
+            selected: desk.open, marked: !desk.open && desk.id(desk.primary) != nil
+        ) {
+            showDraft()
+        }.accessibilityLabel(desk.open ? "收起全部草稿" : "打开草稿")
+        if width >= 356 {
+            action("分栏", "rectangle.3.group", selected: tray.category == .layout) {
+                tray.toggle(.layout, on: active)
+            }
+        }
+        if width >= 444 || (library && width >= 356) {
+            action(library ? "收起" : "资料库", "books.vertical", selected: library) {
+                tray.close()
+                library.toggle()
+            }.accessibilityLabel(library ? "收起资料库" : "资料库")
+        }
+        action(
+            tray.category == nil ? "功能" : "关闭", tray.category == nil ? "square.grid.2x2" : "xmark",
+            selected: tray.category != nil
+        ) {
+            if tray.category == nil { tray.show(.page, on: active) } else { tray.close() }
+        }
+    }
+
+    @ViewBuilder private func instruments(width: CGFloat, addMedia: Bool) -> some View {
+        let alternate =
+            ![Instrument.pen, .eraser, .move, .highlight].contains(tools.mode)
+            || tools.mode == .highlight && width < 408
+        tool(.pen)
+        Button {
+            tray.close()
+            if !tools.mode.canWrite { choose(lastWriter) }
+            settings = true
+        } label: {
+            VStack(spacing: 2) {
+                Circle().fill(toolsColor).frame(width: 18, height: 18)
+                    .overlay(Circle().stroke(colors.ink.opacity(0.24), lineWidth: 1))
+                Text("笔色").font(.system(size: 10, weight: .medium))
+            }.frame(width: 44, height: 44).contentShape(Rectangle())
+        }.accessibilityLabel("笔色和粗细")
+        tool(.eraser)
+        tool(.move, short: true)
+        if width >= 408 { tool(.highlight) }
+        if addMedia {
+            action("图片", "photo") {
+                tray.close()
+                photoPicker = true
+            }
+            action("文字", "textformat") {
+                tray.close()
+                typeText()
+            }
+        }
+        action(
+            alternate ? tools.mode.rawValue : "工具",
+            alternate ? tools.mode.symbol : "pencil.and.ruler", selected: alternate || tray.category == .writing
+        ) {
+            tray.toggle(.writing, on: active)
+        }.accessibilityLabel("书写工具")
+    }
+
+    private func trayContent(_ category: EditorCategory, width: CGFloat, height: CGFloat) -> some View {
+        let target = activeBook.wrappedValue
+        let limit = LayoutRules.trayHeight(total: height, width: width)
+        return VStack(spacing: 0) {
+            HStack(spacing: 4) {
+                if width >= 636 {
+                    Text(target.name + " · 第 \(target.current + 1) 页")
+                        .font(.subheadline.bold()).lineLimit(1).truncationMode(.middle)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                HStack(spacing: 2) {
+                    ForEach(EditorCategory.allCases) { option in
+                        Button {
+                            tray.show(option, on: active)
+                        } label: {
+                            Text(option.rawValue).font(.subheadline.weight(.medium))
+                                .lineLimit(1).minimumScaleFactor(0.75)
+                                .frame(maxWidth: .infinity, minHeight: 33)
+                                .background(option == category ? colors.accent : .clear, in: Capsule())
+                                .foregroundStyle(option == category ? colors.contrast : colors.ink)
+                                .frame(height: 44).contentShape(Rectangle())
+                        }.buttonStyle(.plain).accessibilityAddTraits(option == category ? .isSelected : [])
+                    }
+                }.frame(maxWidth: 380)
+            }
+            FittedActions(maximum: limit - 51) {
+                if width < 636 && desk.open {
+                    Text(target.name + " · 第 \(target.current + 1) 页")
+                        .font(.caption.bold()).lineLimit(1).truncationMode(.middle)
+                }
+                InlineGrid(minimum: category == .layout ? 136 : 118) {
+                    switch category {
+                    case .page: pageCommands(target, width: width)
+                    case .layout: layoutCommands
+                    case .writing: writingCommands
+                    case .share: shareCommands(target)
+                    case .study: studyCommands
+                    }
+                }.padding(.vertical, 3)
+            }.id(category)
+        }
+        .padding(.horizontal, 10).padding(.bottom, 7)
+        .background(colors.bar, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .accessibilityIdentifier("editor.commands")
+    }
+
+    @ViewBuilder private func pageCommands(_ target: Book, width: CGFloat) -> some View {
+        if active != .main {
+            Button("更换草稿", systemImage: "arrow.triangle.2.circlepath") {
+                chooseDraft(active, beside: allowsTwo && desk.both)
+            }
+        }
+        Button("目录与书签", systemImage: "list.bullet") {
+            tray.close()
+            catalog(active)
+        }
+        Button("全部页笔记", systemImage: "note.text") {
+            tray.close()
+            catalog(.main, notes: true)
+        }
+        Button("加一页", systemImage: "plus.square") {
+            tray.close()
+            addPage(active)
+        }
+        Button("纸张设置", systemImage: "doc") {
+            tray.close()
+            editSheet(active)
+        }
+        Button("恢复适宽", systemImage: "arrow.left.and.right") {
+            tray.close()
+            activeLink.board?.fitPaper()
+        }
+        Button("外观与护眼", systemImage: "paintpalette") {
+            tray.close()
+            appearance = true
+        }
+        if width < 444 {
+            Button("资料库", systemImage: "books.vertical") {
+                tray.close()
+                library.toggle()
+            }
+        }
+        if width < 542 || (width >= 820 && width < 940) {
+            Button("上一页", systemImage: "chevron.left") {
+                tray.close()
+                jump(active, by: -1)
+            }
+            .disabled(target.current == 0)
+            Button("下一页", systemImage: "chevron.right") {
+                tray.close()
+                jump(active, by: 1)
+            }
+            .disabled(target.current + 1 == target.pages.count)
+        }
+        if activeLeaf.paper.exam == nil {
+            Button("左边留白", systemImage: "rectangle.lefthalf.inset.filled") {
+                tray.close()
+                extend(true)
+            }
+            .disabled(activeLeaf.paper.width >= 2999)
+            Button("右边留白", systemImage: "rectangle.righthalf.inset.filled") {
+                tray.close()
+                extend(false)
+            }
+            .disabled(activeLeaf.paper.width >= 2999)
+        }
+        Button(scrolling ? "连续书写 ✓" : "连续书写", systemImage: "rectangle.portrait.on.rectangle.portrait") {
+            tray.close()
+            continuousMode.wrappedValue.toggle()
+        }
+        Button("清空本页", systemImage: "trash", role: .destructive) {
+            tray.close()
+            clear = PageAddress(target)
+        }
+    }
+
+    @ViewBuilder private var writingCommands: some View {
+        Button("图片", systemImage: "photo") {
+            tray.close()
+            photoPicker = true
+        }
+        Button("文字", systemImage: "textformat") {
+            tray.close()
+            typeText()
+        }
+        ForEach([Instrument.gel, .pencil, .highlight, .select, .lasso, .size], id: \.self) { mode in
+            Button(mode.rawValue, systemImage: mode.symbol) { choose(mode) }
+        }
+        Button("笔色与粗细", systemImage: "paintpalette") {
+            tray.close()
+            settings = true
+        }
+        Button(tools.tidy ? "整理笔迹 ✓" : "整理笔迹", systemImage: "textformat") { tools.tidy.toggle() }
+            .accessibilityValue(tools.tidy ? "开" : "关")
+        Button("手指和笔写", systemImage: "hand.draw") {
+            tools.pencilOnly = false
+            choose(.pen)
+            activeLink.board?.installInk(tools)
+        }
+        Button("重做", systemImage: "arrow.uturn.forward") { undo(true) }
+    }
+
+    @ViewBuilder private func shareCommands(_ target: Book) -> some View {
+        if let original = store.file(target.source) {
+            Button("导出原件", systemImage: "doc") {
+                tray.close()
+                store.presentShare([Disk.url(original.file)])
+            }
+        }
+        Button("批注 PDF", systemImage: "square.and.arrow.up") {
+            tray.close()
+            store.export(target, format: .pdf)
+        }
+        Button("打印", systemImage: "printer") {
+            tray.close()
+            store.export(target, format: .pdf, printNow: true)
+        }
+        Button("隔空投送", systemImage: "airplayaudio") {
+            tray.close()
+            store.export(target)
+        }
+        .accessibilityLabel("隔空投送可编辑笔记")
+        ForEach(Output.allCases.filter { $0 != .pdf }, id: \.self) { output in
+            Button(output.title) {
+                tray.close()
+                store.export(target, format: output)
+            }
+        }
+        Button("存入相册", systemImage: "photo.on.rectangle") {
+            tray.close()
+            store.export(target, format: .jpg, album: true)
+        }
+    }
+
+    @ViewBuilder private var studyCommands: some View {
+        Button("学习计时", systemImage: "timer") {
+            tray.close()
+            timer = true
+        }
+        Button("回到专注", systemImage: "sun.horizon") {
+            tray.close()
+            leave(.focus)
+        }
+        Button("学习统计", systemImage: "chart.bar") {
+            tray.close()
+            leave(.statistics)
+        }
+        Button(store.library.preferences.editorCat.visible ? "隐藏小橘" : "显示小橘", systemImage: "cat") {
+            tray.close()
+            store.library.preferences.editorCat.visible.toggle()
+        }
+        Button("外观与护眼", systemImage: "paintpalette") {
+            tray.close()
+            appearance = true
+        }
+    }
+}

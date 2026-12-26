@@ -40,6 +40,8 @@ extension Store {
 }
 
 struct PageNotePanel: View {
+    @Environment(\.taoStyle) private var style
+    @State private var writingText = false
     @EnvironmentObject private var store: Store
     @Environment(\.palette) private var colors
     @StateObject private var link = CanvasLink()
@@ -85,6 +87,31 @@ struct PageNotePanel: View {
     }
     private var panelHeight: CGFloat { min(max(1, available.height - 20), panelWidth * 1.24 + 174) }
     var body: some View {
+        Group {
+            if style == .simple { dockedPanel } else { classicPanel }
+        }
+        .onDisappear { store.flush() }
+        .alert("删除第 \(pageNumber) 页的笔记？", isPresented: $deleting) {
+            Button("取消", role: .cancel) {}
+            Button("删除", role: .destructive) {
+                link.board?.cancelCleanup()
+                closed = true
+                if store.removeMemo(note.id, at: address) { close() } else { closed = false }
+            }
+        } message: {
+            Text("只删除这里的文字和手写笔记。教材批注和草稿都会保留。")
+        }
+        .sheet(isPresented: $paletteOpen) {
+            PenPanel(
+                tools: $tools,
+                apply: { color in
+                    if !tools.mode.canWrite { select(.pen) }
+                    tools.color = color
+                    link.board?.installInk(tools)
+                }, finish: { paletteOpen = false })
+        }
+    }
+    private var classicPanel: some View {
         VStack(spacing: 0) {
             titleBar
             Divider()
@@ -114,25 +141,74 @@ struct PageNotePanel: View {
         .shadow(color: .black.opacity(0.14), radius: 16, y: 6)
         .padding(10)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: left ? .topLeading : .topTrailing)
-        .onDisappear { store.flush() }
-        .alert("删除第 \(pageNumber) 页的笔记？", isPresented: $deleting) {
-            Button("取消", role: .cancel) {}
-            Button("删除", role: .destructive) {
-                link.board?.cancelCleanup()
-                closed = true
-                if store.removeMemo(note.id, at: address) { close() } else { closed = false }
+    }
+
+    // In compact widths switch between text and ink. Keep the same board alive so switching
+    // keyboards, rotating or collecting a thought does not reset its stroke undo stack.
+    private var dockedPanel: some View {
+        let wide = available.width >= 690
+        let compact = !wide || typing
+        let showText = wide || writingText || typing
+        let showInk = !typing && (wide || !writingText)
+        let barInTitle = wide && !typing
+        return VStack(spacing: 0) {
+            Divider()
+            HStack(spacing: 6) {
+                Text("第 \(pageNumber) 页").font(.subheadline.weight(.semibold))
+                    .lineLimit(1).minimumScaleFactor(0.7).monospacedDigit()
+                if !compact { Text("笔记").font(.subheadline).foregroundStyle(.secondary) }
+                Spacer(minLength: 0)
+                if barInTitle {
+                    actions.frame(maxWidth: 366)
+                } else if !wide && !typing {
+                    Picker("记录方式", selection: $writingText) {
+                        Text("手写").tag(false)
+                        Text("文字").tag(true)
+                    }.pickerStyle(.segmented).frame(maxWidth: 136)
+                }
+                Spacer(minLength: 0)
+                if typing {
+                    Button("完成") { typing = false }.frame(minWidth: 44, minHeight: 44)
+                } else {
+                    Button(role: .destructive) {
+                        deleting = true
+                    } label: {
+                        Image(systemName: "trash").frame(width: 42, height: 44)
+                    }.disabled(store.memo(at: address) == nil).accessibilityLabel("删除本页笔记")
+                }
+                Button("收起") { finishNote() }
+                    .font(.subheadline.weight(.semibold)).frame(minWidth: 44, minHeight: 44)
+            }.buttonStyle(.plain).padding(.horizontal, 10)
+            if !wide && showInk && available.height >= 156 { actions }
+            HStack(spacing: 0) {
+                if showText {
+                    typingArea
+                        .frame(width: showInk ? available.width * 0.34 : nil)
+                    if showInk { Divider() }
+                }
+                drawing
+                    .background(Color.white).readingTint()
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .padding([.horizontal, .bottom], 7)
+                    .frame(width: showInk ? nil : 0, height: showInk ? nil : 0)
+                    .opacity(showInk ? 1 : 0).allowsHitTesting(showInk).accessibilityHidden(!showInk)
             }
-        } message: {
-            Text("只删除这里的文字和手写笔记。教材批注和草稿都会保留。")
         }
-        .sheet(isPresented: $paletteOpen) {
-            PenPanel(
-                tools: $tools,
-                apply: { color in
-                    if !tools.mode.canWrite { select(.pen) }
-                    tools.color = color
-                    link.board?.installInk(tools)
-                }, finish: { paletteOpen = false })
+        .frame(width: available.width, height: available.height, alignment: .top)
+        .background(colors.bar).clipped()
+        .onAppear {
+            if !note.text.isEmpty && note.ink == nil && store.pendingInk(note.id) == nil { writingText = true }
+        }
+        .accessibilityIdentifier("memo.docked")
+    }
+
+    private func finishNote() {
+        typing = false
+        link.board?.cancelCleanup()
+        store.flush()
+        if store.lastSaveOK {
+            closed = true
+            close()
         }
     }
     private var titleBar: some View {
@@ -157,15 +233,7 @@ struct PageNotePanel: View {
                     Image(systemName: "ellipsis").frame(width: 40, height: 44)
                 }
             }
-            Button("收起") {
-                typing = false
-                link.board?.cancelCleanup()
-                store.flush()
-                if store.lastSaveOK {
-                    closed = true
-                    close()
-                }
-            }.font(.subheadline.weight(.semibold)).frame(minWidth: 44, minHeight: 44)
+            Button("收起") { finishNote() }.font(.subheadline.weight(.semibold)).frame(minWidth: 44, minHeight: 44)
         }.buttonStyle(.plain).padding(.horizontal, 12)
     }
     private var typingArea: some View {
@@ -175,7 +243,7 @@ struct PageNotePanel: View {
             .font(.body)
             .overlay(alignment: .topLeading) {
                 if text.wrappedValue.isEmpty {
-                    Text("点这里打字，下方可以手写").foregroundStyle(.secondary)
+                    Text(style == .simple ? "点这里打字" : "点这里打字，下方可以手写").foregroundStyle(.secondary)
                         .padding(.top, 8).padding(.leading, 5).allowsHitTesting(false)
                 }
             }.padding(.horizontal, 10).padding(.vertical, 2)

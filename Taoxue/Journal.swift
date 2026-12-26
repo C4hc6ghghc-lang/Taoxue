@@ -102,7 +102,7 @@ struct Journal: Codable {
     mutating func celebrate(_ now: Date, calendar: Calendar) -> Bool {
         guard let range = calendar.dateInterval(of: .day, for: now),
             celebrated.map({ !calendar.isDate($0, inSameDayAs: now) }) ?? true,
-            report(range, now: now).total > Report.goal
+            elapsed(in: range, now: now) > Report.goal
         else { return false }
         celebrated = now
         return true
@@ -136,4 +136,55 @@ func duration(_ time: Double) -> String {
 func clockText(_ time: Double) -> String {
     let n = Int(max(0, time))
     return String(format: "%02d:%02d:%02d", n / 3600, n / 60 % 60, n % 60)
+}
+
+// In-app reminders and the six-hour celebration are deadlines, not a live clock.
+// Changes to pen strokes, page position and the current session's event log do not reschedule these.
+struct StudySchedule: Equatable {
+    let started: Date?
+    let reminder: Date?
+    let celebrated: Date?
+    let historyCount: Int
+    let lastRecord: UUID?
+    let lastStart: Date?
+    let lastEnd: Date?
+
+    init(_ journal: Journal) {
+        started = journal.active?.runningSince
+        reminder = journal.nextReminder
+        celebrated = journal.celebrated
+        historyCount = journal.history.count
+        lastRecord = journal.history.last?.id
+        lastStart = journal.history.last?.start
+        lastEnd = journal.history.last?.end
+    }
+}
+
+extension Journal {
+    // Chart points and reminders need elapsed seconds only. Do not walk every usage event or
+    // allocate seven reports with the full list of subjects, tasks, textbook names and pages.
+    func elapsed(in interval: DateInterval, now: Date) -> TimeInterval {
+        var total: TimeInterval = 0
+        for record in history where record.start < interval.end && (record.end ?? now) > interval.start {
+            for span in record.spans { total += span.seconds(in: interval) }
+        }
+        if let active {
+            for span in active.spans { total += span.seconds(in: interval) }
+            if let since = active.runningSince, now > since {
+                total += Span(start: since, end: now).seconds(in: interval)
+            }
+        }
+        return total
+    }
+
+    func nextCheck(after now: Date, calendar: Calendar) -> Date? {
+        guard active?.running == true, let day = calendar.dateInterval(of: .day, for: now) else { return nil }
+        var wake = day.end
+        if let reminder = nextReminder { wake = min(wake, reminder) }
+        if celebrated.map({ !calendar.isDate($0, inSameDayAs: now) }) ?? true {
+            let remaining = Report.goal - elapsed(in: day, now: now)
+            wake = min(wake, now.addingTimeInterval(max(0, remaining) + 0.25))
+        }
+        return max(wake, now.addingTimeInterval(0.1))
+    }
 }

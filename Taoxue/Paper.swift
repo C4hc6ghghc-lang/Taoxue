@@ -179,7 +179,7 @@ struct TextSheet: View {
                             Text(name).font(.custom(name, size: 16)).tag(
                                 UIFont.fontNames(forFamilyName: name).first ?? name)
                         }
-                    }
+                    }.formChoices()
                     ColorPicker("字色", selection: $item.style.color.color, supportsOpacity: false)
                     Adjust("字号", $item.style.size, 8...120)
                     Adjust("字重", $item.style.weight, -0.6...0.6)
@@ -215,8 +215,27 @@ struct TextSheet: View {
     }
 }
 struct PaperSheet: View {
+    @Environment(\.taoStyle) private var layoutStyle
+    @State private var showSizes = false
+    @State private var showStyles = false
     @Binding var paper: Paper
     @Environment(\.dismiss) var dismiss
+    private var sizeButtons: some View {
+        ForEach(SheetSize.allCases, id: \.self) { fmt in
+            Button(fmt.label) {
+                paper.format(fmt)
+                showSizes = false
+            }
+        }
+    }
+    private var styleButtons: some View {
+        ForEach(Stationery.allCases, id: \.self) { style in
+            Button(style.rawValue) {
+                paper.style(style)
+                showStyles = false
+            }
+        }
+    }
     var body: some View {
         NavigationStack {
             Form {
@@ -231,29 +250,38 @@ struct PaperSheet: View {
                             UIGraphicsPopContext()
                         }
                     }.frame(height: 160).shadow(radius: 3)
-                    Menu {
-                        ForEach(SheetSize.allCases, id: \.self) { fmt in
-                            Button(fmt.label) { paper.format(fmt) }
+                    if layoutStyle == .simple {
+                        DisclosureGroup(isExpanded: $showSizes) {
+                            InlineGrid(minimum: 126) { sizeButtons }
+                        } label: {
+                            HStack {
+                                Text("标准尺寸")
+                                Spacer()
+                                Text(paper.format?.rawValue ?? "自定义").foregroundStyle(.secondary)
+                            }
                         }
-                    } label: {
-                        HStack {
-                            Text("标准尺寸")
-                            Spacer()
-                            Text(paper.format?.label ?? "自定义")
+                        DisclosureGroup("日系与学习纸张", isExpanded: $showStyles) {
+                            InlineGrid(minimum: 103) { styleButtons }
                         }
-                    }
-                    Menu("日系与学习纸张", systemImage: "rectangle.grid.2x2") {
-                        ForEach(Stationery.allCases, id: \.self) { style in
-                            Button(style.rawValue) { paper.style(style) }
+                    } else {
+                        Menu {
+                            sizeButtons
+                        } label: {
+                            HStack {
+                                Text("标准尺寸")
+                                Spacer()
+                                Text(paper.format?.label ?? "自定义")
+                            }
                         }
+                        Menu("日系与学习纸张", systemImage: "rectangle.grid.2x2") { styleButtons }
                     }
                     Picker("信笺", selection: $paper.school) {
                         Text("基础纸").tag(nil as Campus?)
                         ForEach(Campus.allCases, id: \.self) { Text($0.rawValue).tag(Optional($0)) }
-                    }.onChange(of: paper.school) { _, new in paper.line = new?.color ?? 0x6E999C }
+                    }.formChoices().onChange(of: paper.school) { _, new in paper.line = new?.color ?? 0x6E999C }
                     Picker("纸面", selection: $paper.pattern) {
                         ForEach(Pattern.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                    }
+                    }.formChoices()
                     Adjust("页边距 mm", Binding(get: { paper.margin ?? 0 }, set: { paper.margin = $0 }), 0...24)
                     Adjust(
                         "宽度",

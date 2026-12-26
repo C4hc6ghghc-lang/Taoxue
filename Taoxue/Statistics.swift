@@ -23,7 +23,7 @@ struct TimerPanel: View {
             Form {
                 if let current = store.library.journal.active {
                     Section(current.subject.rawValue + " · " + current.task) {
-                        TimelineView(.periodic(from: .now, by: 1)) { tick in
+                        TimelineView(.animation(minimumInterval: 1, paused: !current.running)) { tick in
                             Text(clockText(current.effective(tick.date))).monospacedDigit().font(
                                 .largeTitle.bold())
                         }
@@ -36,7 +36,7 @@ struct TimerPanel: View {
                 } else {
                     Picker("学科", selection: $subject) {
                         ForEach(Subject.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                    }
+                    }.formChoices()
                     TextField("本次学习任务", text: $name)
                     Button("开始学习", systemImage: "play.fill") {
                         store.time { $0.begin(subject, task: name, at: .now) }
@@ -71,7 +71,7 @@ struct LogForm: View {
             Form {
                 Picker("学科", selection: $item.subject) {
                     ForEach(Subject.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }
+                }.formChoices()
                 TextField("任务", text: $item.task)
                 Toggle("已完成", isOn: $item.completed)
                 DatePicker("开始", selection: $start, in: ...Date.now)
@@ -118,6 +118,7 @@ struct DayPoint: Identifiable {
     var seconds: Double
 }
 struct Statistics: View {
+    @Environment(\.taoStyle) private var style
     @Environment(\.palette) private var colors
     @EnvironmentObject var store: Store
     @State private var period = 0
@@ -132,14 +133,26 @@ struct Statistics: View {
     }
     var body: some View {
         NavigationStack {
-            TimelineView(.periodic(from: .now, by: 10)) { tick in
+            TimelineView(
+                .animation(
+                    minimumInterval: store.library.journal.active?.running == true ? 10 : 60,
+                    paused: store.tab != .statistics)
+            ) { tick in
                 let now = tick.date
                 let range = calendar.dateInterval(
                     of: [Calendar.Component.day, .weekOfYear, .month][period], for: now)!
                 let stats = store.library.journal.report(range, now: now)
                 let daily = days(now)
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
+                    LazyVStack(alignment: .leading, spacing: 18) {
+                        if style == .simple {
+                            HStack(spacing: 8) {
+                                Text("学习统计").font(.largeTitle.bold()).lineLimit(1).minimumScaleFactor(0.7)
+                                Spacer()
+                                BarButton("计时", "timer") { timer = true }
+                                BarButton("补录", "square.and.pencil") { openRecord() }
+                            }
+                        }
                         Picker("统计范围", selection: $period) {
                             Text("今天").tag(0)
                             Text("本周").tag(1)
@@ -196,10 +209,11 @@ struct Statistics: View {
                     }.padding(20).frame(maxWidth: 800)
                 }
             }.background(colors.page.ignoresSafeArea()).navigationTitle("学习统计")
+                .toolbar(style == .simple ? .hidden : .automatic, for: .navigationBar)
                 .toolbar {
-                    Button("计时", systemImage: "timer") { timer = true }
-                    Button("补录") {
-                        editing = Study(subject: .math, task: "", start: Date.now.addingTimeInterval(-1800))
+                    if style == .classic {
+                        Button("计时", systemImage: "timer") { timer = true }
+                        Button("补录") { openRecord() }
                     }
                 }
                 .sheet(item: $editing) { item in LogForm(item: item) }
@@ -215,11 +229,14 @@ struct Statistics: View {
                 }
         }
     }
+    private func openRecord() {
+        editing = Study(subject: .math, task: "", start: Date.now.addingTimeInterval(-1800))
+    }
     func days(_ date: Date) -> [DayPoint] {
         (-6...0).map { offset in
             let day = calendar.date(byAdding: .day, value: offset, to: date)!
             let interval = calendar.dateInterval(of: .day, for: day)!
-            return DayPoint(id: interval.start, seconds: store.library.journal.report(interval, now: date).total)
+            return DayPoint(id: interval.start, seconds: store.library.journal.elapsed(in: interval, now: date))
         }
     }
     @ViewBuilder func charts(_ stats: Report) -> some View {

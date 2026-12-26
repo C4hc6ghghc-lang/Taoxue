@@ -172,7 +172,7 @@ struct Companion: View {
                         }
                     }
                 ) {
-                    OrangeView(state: state, visible: writing || store.tab == 2, paused: paused)
+                    OrangeView(state: state, visible: writing || store.tab == .focus, paused: paused)
                         .frame(width: 124, height: 130)
                         .overlay { Color.clear.contentShape(Rectangle()).onTapGesture { state.react() } }
                         .accessibilityLabel("小橘").accessibilityAddTraits(.isButton)

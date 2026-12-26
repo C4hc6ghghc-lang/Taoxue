@@ -110,6 +110,7 @@ private struct Sky: View {
     }
 }
 struct FocusView: View {
+    @Environment(\.taoStyle) private var style
     @Environment(\.palette) private var colors
     @EnvironmentObject var store: Store
     @State private var campus: Campus?
@@ -127,7 +128,11 @@ struct FocusView: View {
                         HStack {
                             Text("专注").font(.largeTitle.bold())
                             Spacer()
-                            Button("计时", systemImage: "timer") { timer = true }
+                            if style == .simple {
+                                BarButton("计时", "timer") { timer = true }
+                            } else {
+                                Button("计时", systemImage: "timer") { timer = true }
+                            }
                         }.padding(.top, 12)
                         ForEach(Campus.focusDestinations, id: \.self) { school in
                             Button {
@@ -161,6 +166,7 @@ struct FocusView: View {
                                 school.rawValue + school.place)
                         }
                     }.padding(.horizontal, 20).padding(.bottom).frame(maxWidth: 760)
+                        .frame(maxWidth: .infinity)
                 }
             }
             if campus == nil && store.hearts { Celebration().allowsHitTesting(false) }
@@ -169,21 +175,29 @@ struct FocusView: View {
     }
 }
 struct FocusRoom: View {
+    @Environment(\.taoStyle) private var style
+    @Environment(\.scenePhase) private var phase
+    @State private var expanded = false
     @EnvironmentObject var store: Store
     let campus: Campus
     @Binding var options: Preferences
     @Binding var timer: Bool
     var leave: () -> Void
+    private var visible: Bool { phase == .active && store.tab == .focus && !timer }
+    private var showControls: Bool { style == .simple && expanded }
+    private var hasSeconds: Bool {
+        options.clock.visible || (options.timer.visible && store.library.journal.active?.running == true)
+    }
     var body: some View {
         ZStack {
             Sky(light: options.light, weather: options.weather).animation(
                 .easeInOut(duration: 0.68), value: options.light)
             Landscape(
-                campus: campus, light: options.light, weather: options.weather, visible: store.tab == 2 && !timer
+                campus: campus, light: options.light, weather: options.weather, visible: visible && !showControls
             )
             .id(campus)
             .shadow(color: .black.opacity(0.19), radius: 18, x: 1, y: 16)
-            TimelineView(.periodic(from: .now, by: 1)) { tick in
+            TimelineView(.animation(minimumInterval: hasSeconds ? 1 : 60, paused: !visible)) { tick in
                 ZStack {
                     if options.clock.visible {
                         Floating(layout: $options.clock) {
@@ -215,7 +229,7 @@ struct FocusRoom: View {
                     }
                 }
             }
-            Companion(layout: $options.cat, writing: false, paused: timer)
+            Companion(layout: $options.cat, writing: false, paused: !visible || showControls)
             VStack {
                 HStack {
                     Button(action: leave) {
@@ -227,19 +241,57 @@ struct FocusRoom: View {
                     }.accessibilityLabel("离开" + campus.rawValue)
                     Spacer()
                     Button("计时", systemImage: "timer") { timer = true }.labelStyle(.iconOnly)
-                    optionsMenu
-                }
-                Spacer()
-                HStack(spacing: 10) {
-                    Button("书桌", systemImage: "book") { store.tab = 0 }
-                    if let recent = store.recent {
-                        Button("续写", systemImage: "pencil.tip") { store.resume(recent) }
+                    if style == .simple {
+                        Button(expanded ? "完成" : "场景") { expanded.toggle() }
+                            .buttonStyle(TaoButton(selected: expanded))
+                    } else {
+                        optionsMenu
                     }
-                    Button("资料库", systemImage: "books.vertical") { store.tab = 1 }
-                }.font(.subheadline.weight(.medium))
+                }
+                if showControls { sceneControls }
+                Spacer()
+                if style == .simple {
+                    if let recent = store.recent, !showControls {
+                        Button("继续书写", systemImage: "pencil.tip") { store.resume(recent) }
+                    }
+                } else {
+                    HStack(spacing: 10) {
+                        Button("书桌", systemImage: "book") { store.tab = .desk }
+                        if let recent = store.recent {
+                            Button("续写", systemImage: "pencil.tip") { store.resume(recent) }
+                        }
+                        Button("资料库", systemImage: "books.vertical") { store.tab = .library }
+                    }.font(.subheadline.weight(.medium))
+                }
             }.padding(.horizontal, 14).padding(.vertical, 8)
         }
     }
+    private var sceneControls: some View {
+        VStack(spacing: 5) {
+            Picker("时段", selection: $options.light) {
+                ForEach(Light.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }.pickerStyle(.segmented)
+            Picker("天气", selection: $options.weather) {
+                ForEach(Weather.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }.pickerStyle(.segmented)
+            HStack {
+                sceneToggle("时钟", $options.clock.visible)
+                sceneToggle("计时", $options.timer.visible)
+                sceneToggle("倒计时", $options.exam.visible)
+                sceneToggle("小橘", $options.cat.visible)
+            }
+        }.padding(10).surfaceFinish(radius: 18).frame(maxWidth: 475)
+    }
+    private func sceneToggle(_ title: String, _ value: Binding<Bool>) -> some View {
+        Button {
+            value.wrappedValue.toggle()
+        } label: {
+            Text(title).font(.subheadline.weight(.medium)).lineLimit(1).minimumScaleFactor(0.75)
+                .frame(maxWidth: .infinity, minHeight: 44)
+        }.buttonStyle(TaoButton(selected: value.wrappedValue, compact: true, radius: 12))
+            .accessibilityValue(value.wrappedValue ? "显示" : "隐藏")
+    }
+
     var optionsMenu: some View {
         Menu {
             Picker("时段", selection: $options.light) {

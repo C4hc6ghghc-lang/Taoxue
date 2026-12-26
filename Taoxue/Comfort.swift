@@ -93,11 +93,11 @@ struct ComfortSettings: View {
         Section("护眼显示") {
             Picker("色调", selection: $mode) {
                 ForEach(EyeStyle.allCases, id: \.self) { v in Text(v.rawValue).tag(v) }
-            }
+            }.formChoices()
             if mode != .off {
                 Picker("范围", selection: $scope) {
                     ForEach(TintZone.allCases, id: \.self) { v in Text(v.rawValue).tag(v) }
-                }
+                }.formChoices()
                 if mode == .custom { ColorPicker("自定义颜色", selection: $rgb.color, supportsOpacity: false) }
                 Adjust("强度", $amount, 0.05...0.6)
                 Text("试写  ·  学而时习之").foregroundStyle(.black).frame(maxWidth: .infinity, minHeight: 55)

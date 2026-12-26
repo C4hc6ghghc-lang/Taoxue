@@ -96,6 +96,7 @@ struct AppearanceSettings: View {
     var body: some View {
         NavigationStack {
             Form {
+                InterfaceChooser()
                 Section {
                     HStack(spacing: 13) {
                         Image(systemName: "fountainpen.tip").foregroundStyle(palette.contrast)

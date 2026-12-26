@@ -146,13 +146,13 @@ extension Store {
             intake.last = nil
             intake.notice = ""
             intake.errors = ["只收到了链接。请先下载原件，再选择用涛学打开。"]
-            tab = 1
+            tab = .library
             intake.showReceipt(store: self)
             return
         }
         intake.submit([url], store: self)
         if url.pathExtension.lowercased() != "taoxue" {
-            if frontController()?.presentingViewController == nil { tab = 1 }
+            if frontController()?.presentingViewController == nil { tab = .library }
             intake.showReceipt(store: self)
         }
     }

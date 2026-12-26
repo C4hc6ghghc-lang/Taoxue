@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 swiftc -parse Taoxue/*.swift
-sources=(Taoxue/{Journal,Preferences,Word,Storage,Models,Archive,Mesh,PetMotion,Handwriting,Interaction,Workspace,Stationery,LocalFiles}.swift)
+sources=(Taoxue/{Journal,Preferences,Word,Storage,Models,Archive,Mesh,PetMotion,Handwriting,Interaction,Workspace,Interface,Stationery,LocalFiles}.swift)
 if [[ "${1:-}" == "--stress" ]]; then
   swiftc -D CORE_TEST "${sources[@]}" Tests/WorkspaceStress/main.swift -o "$dir/stress"
   "$dir/stress"

@@ -6,6 +6,9 @@ import UniformTypeIdentifiers
 import VisionKit
 
 struct LibraryView: View {
+    @Environment(\.taoStyle) private var style
+    @State private var showImports = false
+    @State private var expanded: UUID?
     @EnvironmentObject var store: Store
     @Environment(\.palette) private var colors
     @EnvironmentObject var intake: Intake
@@ -34,58 +37,8 @@ struct LibraryView: View {
         }
     }
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            if intake.busy || preparing {
-                VStack(alignment: .leading) {
-                    Text(preparing ? "正在打开批注…" : (intake.working ? intake.activity : "正在从其他应用接收文件…")).lineLimit(1)
-                        .font(.caption)
-                    ProgressView(value: preparing ? nil : intake.fraction)
-                }.padding(.horizontal)
-            }
-            if !intake.errors.isEmpty {
-                VStack(alignment: .leading) {
-                    Text(intake.errors.prefix(2).joined(separator: "\n")).font(.footnote).foregroundStyle(.red)
-                    HStack {
-                        if intake.canRetry { Button("重试") { intake.retry(store) }.disabled(intake.working) }
-                        Button("其他导入方法") { help = true }
-                        Button("关闭") { intake.errors = [] }
-                    }.font(.caption)
-                }.padding(.horizontal)
-            }
-            if !intake.busy && !intake.available.isEmpty { pendingFiles }
-            if !intake.notice.isEmpty && !intake.working {
-                HStack {
-                    Label(intake.notice, systemImage: "checkmark.circle.fill").font(.subheadline).lineLimit(2)
-                    if let item = store.file(intake.last) {
-                        Button("打开") { if let sideReader { sideReader(item) } else { reader = item } }.font(
-                            .caption)
-                    }
-                    Spacer()
-                    Button("知道了") { intake.notice = "" }.font(.caption)
-                }.padding(.horizontal)
-            }
-            if results.isEmpty {
-                ScrollView {
-                    ContentUnavailableView {
-                        Label(
-                            filter.isEmpty && !archived ? "把资料放到这里" : "没有匹配的资料", systemImage: "tray.and.arrow.down"
-                        )
-                    } description: {
-                        Text("在「文件」中长按书本并拷贝，回到这里点「粘贴导入」。也可以直接拖入文件。")
-                    } actions: {
-                        Button("粘贴导入", systemImage: "doc.on.clipboard") { intake.paste(store) }.buttonStyle(
-                            TaoButton(selected: true))
-                        Button("文件列表空白？") { help = true }
-                    }
-                }
-            } else {
-                List {
-                    Section(archived ? "旧版收藏" : (category ?? "最近导入")) {
-                        ForEach(results) { file in row(file) }
-                    }
-                }.listStyle(.plain)
-            }
+        ZStack {
+            if style == .simple { modernLibrary } else { classicLibrary }
         }
         .scrollContentBackground(.hidden).background(colors.page.ignoresSafeArea())
         .overlay {
@@ -164,7 +117,70 @@ struct LibraryView: View {
             }
         }
     }
+    @ViewBuilder private var notices: some View {
+        if intake.busy || preparing {
+            VStack(alignment: .leading) {
+                Text(preparing ? "正在打开批注…" : (intake.working ? intake.activity : "正在从其他应用接收文件…")).lineLimit(1)
+                    .font(.caption)
+                ProgressView(value: preparing ? nil : intake.fraction)
+            }.padding(.horizontal)
+        }
+        if !intake.errors.isEmpty {
+            VStack(alignment: .leading) {
+                Text(intake.errors.prefix(2).joined(separator: "\n")).font(.footnote).foregroundStyle(.red)
+                HStack {
+                    if intake.canRetry { Button("重试") { intake.retry(store) }.disabled(intake.working) }
+                    Button("其他导入方法") { help = true }
+                    Button("关闭") { intake.errors = [] }
+                }.font(.caption)
+            }.padding(.horizontal)
+        }
+        if !intake.busy && !intake.available.isEmpty { pendingFiles }
+        if !intake.notice.isEmpty && !intake.working {
+            HStack {
+                Label(intake.notice, systemImage: "checkmark.circle.fill").font(.subheadline).lineLimit(2)
+                if let item = store.file(intake.last) {
+                    Button("打开") { if let sideReader { sideReader(item) } else { reader = item } }.font(
+                        .caption)
+                }
+                Spacer()
+                Button("知道了") { intake.notice = "" }.font(.caption)
+            }.padding(.horizontal)
+        }
+    }
+    private var emptyState: some View {
+        ContentUnavailableView {
+            Label(
+                filter.isEmpty && !archived ? "把资料放到这里" : "没有匹配的资料", systemImage: "tray.and.arrow.down"
+            )
+        } description: {
+            Text("在「文件」中长按书本并拷贝，回到这里点「粘贴导入」。也可以直接拖入文件。")
+        } actions: {
+            Button("粘贴导入", systemImage: "doc.on.clipboard") { intake.paste(store) }.buttonStyle(
+                TaoButton(selected: true))
+            Button("文件列表空白？") { help = true }
+        }
+    }
+    private var classicLibrary: some View {
+        VStack(spacing: 0) {
+            header
+            notices
+            if results.isEmpty {
+                ScrollView {
+                    emptyState
+                }
+            } else {
+                List {
+                    Section(archived ? "旧版收藏" : (category ?? "最近导入")) {
+                        ForEach(results) { file in row(file) }
+                    }
+                }.listStyle(.plain)
+            }
+        }
+    }
     private func resetFilters() {
+        showImports = false
+        expanded = nil
         archived = false
         filter = ""
         category = nil
@@ -279,6 +295,7 @@ struct LibraryView: View {
         ].compactMap { $0 }.filter { !$0.isEmpty }
         return HStack(spacing: 9) {
             Button {
+                expanded = nil
                 store.use(file.name, kind: .file)
                 if let sideReader { sideReader(file) } else { reader = file }
             } label: {
@@ -293,18 +310,30 @@ struct LibraryView: View {
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain)
             if insert == nil && file.preview.lowercased().hasSuffix(".pdf") {
-                Button("批注") { annotate(file) }.font(.footnote.weight(.medium)).disabled(preparing)
+                if style == .simple {
+                    BarButton("批注", "pencil.tip") {
+                        expanded = nil
+                        annotate(file)
+                    }.disabled(preparing)
+                } else {
+                    Button("批注") { annotate(file) }.font(.footnote.weight(.medium)).disabled(preparing)
+                }
             }
-            Menu {
-                Button("编辑资料与文件夹") { editing = file }
-                Button("重新生成预览") { Task { await intake.preview(file, store: store) } }
-                Button("隔空投送资料") { store.sendMaterial(file) }
-                Button("分享原件") { store.presentShare([Disk.url(file.file)]) }
-                if insert == nil { Button("删除", systemImage: "trash", role: .destructive) { deleting = file } }
-            } label: {
-                Image(systemName: "ellipsis.circle").font(.title3).frame(width: 30, height: 40)
+            if style == .simple {
+                BarButton(
+                    expanded == file.id ? "收起" : "整理", expanded == file.id ? "chevron.up" : "slider.horizontal.3",
+                    selected: expanded == file.id
+                ) {
+                    showImports = false
+                    expanded = expanded == file.id ? nil : file.id
+                }.accessibilityLabel((expanded == file.id ? "收起" : "整理") + "《" + file.name + "》")
+            } else {
+                Menu {
+                    fileCommands(file)
+                } label: {
+                    Image(systemName: "ellipsis.circle").font(.title3).frame(width: 30, height: 40)
+                }.buttonStyle(.borderless)
             }
-            .buttonStyle(.borderless)
         }.padding(.vertical, 6).listRowBackground(Color.clear)
     }
     private func annotate(_ file: Material) {
@@ -623,4 +652,166 @@ struct CropPage: View {
         }.padding()
     }
     @State private var pixelRegion = CGRect.zero
+}
+
+extension LibraryView {
+    fileprivate var modernLibrary: some View {
+        GeometryReader { space in
+            let wide = space.size.width >= 648
+            let entries = results
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 8) {
+                        Text("资料库").font(space.size.width < 365 ? .title2.bold() : .largeTitle.bold())
+                            .lineLimit(1).minimumScaleFactor(0.75)
+                        Spacer(minLength: 0)
+                        BarButton(
+                            showImports ? "收起" : "导入方式", showImports ? "chevron.up" : "square.and.arrow.down",
+                            selected: showImports
+                        ) {
+                            expanded = nil
+                            showImports.toggle()
+                        }
+                        Button("导入", systemImage: "plus") {
+                            showImports = false
+                            openPicker(.copy)
+                        }.buttonStyle(TaoButton(selected: true)).font(.subheadline.bold())
+                    }.padding(.top, wide ? 22 : 12)
+                    if showImports {
+                        InlineGrid(minimum: 114) {
+                            Button("直接打开", systemImage: "doc") {
+                                showImports = false
+                                openPicker(.open)
+                            }
+                            Button("导入文件夹", systemImage: "folder") {
+                                showImports = false
+                                openPicker(.directory)
+                            }
+                            PhotosPicker(selection: $photo, matching: .images) {
+                                Label("相册", systemImage: "photo")
+                            }
+                            if VNDocumentCameraViewController.isSupported {
+                                Button("扫描", systemImage: "doc.viewfinder") {
+                                    showImports = false
+                                    scanning = true
+                                }
+                            }
+                            if insert == nil {
+                                Button("恢复备份", systemImage: "externaldrive") {
+                                    showImports = false
+                                    restoring = true
+                                }
+                            }
+                            if archived || store.library.files.contains(where: { $0.archived }) {
+                                Button(archived ? "全部资料" : "旧版收藏", systemImage: "archivebox") {
+                                    showImports = false
+                                    archived.toggle()
+                                    category = nil
+                                    filter = ""
+                                }
+                            }
+                        }.padding(.bottom, 4)
+                    }
+                    HStack {
+                        Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                        TextField("搜索资料和标签", text: $filter)
+                        if !filter.isEmpty {
+                            Button {
+                                filter = ""
+                            } label: {
+                                Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
+                            }.buttonStyle(.plain).accessibilityLabel("清除搜索")
+                        }
+                    }.padding(.horizontal, 13).frame(minHeight: 46)
+                        .background(colors.ink.opacity(0.05), in: RoundedRectangle(cornerRadius: 15))
+                    HStack(spacing: 1) {
+                        importShortcut("粘贴导入", "doc.on.clipboard", wide) { intake.paste(store) }
+                        Divider()
+                        importShortcut("收取本机文件", "tray", wide) { intake.submit([intake.folder], store: store) }
+                        Divider()
+                        importShortcut("百度网盘 · 夸克", "icloud.and.arrow.down", wide) { help = true }
+                    }.frame(height: wide ? 52 : 61).surfaceFinish(radius: 19)
+                    notices
+                    if !folders.isEmpty {
+                        ChoiceStrip(choices: [nil] + folders.map(Optional.some), selection: $category) {
+                            $0 ?? "全部文件夹"
+                        }
+                    }
+                    HStack {
+                        Text(archived ? "旧版收藏" : (category ?? "最近导入")).font(.headline)
+                        Text(String(entries.count)).monospacedDigit().foregroundStyle(.secondary)
+                        Spacer()
+                        if archived || !filter.isEmpty || category != nil {
+                            Button("查看全部") { resetFilters() }.buttonStyle(.plain).font(.subheadline).frame(
+                                minHeight: 44)
+                        }
+                    }.padding(.top, 6)
+                    if entries.isEmpty {
+                        emptyState
+                    } else {
+                        ForEach(entries) { file in
+                            VStack(spacing: 8) {
+                                row(file)
+                                if expanded == file.id {
+                                    InlineGrid(minimum: 114) { fileCommands(file) }.padding(.bottom, 8)
+                                }
+                                Divider()
+                            }
+                        }
+                    }
+                }
+                .frame(maxWidth: 1060).padding(.horizontal, wide ? 32 : (space.size.width < 400 ? 12 : 19))
+                .padding(.bottom, 28).frame(maxWidth: .infinity)
+            }.scrollDismissesKeyboard(.interactively)
+                .onChange(of: filter) { _, _ in expanded = nil }
+                .onChange(of: category) { _, _ in expanded = nil }
+        }
+    }
+
+    fileprivate var folders: [String] {
+        Set(store.library.files.map(\.category)).filter { !$0.isEmpty }.sorted()
+    }
+
+    fileprivate func importShortcut(
+        _ title: String, _ symbol: String, _ wide: Bool, _ action: @escaping () -> Void
+    ) -> some View {
+        let layout = wide ? AnyLayout(HStackLayout(spacing: 7)) : AnyLayout(VStackLayout(spacing: 5))
+        return Button {
+            showImports = false
+            action()
+        } label: {
+            layout {
+                Image(systemName: symbol).font(.system(size: 17, weight: .medium))
+                Text(title).font(wide ? .subheadline.weight(.medium) : .caption.weight(.medium)).lineLimit(1)
+                    .minimumScaleFactor(0.72)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+
+    @ViewBuilder fileprivate func fileCommands(_ file: Material) -> some View {
+        Button("资料与文件夹", systemImage: "folder") {
+            expanded = nil
+            editing = file
+        }
+        Button("重建预览", systemImage: "arrow.clockwise") {
+            expanded = nil
+            Task { await intake.preview(file, store: store) }
+        }
+        Button("隔空投送", systemImage: "airplayaudio") {
+            expanded = nil
+            store.sendMaterial(file)
+        }
+        Button("分享原件", systemImage: "square.and.arrow.up") {
+            expanded = nil
+            store.presentShare([Disk.url(file.file)])
+        }
+        if insert == nil {
+            Button("删除", systemImage: "trash", role: .destructive) {
+                expanded = nil
+                deleting = file
+            }
+        }
+    }
 }

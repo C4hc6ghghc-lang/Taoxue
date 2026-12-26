@@ -340,6 +340,7 @@ import UniformTypeIdentifiers
 }
 
 struct ImportHelp: View {
+    @Environment(\.taoStyle) private var style
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject var store: Store
     @EnvironmentObject var intake: Intake
@@ -364,7 +365,10 @@ struct ImportHelp: View {
                 }
                 Section("系统文件列表空白") {
                     Text("点左上角 × 退出。单独打开苹果「文件」，长按书本选「拷贝」。回到涛学资料库，点「粘贴导入」，按提示允许粘贴。")
-                    Text("也可在 iPad 分屏时把书拖到资料库。整批收取请从「…」选「导入文件夹」，进入要收取的目录后点「打开」。")
+                    Text(
+                        style == .simple
+                            ? "也可在 iPad 分屏时把书拖到资料库。点「导入方式」中的「导入文件夹」，进入要收取的目录后点「打开」。"
+                            : "也可在 iPad 分屏时把书拖到资料库。整批收取请从「…」选「导入文件夹」，进入要收取的目录后点「打开」。")
                 }
                 Section("保存在这台设备") {
                     Text("「收取本机文件」会复制涛学文件夹顶层的文件。会跳过名称、大小和修改时间都没变化的普通资料。要重新导入单个文件，请点「导入」。确认能打开后可自行清理收件目录。")

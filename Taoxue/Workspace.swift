@@ -146,11 +146,12 @@ struct DeskGeometry {
     var axis: CGFloat { stacked ? size.height : size.width }
     var gap: CGFloat { min(22, axis / 12) }
     var space: CGFloat { max(0, axis - (layout.open ? (double ? gap * 2 : gap) : 0)) }
-    init(size: CGSize, layout: Workspace, tablet: Bool) {
+    init(size: CGSize, layout: Workspace, tablet: Bool, keepNarrowStack: Bool = false) {
         self.size = size
         self.layout = layout
         wide = tablet && size.width >= 880
-        stacked = size.width < 525 && size.height > size.width
+        // A docked memo or a command group changes height without changing device orientation.
+        stacked = size.width < 525 && (keepNarrowStack || size.height > size.width)
     }
     private var lower: CGFloat { min(double ? 0.285 : 0.42, max(0.18, 184 / max(space, 1))) }
     private var centerMin: CGFloat { min(0.41, max(0.29, 258 / max(space, 1))) }
