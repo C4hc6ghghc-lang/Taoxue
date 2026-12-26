@@ -4,7 +4,13 @@ cd "$(dirname "$0")/.."
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 swiftc -parse Taoxue/*.swift
-swiftc -D CORE_TEST Taoxue/{Journal,Preferences,Word,Storage,Models,Archive,Mesh,PetMotion,Handwriting,Interaction,Workspace,Stationery,LocalFiles}.swift Tests/main.swift -o "$dir/core"
+sources=(Taoxue/{Journal,Preferences,Word,Storage,Models,Archive,Mesh,PetMotion,Handwriting,Interaction,Workspace,Stationery,LocalFiles}.swift)
+if [[ "${1:-}" == "--stress" ]]; then
+  swiftc -D CORE_TEST "${sources[@]}" Tests/WorkspaceStress/main.swift -o "$dir/stress"
+  "$dir/stress"
+  exit 0
+fi
+swiftc -D CORE_TEST "${sources[@]}" Tests/main.swift -o "$dir/core"
 "$dir/core" Taoxue/Assets.xcassets/fd.imageset/fd.jpg "$dir/notes.docx"
 python3 - "$dir/notes.docx" <<'PY'
 from zipfile import ZipFile
