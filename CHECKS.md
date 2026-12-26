@@ -1,3 +1,45 @@
+# 涛学 1.7（16）验证
+
+[安装指引](README.md)　·　[四页上手图解](docs/1.7/TX17-guide.pdf)　·　[构建与检查日志](https://github.com/C4hc6ghghc-lang/Taoxue/actions/runs/51932007376)　·　[代码版本 23e8867](https://github.com/C4hc6ghghc-lang/Taoxue/commit/23e88677a5a0576e14415754bf22feb98895c635)
+
+## 模拟器截图
+
+以下截图来自运行中的 iOS 模拟器。笔记和教材均为测试样本。横屏图是给编辑器设置横屏尺寸后，在 iPad 模拟器中截取的画面。
+
+| 功能 | iPad Air 11 英寸 M3 | iPhone 17 |
+| --- | --- | --- |
+| 书桌 | [侧栏](docs/1.7/iPad.png) | [底栏](docs/1.7/iPhone-17.png) |
+| 外观 | [切换布局](docs/1.7/iPad-layout.png) | [切换布局](docs/1.7/iPhone-17-layout.png) |
+| 资料库 | [文件与导入](docs/1.7/iPad-library.png) | [文件与导入](docs/1.7/iPhone-17-library.png) |
+| 整理资料 | [就地展开](docs/1.7/iPad-actions.png) | [就地展开](docs/1.7/iPhone-17-actions.png) |
+| 工具 | [书写](docs/1.7/iPad-workspace-tools.png) · [页面](docs/1.7/iPad-workspace-page.png) | [书写](docs/1.7/iPhone-17-workspace-tools.png) · [页面](docs/1.7/iPhone-17-workspace-page.png) |
+| 批注与演算 | [双栏](docs/1.7/iPad-workspace-paired.png) · [三栏](docs/1.7/iPad-workspace-triple.png) | [上下分栏](docs/1.7/iPhone-17-workspace-paired.png) |
+| 简约布局 | [分栏操作](docs/1.7/iPad-workspace-commands.png) | [分栏操作](docs/1.7/iPhone-17-workspace-commands.png) |
+| 经典布局 | [旧版工具栏](docs/1.7/iPad-workspace-classic.png) | [旧版工具栏](docs/1.7/iPhone-17-workspace-classic.png) |
+| 本页笔记 | [打字与手写](docs/1.7/iPad-workspace-note.png) | [手写与文字切换](docs/1.7/iPhone-17-workspace-note.png) |
+
+![在工具栏下方展开分栏操作](docs/1.7/iPad-workspace-commands.png)
+![教材和两侧草稿](docs/1.7/iPad-workspace-triple.png)
+![教材下方的独立笔记](docs/1.7/iPad-workspace-note.png)
+
+## 验证结果
+
+- 两台模拟器先安装 1.6（14，2df87bf）并写入测试资料。保留应用数据，安装 1.7 调试版，读回最近打开的笔记、两条 PencilKit 笔迹、PDF 和指向第 2 页的图钉。
+- 用两页自制数学 PDF 交替组成 1,216 页批注本。测试跳至末页、第 156 页与 157 页连续显示、调整分栏比例与换位、独立缩放、草稿收起重开、本页文字及手写笔记、撤销和持久化。另检查每个笔具图标可用、打开本页笔记能看见原有笔迹。iPad 另测双侧同时显示。
+- 在双栏编辑器运行时切换「简约 → 经典 → 简约」，检查实际偏好值、同一页和同一草稿、滚动视图及撤销对象身份、笔迹数量和笔记内容。测试驱动直接设置程序状态并检查视图，未自动模拟每一次手指点击。
+- 用约 315.2 MB 的合成 PDF 检查收件、重复收取和重新读取。体积主要来自嵌入的测试文件。另测导入失败隔离、预览、批注导出、打印尺寸和 iPad 系统文件选择器呈现。
+- 本地和 Xcode 各通过 102 项核心检查，运行命令为 <code>bash ci/core.sh</code>。新增导航映射、操作区切换、窄屏布局、暂停与跨午夜计时、六小时庆祝和统计一致性测试。
+- 本地运行 <code>bash ci/core.sh --stress</code>，对 1,216 页索引和两张 3000 × 3000 草稿进行 72 轮写入替换、移动与恢复，核对 288 份模拟笔迹内容，收尾没有残留临时文件。该项使用模拟字节流，PencilKit 另在模拟器里验证。
+- 用 <code>bash ci/core.sh --calendar</code> 验证四个时区各 365 天的暂停、跨天和六小时庆祝时间。共比对 4,380 组按日、周、月统计的学习时长，精简计算与完整报告一致。
+
+## 分发与限制
+
+原始应用为 Xcode 生成的未签名 arm64 真机包。与 1.6 的原始应用配置相比，共核对 36 项，仅版本和构建号变化。应用标识保持 <code>com.taoxue.study</code>。TX17.ipa 使用兼容 ZIP 格式，包内文件均与本次构建原件逐字节比对，已用 unzip、MiniZip 和 libarchive 验证。另从私有分支重新下载 ZIP，核对其中只有同一份 IPA。
+
+- TX17.ipa 共 21,755,859 字节，SHA-256 为 <code>45546ad915746d4201643deec009f407b4151da72ade100fda38898e3c9100bb</code>。
+- 重新签名后大小及校验值会改变。闪签的实际应用标识、签名团队和真机覆盖结果无法从未签名包确认。
+- 模拟器无法验证第三方笔的防误触、自动旋转手感、连续书写耗电和发热，也没有登录真实网盘。计时器改为按下一次事件唤醒，未对真机节电比例作估计。
+
 # 涛学 1.6 验证
 
 [构建 14 和检查日志](https://github.com/C4hc6ghghc-lang/Taoxue/actions/runs/51900560430)　·　[代码版本 2df87bf](https://github.com/C4hc6ghghc-lang/Taoxue/commit/2df87bf7ab7c7be24bd16f9d7a87cabf76be9c70)
