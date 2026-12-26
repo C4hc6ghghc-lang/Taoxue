@@ -4,7 +4,7 @@
     import SwiftUI
 
     extension Store {
-        // Only used by the simulator after the 1.6 upgrade check. Keep the old PDF untouched.
+        // Only used by the simulator after the 1.7 upgrade check. Keep the old PDF untouched.
         func studyFixture() -> Material {
             let size = CGRect(x: 0, y: 0, width: 530, height: 740)
             let data = UIGraphicsPDFRenderer(bounds: size).pdfData { context in
@@ -197,6 +197,99 @@
             activate(.main)
             await settle(250)
         }
+        @MainActor private func checkNoteSpace(_ card: Board, window: UIWindow, id: UUID) async {
+            let old = card.bounds.height
+            let history = card.ink.undoManager
+            noteSpace.dragFraction = 0.72
+            await settle(350)
+            precondition(card.bounds.height > old + 30, "dragging the upper edge should make room to write")
+            let enlarged = card.bounds.height
+            snapshot("note-tall")
+            noteSpace.full = true
+            await settle(400)
+            precondition(card.bounds.height > enlarged && noteBoard(in: window, matching: id) === card)
+            precondition(card.ink.undoManager === history && card.ink.drawing.strokes.count == 1)
+            snapshot("note-full")
+            noteSpace.full = false
+            await settle(380)
+            precondition(abs(card.bounds.height - enlarged) < 2 && card.ink.undoManager === history)
+            card.undoInk(redo: true)
+            await settle(150)
+            precondition(card.ink.drawing.strokes.count == 2)
+            card.undoInk()
+            await settle(170)
+            precondition(card.ink.drawing.strokes.count == 1)
+            noteSpace.dragFraction = nil
+            await settle(300)
+        }
+
+        @MainActor private func checkReadingSpace(_ board: Board, main: PaperScroll) async {
+            let saved = desk
+            let history = board.ink.undoManager
+            let old = board.flow!.bounds.size
+            let n = book.current
+            isolate(.first)
+            await settle(440)
+            precondition(solo == .first && firstLink.board === board && link.board?.flow === main)
+            let enlarged = board.flow!.bounds.size
+            precondition(enlarged.width > old.width + 30 || enlarged.height > old.height + 30)
+            snapshot("solo")
+            quietWriting = true
+            await settle(420)
+            precondition(board.flow!.bounds.height > enlarged.height)
+            snapshot("quiet")
+            quietWriting = false
+            isolate(.first)
+            await settle(470)
+            precondition(solo == nil && desk == saved && book.current == n && firstLink.board === board)
+            precondition(board.ink.undoManager === history && board.ink.drawing.strokes.count == 1)
+            precondition(
+                abs(board.flow!.bounds.width - old.width) < 2 && abs(board.flow!.bounds.height - old.height) < 2)
+        }
+
+        @MainActor private func checkLargePaper(_ board: Board) async {
+            guard let scroll = board.flow else { fatalError("missing flow") }
+            isolate(.second)
+            await settle()
+            board.zoomToWrite()
+            await settle()
+            precondition(board.ink.zoomScale >= 0.99 && board.ink.zoomScale <= 1.02)
+            scroll.contentOffset = CGPoint(x: 0, y: 30)
+            await settle(430)
+            snapshot("detail")
+            let manager = board.ink.undoManager
+            for ratio: CGFloat in [1.2, 0.82, 1.45] {
+                scroll.setZoomScale((3000.0 / 794.0) * ratio, animated: false)
+                for amount: CGFloat in [0, 0.42, 0.91] {
+                    scroll.contentOffset = CGPoint(
+                        x: max(0, scroll.contentSize.width - scroll.bounds.width) * amount,
+                        y: max(0, scroll.contentSize.height - scroll.bounds.height) * amount)
+                    await settle(75)
+                    guard let pane = board.paperWindow else { fatalError("no visible window") }
+                    let actual = board.ink.zoomScale
+                    precondition(abs(actual - pane.scale) < 0.002, "ink zoom \(actual) expected \(pane.scale)")
+                    precondition(
+                        abs(board.ink.contentOffset.x - pane.offset.x) < 1.1
+                            && abs(board.ink.contentOffset.y - pane.offset.y) < 1.1, "page and pen offset")
+                    let d = board.window!.screen.scale
+                    precondition(abs(board.backdrop.rasterDensity - actual * d) < 0.025, "display scale mismatch")
+                    let peak = (board.bounds.width * d + 1800) * (board.bounds.height * d + 1800)
+                    precondition(board.backdrop.renderedPixels > 0 && board.backdrop.renderedPixels <= peak)
+                    let x = scroll.bounds.midX
+                    let y = scroll.bounds.midY
+                    let mapped = scroll.convert(CGPoint(x: x, y: y), to: board.backdrop)
+                    let intended = CGPoint(
+                        x: (x - 3 * scroll.zoomScale) / actual, y: (y - 3 * scroll.zoomScale) / actual)
+                    precondition(
+                        abs(mapped.x - intended.x) < 1.4 && abs(mapped.y - intended.y) < 1.4, "ink registration")
+                    precondition(board.ink.undoManager === manager && board.ink.drawing.strokes.count == 2)
+                }
+            }
+            scroll.fitWidth()
+            isolate(.second)
+            await settle()
+        }
+
         @MainActor func testSpread() async {
             guard let flow = link.board?.flow, book.pages.count == 1216 else { fatalError("No flow") }
             if tablet { precondition(allowsTwo, "iPad must exercise a wide layout") }
@@ -210,6 +303,19 @@
             await settle()
             precondition(book.current == 155 && link.board?.backdrop.page.id == leaf.id, "page 156")
             let at156 = PageAddress(book)
+            flow.zoomForWriting()
+            flow.jump(155)
+            flow.contentOffset.x = 0
+            for _ in 0..<40 {
+                if let board = link.board, board.backdrop.detailCount > 0 { break }
+                await settle(100)
+            }
+            precondition((link.board?.backdrop.detailCount ?? 0) > 0, "PDF detail is missing")
+            await settle(350)
+            snapshot("textbook")
+            flow.fitWidth()
+            flow.jump(155)
+            await settle()
             let note = PageMemo()
             store.saveMemoText("易错点：先看清是导函数图像。横轴上方递增，下方递减，过零点后还要看有没有变号。", id: note.id, at: at156)
             store.stageMemo(one, id: note.id, at: at156)
@@ -232,6 +338,7 @@
             precondition(
                 card.bounds.intersects(visibleInk), "memo opens on blank area: \(visibleInk) vs \(card.bounds)")
             snapshot("note")
+            await checkNoteSpace(card, window: window, id: note.id)
             flow.jump(156)
             await settle()
             precondition(memo == nil && leaf.memo == nil, "a note must stay on its own page")
@@ -287,6 +394,7 @@
             precondition(right.ink.drawing.strokes.count == 1, "swap reused the same draft")
             precondition(abs(restored.contentOffset.y) < 1, "fit width should show the draft header")
             snapshot("paired")
+            await checkReadingSpace(right, main: showing)
             await verifyLayouts(on: showing, draft: right, page: at156)
             let strip = PageStrip(book.pages)
             showing.contentOffset.y = strip.tops[156] * showing.zoomScale - showing.bounds.height * 0.52
@@ -298,7 +406,14 @@
                 desk.first == original.id && firstLink.board?.ink.drawing.strokes.count == 1,
                 "manual draft switch only")
             showing.jump(155)
-            let second = Book(name: "随堂演算", pages: [Leaf(paper: Paper(pattern: .ruledDots, step: 33))])
+            let grid = Paper(width: 3000, height: 3000, pattern: .grid, step: 28)
+            let title = Element(
+                kind: .text, value: "例 1    单调区间", x: 42, y: 63, width: 314, height: 44,
+                style: Typography(size: 24, bold: true))
+            let steps = Element(
+                kind: .text, value: "f ′(x) = x² − 1\n\n令  f ′(x) = 0，得  x = ±1。\n\n把数轴分成三个区间，\n分别判断导数的正负。", x: 42,
+                y: 119, width: 328, height: 202, style: Typography(size: 18))
+            let second = Book(name: "随堂演算", pages: [Leaf(paper: grid, objects: [title, steps])])
             attachDraft(second, new: true, left: true, request: DraftRequest(slot: .second, beside: true))
             await settle(550)
             guard let extra = secondLink.board else { fatalError("New linked draft missing") }
@@ -314,6 +429,7 @@
             showDraft()
             await settle(500)
             precondition(desk.both && secondLink.board?.ink.drawing.strokes.count == 2, "restore two sides")
+            await checkLargePaper(secondLink.board!)
             checkpoint()
             let persisted = try! Disk.load()
             let sheet = persisted.books.first { $0.id == original.id }!

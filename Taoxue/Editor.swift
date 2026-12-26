@@ -22,6 +22,10 @@ struct Editor: View {
     @State var writingSize = CGSize.zero
     @State var draftRequest: DraftRequest?
     @State var memo: PageAddress?
+    @State var noteSpace = NoteSpace()
+    @AppStorage("memo.dock.fraction") var noteFraction = 0.45
+    @State var quietWriting = false
+    @State var solo: DeskSlot?
     @State var editPaper: PageAddress?
     @State var clear: PageAddress?
     @State var directory: DeskSlot?
@@ -70,12 +74,12 @@ struct Editor: View {
             GeometryReader { workspace in
                 let paneSize = max(286, min(workspace.size.width - 340, workspace.size.width * paneWidth))
                 HStack(spacing: 0) {
-                    if library && useSidebar && style == .simple {
+                    if library && useSidebar && !(memo != nil && noteSpace.full) && style == .simple {
                         pane.frame(width: paneSize)
                         paneDivider(total: workspace.size.width)
                     }
                     writingArea
-                    if library && useSidebar && style == .classic {
+                    if library && useSidebar && !(memo != nil && noteSpace.full) && style == .classic {
                         paneDivider(total: workspace.size.width)
                         pane.frame(width: paneSize)
                     }
@@ -151,7 +155,13 @@ struct Editor: View {
             .onChange(of: leaf.id) { _, next in
                 if let memo, memo.bookID == book.id && memo.id != next { self.memo = nil }
             }
+            .onChange(of: memo?.id) { _, _ in
+                noteSpace = NoteSpace()
+                if memo != nil { tray.close() }
+            }
             .onChange(of: style) { _, _ in
+                quietWriting = false
+                solo = nil
                 tray.close()
                 startWidth = nil
                 checkpoint()
@@ -167,18 +177,29 @@ struct Editor: View {
 
     var writingArea: some View {
         GeometryReader { box in
+            let full = memo != nil && noteSpace.full
             VStack(spacing: 0) {
                 editorBar(width: box.size.width, height: box.size.height)
-                Divider()
+                    .frame(height: full ? 0 : nil).clipped().opacity(full ? 0 : 1)
+                    .allowsHitTesting(!full).accessibilityHidden(full)
+                if !full { Divider() }
                 GeometryReader { area in
                     let dock = memo != nil && style == .simple
-                    let reserved = dock ? LayoutRules.noteHeight(available: area.size.height) : 0
-                    let pageSize = CGSize(width: area.size.width, height: max(0, area.size.height - reserved))
+                    let reserved =
+                        dock
+                        ? noteSpace.height(area.size.height, saved: noteFraction, stacked: stacked && desk.open)
+                        : 0
+                    let writingHeight = full ? area.size.height : max(1, area.size.height - reserved)
+                    let pageSize = CGSize(width: area.size.width, height: writingHeight)
                     ZStack(alignment: .bottom) {
                         stage(in: pageSize).frame(maxHeight: .infinity, alignment: .top)
+                            .allowsHitTesting(!full).accessibilityHidden(full)
                         if let memo {
                             let available = dock ? CGSize(width: area.size.width, height: reserved) : area.size
-                            PageNotePanel(address: memo, initialTools: tools, available: available) {
+                            PageNotePanel(
+                                address: memo, initialTools: tools, available: available,
+                                totalHeight: area.size.height, space: $noteSpace, savedFraction: $noteFraction
+                            ) {
                                 self.memo = nil
                             }.id(memo.id)
                         }
@@ -262,6 +283,7 @@ struct Editor: View {
         store.flush()
     }
     func toggleNote() {
+        if solo != nil && solo != .main { solo = nil }
         tray.close()
         let target = PageAddress(book)
         if memo?.id == target.id {
@@ -280,6 +302,7 @@ struct Editor: View {
     func choose(_ mode: Instrument) {
         tray.close()
         if mode.canWrite { lastWriter = mode }
+        if mode == .size || mode == .select { quietWriting = false }
         for slot in DeskSlot.allCases {
             let owner = linkFor(slot)
             owner.board?.finishText()

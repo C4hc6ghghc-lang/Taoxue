@@ -296,6 +296,9 @@ struct LibraryView: View {
             ext, file.pageCount.map { "\($0) 页" }, file.byteCount.map { LocalFiles.human($0) }, file.category,
             file.tags,
         ].compactMap { $0 }.filter { !$0.isEmpty }
+        let progress =
+            style == .simple && insert == nil
+            ? store.library.books.first { $0.source == file.id && !$0.archived } : nil
         return HStack(spacing: 9) {
             Button {
                 expanded = nil
@@ -308,13 +311,19 @@ struct LibraryView: View {
                         Text(file.name).font(.body.weight(.medium)).lineLimit(2)
                         Text(details.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
                             .lineLimit(2)
+                        if let progress {
+                            HStack(spacing: 5) {
+                                Image(systemName: "bookmark.fill").font(.system(size: 10))
+                                Text("上次批注到第 \(progress.current + 1) 页")
+                            }.font(.caption.weight(.medium)).foregroundStyle(colors.ink.opacity(0.78)).lineLimit(1)
+                        }
                         if let warning = file.warning { Text(warning).font(.caption).foregroundStyle(.secondary) }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain)
             if insert == nil && file.preview.lowercased().hasSuffix(".pdf") {
                 if style == .simple {
-                    BarButton("批注", "pencil.tip") {
+                    BarButton(progress == nil ? "批注" : "续写", "pencil.tip") {
                         expanded = nil
                         annotate(file)
                     }.disabled(preparing)

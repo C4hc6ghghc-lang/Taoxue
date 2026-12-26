@@ -59,11 +59,13 @@ extension Editor {
             if desk.visible(.first, wide: frames.wide), let first = bindingFor(.first) {
                 paneContent(.first, first, in: frames).id(first.wrappedValue.id)
                 DeskDivider(geometry: frames, slot: .first, changed: setWidths)
+                    .opacity(solo == nil ? 1 : 0).allowsHitTesting(solo == nil).accessibilityHidden(solo != nil)
                     .placed(in: frames.separator(.first))
             }
             if desk.visible(.second, wide: frames.wide), let second = bindingFor(.second) {
                 paneContent(.second, second, in: frames).id(second.wrappedValue.id)
                 DeskDivider(geometry: frames, slot: .second, changed: setWidths)
+                    .opacity(solo == nil ? 1 : 0).allowsHitTesting(solo == nil).accessibilityHidden(solo != nil)
                     .placed(in: frames.separator(.second))
             }
         }
@@ -73,17 +75,19 @@ extension Editor {
         .onChange(of: size, initial: true) { _, now in
             if writingSize != now { writingSize = now }
             if !desk.visible(focus, wide: frames.wide) { focus = .main }
+            if let solo, !desk.visible(solo, wide: frames.wide) { self.solo = nil }
         }
     }
     private func paneContent(_ slot: DeskSlot, _ binding: Binding<Book>, in frames: DeskGeometry) -> some View {
         let value = binding.wrappedValue
-        let frame = frames.frame(slot)
+        let hidden = solo != nil && solo != slot
+        let frame = solo == slot ? CGRect(origin: .zero, size: frames.size) : frames.frame(slot)
         let owner = linkFor(slot)
         let main = slot == .main
         let isActive = active == slot
         let useFlow = main ? scrolling : true
         return VStack(spacing: 0) {
-            if desk.open {
+            if desk.open && !quietWriting {
                 paneHeader(slot, value, active: isActive, width: frame.width)
                 Divider()
             }
@@ -113,10 +117,19 @@ extension Editor {
                             || appearance || memo != nil || tray.category != nil)
                 }
             }
-        }.clipped().placed(in: frame)
+        }.clipped()
+            .overlay(alignment: .top) {
+                if quietWriting && desk.open && isActive && solo == nil {
+                    Capsule().fill(colors.accent.opacity(0.7)).frame(width: 32, height: 2)
+                        .allowsHitTesting(false)
+                }
+            }
+            .opacity(hidden ? 0 : 1).allowsHitTesting(!hidden).accessibilityHidden(hidden)
+            .placed(in: frame)
     }
     func paneHeader(_ slot: DeskSlot, _ target: Book, active: Bool, width: CGFloat) -> some View {
         let main = slot == .main
+        let simple = style == .simple
         let label = main ? (book.source == nil ? "正文" : "资料") : "草稿"
         let name = target.name.replacingOccurrences(of: " · 批注", with: "")
         return HStack(spacing: 2) {
@@ -133,14 +146,14 @@ extension Editor {
                 .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
                 .contentShape(Rectangle())
             }.accessibilityLabel("选择\(label)《\(name)》").accessibilityAddTraits(active ? .isSelected : [])
-            if !main && width >= 296 {
+            if !main && width >= (simple ? 345 : 296) {
                 JumpField(index: target.current, count: target.pages.count) { jump(slot, by: $0 - target.current) }
-            } else if main || width >= 220 {
+            } else if (!simple && main) || width >= 268 {
                 Button("第 \(target.current+1) 页") { catalog(slot) }
                     .font(.caption.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
                     .frame(minHeight: 40)
             }
-            if !main && width >= 370 {
+            if !main && width >= (simple ? 418 : 370) {
                 Button {
                     addPage(slot)
                 } label: {
@@ -148,7 +161,19 @@ extension Editor {
                 }
                 .accessibilityLabel("加一页草稿")
             }
-            if style == .simple {
+            if simple {
+                Button {
+                    isolate(slot)
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(
+                            systemName: solo == slot
+                                ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                        if width >= 472 { Text(solo == slot ? "还原" : "放大").font(.caption.weight(.medium)) }
+                    }
+                    .font(.system(size: 14, weight: .medium)).frame(minWidth: 40, minHeight: 40).contentShape(
+                        Rectangle())
+                }.accessibilityLabel(solo == slot ? "还原分栏" : "单独放大" + label)
                 Button {
                     activate(slot)
                     tray.toggle(.page, on: slot)
@@ -183,7 +208,7 @@ extension Editor {
                     Image(systemName: "ellipsis").frame(width: 38, height: 40).contentShape(Rectangle())
                 }.accessibilityLabel("\(label)页面操作")
             }
-            if !main {
+            if !main && (solo == nil || !simple) {
                 Button {
                     hide(slot)
                 } label: {

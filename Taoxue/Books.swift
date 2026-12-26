@@ -504,7 +504,7 @@ extension BookShelf {
         GeometryReader { space in
             let wide = space.size.width >= 648
             ScrollView {
-                VStack(alignment: .leading, spacing: wide ? 25 : 18) {
+                VStack(alignment: .leading, spacing: wide ? 20 : 13) {
                     HStack(spacing: 9) {
                         VStack(alignment: .leading, spacing: 3) {
                             Text("书桌").font(.largeTitle.bold()).lineLimit(1)
@@ -616,37 +616,44 @@ extension BookShelf {
         return Button {
             if let last { opened = last } else { newBook() }
         } label: {
-            ZStack(alignment: .leading) {
-                Contours().stroke(colors.contrast.opacity(0.25), lineWidth: 0.75)
-                    .mask(
-                        LinearGradient(
-                            colors: [.clear, .clear, .black], startPoint: .leading, endPoint: .trailing))
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack {
-                        Label(
-                            last == nil ? "开始书写" : "继续上次书写",
-                            systemImage: last == nil ? "pencil" : "bookmark.fill"
-                        )
-                        .font(.subheadline.weight(.medium))
-                        Spacer()
-                        Image(systemName: "arrow.up.right").font(.headline)
-                    }
-                    Spacer()
-                    Text(last?.name ?? (draft ? "新建草稿纸" : "新建笔记本"))
-                        .font(.title2.bold()).lineLimit(2)
+            HStack(spacing: 18) {
+                if let last {
+                    NotebookMark(book: last, height: 94)
+                        .rotationEffect(.degrees(-4))
+                        .shadow(color: .black.opacity(0.07), radius: 5, y: 3)
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(last == nil ? "开始书写" : "继续上次书写")
+                        .font(.subheadline.weight(.medium)).foregroundStyle(colors.ink.opacity(0.62))
+                    Text(last?.name.replacingOccurrences(of: " · 批注", with: "") ?? (draft ? "新建草稿纸" : "新建笔记本"))
+                        .font(.title3.bold()).foregroundStyle(colors.ink).lineLimit(2)
                         .multilineTextAlignment(.leading)
                     if let last {
-                        Text("第 \(last.current + 1) 页  /  共 \(last.pages.count) 页")
-                            .font(.subheadline.monospacedDigit()).opacity(0.8).padding(.top, 5)
+                        HStack(spacing: 7) {
+                            Text("第 \(last.current+1) 页 / 共 \(last.pages.count) 页")
+                            if last.pages[last.current].memo?.hasContent == true {
+                                Image(systemName: "note.text").accessibilityLabel("有本页笔记")
+                            }
+                        }.font(.footnote.monospacedDigit()).foregroundStyle(colors.ink.opacity(0.65))
                     }
-                }.padding(21)
-            }.frame(maxWidth: .infinity).frame(height: 158)
-                .foregroundStyle(colors.contrast)
-                .background(colors.accent).clipShape(RoundedRectangle(cornerRadius: 23, style: .continuous))
-                .contentShape(Rectangle())
+                }
+                Spacer(minLength: 0)
+                Image(systemName: last == nil ? "plus" : "arrow.up.right")
+                    .font(.system(size: 16, weight: .semibold)).frame(width: 38, height: 38)
+                    .foregroundStyle(colors.contrast).background(colors.accent, in: Circle())
+            }.padding(.horizontal, 21).frame(maxWidth: .infinity).frame(height: 144)
+                .background(alignment: .bottomTrailing) {
+                    Contours().stroke(colors.accent.opacity(0.105), lineWidth: 0.65)
+                        .mask(
+                            LinearGradient(
+                                colors: [.clear, .clear, .black], startPoint: .leading, endPoint: .trailing)
+                        )
+                        .allowsHitTesting(false)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 21, style: .continuous))
+                .surfaceFinish(radius: 21, interactive: true).contentShape(Rectangle())
         }.buttonStyle(.plain)
     }
-
     fileprivate func deskShortcuts(wide: Bool) -> some View {
         let layout = wide ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
         return layout {
@@ -655,7 +662,7 @@ extension BookShelf {
             shortcut(store.library.journal.active == nil ? "计时" : "计时中", "timer", wide) { timer = true }
             Divider()
             shortcut("资料库", "books.vertical", wide) { store.tab = .library }
-        }.frame(height: wide ? 158 : 58).surfaceFinish(radius: 20)
+        }.frame(height: wide ? 144 : 54).surfaceFinish(radius: 20)
     }
 
     fileprivate func shortcut(_ title: String, _ symbol: String, _ wide: Bool, perform: @escaping () -> Void)
@@ -708,6 +715,7 @@ private struct Contours: Shape {
 private struct NotebookMark: View {
     @EnvironmentObject var store: Store
     let book: Book
+    var height: CGFloat = 68
     @State private var portrait: UIImage?
     var body: some View {
         let sheet = book.pages[book.current].paper
@@ -716,12 +724,12 @@ private struct NotebookMark: View {
             if let portrait {
                 Image(uiImage: portrait).resizable().scaledToFill()
             } else if let file = store.file(book.source) {
-                FileCover(file: file, height: 68)
+                FileCover(file: file, height: height)
             } else {
                 Color(uiColor: UIColor(rgb: sheet.base))
                 VStack(alignment: .leading, spacing: 4) {
                     if let school = sheet.school {
-                        Image(school.code + "Title").resizable().scaledToFit().frame(height: 11)
+                        Image(school.code + "Title").resizable().scaledToFit().frame(height: height * 0.16)
                     } else {
                         Image(systemName: sheet.exam == nil ? "water.waves" : "checklist").font(.caption)
                     }
@@ -732,7 +740,7 @@ private struct NotebookMark: View {
                 Rectangle().fill(ink).frame(width: 5).frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .frame(width: 50, height: 68).clipShape(RoundedRectangle(cornerRadius: 5))
+        .frame(width: height * 0.735, height: height).clipShape(RoundedRectangle(cornerRadius: 5))
         .overlay(RoundedRectangle(cornerRadius: 5).stroke(.black.opacity(0.08), lineWidth: 0.7))
         .shadow(color: .black.opacity(0.11), radius: 3, y: 2).accessibilityHidden(true)
         .task(id: book.cover) {

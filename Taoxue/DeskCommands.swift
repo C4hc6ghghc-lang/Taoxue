@@ -16,87 +16,136 @@ extension Editor {
     }
 
     func commandBar(width: CGFloat, height: CGFloat) -> some View {
-        let oneRow = width >= 820
-        return VStack(spacing: 4) {
-            VStack(spacing: 0) {
-                HStack(spacing: 0) {
-                    action("书桌", "chevron.backward") { leave(.desk) }
-                    if oneRow {
+        let oneRow = width >= 804
+        return VStack(spacing: 5) {
+            if quietWriting {
+                compactTools(width)
+            } else if oneRow {
+                HStack(spacing: 6) {
+                    glassGroup {
+                        action("书桌", "chevron.backward") { leave(.desk) }
+                        if width >= 900 { rule }
+                        pageNumber(arrows: width >= 958)
+                    }
+                    Spacer(minLength: 0)
+                    glassGroup {
                         undoButtons
                         rule
-                    }
-                    if !oneRow && width >= 620 || oneRow && width >= 1140 {
-                        Text(book.name.replacingOccurrences(of: " · 批注", with: ""))
-                            .font(.subheadline.bold()).lineLimit(1).truncationMode(.middle)
-                            .frame(maxWidth: 148, alignment: .leading)
+                        instruments(width: width, addMedia: width >= 1060)
                     }
                     Spacer(minLength: 0)
-                    pageNumber(arrows: (oneRow && width >= 940) || (!oneRow && width >= 542))
-                    Spacer(minLength: 0)
-                    if oneRow {
-                        instruments(width: width, addMedia: width >= 1040)
-                        Spacer(minLength: 0)
+                    glassGroup {
+                        workspaceButtons(width)
+                        if width >= 900 { rule }
+                        minimize
                     }
-                    workspaceButtons(width)
                 }
-                if !oneRow {
-                    HStack(spacing: 0) {
-                        action("撤销", "arrow.uturn.backward") { undo() }
-                        if width >= 348 { action("重做", "arrow.uturn.forward") { undo(true) } }
-                        Spacer(minLength: 0)
-                        instruments(width: width, addMedia: width >= 541)
-                        if width >= 490 {
-                            Spacer(minLength: 0)
-                            action("目录", "list.bullet") {
-                                tray.close()
-                                catalog(active)
-                            }
-                        }
-                    }
+            } else {
+                HStack(spacing: 0) {
+                    action("书桌", "chevron.backward") { leave(.desk) }
+                    Spacer(minLength: 0)
+                    pageNumber(arrows: width >= 542)
+                    Spacer(minLength: 0)
+                    workspaceButtons(width)
+                }.padding(.horizontal, 3)
+                glassGroup {
+                    action("撤销", "arrow.uturn.backward") { undo() }
+                    if width >= 390 { action("重做", "arrow.uturn.forward") { undo(true) } }
+                    Spacer(minLength: 0)
+                    instruments(width: width, addMedia: width >= 550)
+                    Spacer(minLength: 0)
+                    minimize
                 }
             }
-            .buttonStyle(.plain).padding(.vertical, 3).padding(.horizontal, 5)
-            .surfaceFinish(radius: 18)
             if let category = tray.category, tray.target == active {
                 trayContent(category, width: width, height: height)
             } else {
                 selectionTools
             }
         }
-        .padding(.horizontal, 5).padding(.vertical, 4)
+        .buttonStyle(.plain)
+        .padding(.horizontal, width < 380 ? 3 : 8).padding(.vertical, quietWriting ? 0 : 5)
         .background(colors.page)
         .accessibilityIdentifier("editor.simple")
     }
 
+    private func glassGroup<Items: View>(@ViewBuilder items: () -> Items) -> some View {
+        HStack(spacing: 0, content: items).padding(3).surfaceFinish(radius: 19)
+    }
+    private var minimize: some View {
+        action("精简", "chevron.up") {
+            tray.close()
+            quietWriting = true
+        }.accessibilityHint("只保留书写、移动和撤销等常用按钮")
+    }
+    private func compactTools(_ width: CGFloat) -> some View {
+        HStack(spacing: 0) {
+            action("展开", "chevron.down") { quietWriting = false }
+            if width >= 612 { pageNumber(arrows: false) }
+            Spacer(minLength: 0)
+            action("撤销", "arrow.uturn.backward") { undo() }
+            if width >= 386 { action("重做", "arrow.uturn.forward") { undo(true) } }
+            if width >= 480 { rule }
+            tool(lastWriter)
+            swatch
+            tool(.eraser)
+            tool(.move, short: true)
+            Spacer(minLength: 0)
+            if width >= 520 { noteButton(width) }
+            if solo != nil {
+                action("还原", "arrow.down.right.and.arrow.up.left") { solo = nil }
+            } else {
+                action(desk.open ? "收起" : "草稿", "rectangle.split.2x1") { showDraft() }
+            }
+        }.padding(.horizontal, 2)
+    }
+    private var swatch: some View {
+        Button {
+            tray.close()
+            if !tools.mode.canWrite { choose(lastWriter) }
+            settings = true
+        } label: {
+            VStack(spacing: 2) {
+                Circle().fill(toolsColor).frame(width: 18, height: 18)
+                    .overlay(Circle().stroke(colors.ink.opacity(0.24), lineWidth: 1))
+                Text("笔色").font(.system(size: 10, weight: .medium))
+            }.frame(width: 44, height: 44).contentShape(Rectangle())
+        }.accessibilityLabel("笔色和粗细")
+    }
     private var rule: some View { Divider().frame(height: 23).padding(.horizontal, 4) }
 
     @ViewBuilder private func pageNumber(arrows: Bool) -> some View {
+        let slot = solo ?? .main
+        let document = bindingFor(slot)?.wrappedValue ?? book
         if arrows {
             action("上一页", "chevron.left") {
                 tray.close()
-                jump(.main, by: -1)
+                jump(slot, by: -1)
             }
-            .disabled(book.current == 0)
+            .disabled(document.current == 0)
         }
-        JumpField(index: book.current, count: book.pages.count) {
+        JumpField(index: document.current, count: document.pages.count) {
             tray.close()
-            jump(.main, by: $0 - book.current)
+            jump(slot, by: $0 - document.current)
         }.padding(.horizontal, 2).frame(height: 44)
         if arrows {
             action("下一页", "chevron.right") {
                 tray.close()
-                jump(.main, by: 1)
+                jump(slot, by: 1)
             }
-            .disabled(book.current + 1 >= book.pages.count)
+            .disabled(document.current + 1 >= document.pages.count)
         }
     }
 
-    @ViewBuilder private func workspaceButtons(_ width: CGFloat) -> some View {
+    private func noteButton(_ width: CGFloat) -> some View {
         action(
             width >= 410 ? "本页笔记" : "笔记", currentHasMemo ? "note.text" : "square.and.pencil",
             selected: memo?.id == leaf.id, marked: currentHasMemo
         ) { toggleNote() }
         .accessibilityLabel(currentHasMemo ? "打开本页已有笔记" : "本页笔记")
+    }
+    @ViewBuilder private func workspaceButtons(_ width: CGFloat) -> some View {
+        noteButton(width)
         action(
             desk.open ? "收起" : "草稿",
             desk.open ? "arrow.down.right.and.arrow.up.left" : "rectangle.split.2x1",
@@ -106,10 +155,11 @@ extension Editor {
         }.accessibilityLabel(desk.open ? "收起全部草稿" : "打开草稿")
         if width >= 356 {
             action("分栏", "rectangle.3.group", selected: tray.category == .layout) {
+                solo = nil
                 tray.toggle(.layout, on: active)
             }
         }
-        if width >= 444 || (library && width >= 356) {
+        if width >= 444 && (width < 804 || width >= 900) {
             action(library ? "收起" : "资料库", "books.vertical", selected: library) {
                 tray.close()
                 library.toggle()
@@ -125,22 +175,12 @@ extension Editor {
     @ViewBuilder private func instruments(width: CGFloat, addMedia: Bool) -> some View {
         let alternate =
             ![Instrument.pen, .eraser, .move, .highlight].contains(tools.mode)
-            || tools.mode == .highlight && width < 408
+            || tools.mode == .highlight && width < 440
         tool(.pen)
-        Button {
-            tray.close()
-            if !tools.mode.canWrite { choose(lastWriter) }
-            settings = true
-        } label: {
-            VStack(spacing: 2) {
-                Circle().fill(toolsColor).frame(width: 18, height: 18)
-                    .overlay(Circle().stroke(colors.ink.opacity(0.24), lineWidth: 1))
-                Text("笔色").font(.system(size: 10, weight: .medium))
-            }.frame(width: 44, height: 44).contentShape(Rectangle())
-        }.accessibilityLabel("笔色和粗细")
+        swatch
         tool(.eraser)
         tool(.move, short: true)
-        if width >= 408 { tool(.highlight) }
+        if width >= 440 { tool(.highlight) }
         if addMedia {
             action("图片", "photo") {
                 tray.close()
@@ -152,7 +192,7 @@ extension Editor {
             }
         }
         action(
-            alternate ? tools.mode.rawValue : "工具",
+            alternate ? (tools.mode == .size ? "缩放" : tools.mode.rawValue) : "工具",
             alternate ? tools.mode.symbol : "pencil.and.ruler", selected: alternate || tray.category == .writing
         ) {
             tray.toggle(.writing, on: active)
@@ -227,6 +267,10 @@ extension Editor {
             tray.close()
             editSheet(active)
         }
+        Button("放大书写", systemImage: "plus.magnifyingglass") {
+            tray.close()
+            activeLink.board?.zoomToWrite()
+        }
         Button("恢复适宽", systemImage: "arrow.left.and.right") {
             tray.close()
             activeLink.board?.fitPaper()
@@ -235,13 +279,13 @@ extension Editor {
             tray.close()
             appearance = true
         }
-        if width < 444 {
+        if width < 444 || (width >= 804 && width < 900) {
             Button("资料库", systemImage: "books.vertical") {
                 tray.close()
                 library.toggle()
             }
         }
-        if width < 542 || (width >= 820 && width < 940) {
+        if width < 542 || (width >= 804 && width < 958) {
             Button("上一页", systemImage: "chevron.left") {
                 tray.close()
                 jump(active, by: -1)
@@ -280,7 +324,7 @@ extension Editor {
             tray.close()
             photoPicker = true
         }
-        Button("文字", systemImage: "textformat") {
+        Button("文字", systemImage: "textbox") {
             tray.close()
             typeText()
         }

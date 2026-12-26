@@ -14,12 +14,9 @@ enum Performance: String, CaseIterable {
         return current == .saver || process.isLowPowerModeEnabled || process.thermalState == .serious
             || process.thermalState == .critical
     }
-    static func scale(size: CGSize, zoom: CGFloat, display: CGFloat) -> CGFloat {
-        let low = constrained
-        let high = current == .quality && !low
-        let extent = CGFloat(low ? 2150 : (high ? 3900 : 3020))
-        let density = max(0.5, min(display, display * zoom * (low ? 1 : 1.18)))
-        return min(extent / max(1, size.width, size.height), high ? display : density)
+    // Preserve text, grid and ink sharpness in every mode. Only preload distance varies.
+    static var tilePadding: CGFloat {
+        constrained ? 0 : (current == .quality ? 120 : 40)
     }
 }
 enum EyeStyle: String, CaseIterable {
@@ -87,7 +84,7 @@ struct ComfortSettings: View {
             .pickerStyle(.segmented)
             .onChange(of: power) { _, _ in NotificationCenter.default.post(name: Performance.changed, object: nil)
             }
-            Text("在大纸上长时间写字，可选长续航。仅调整纸面预览、保存节奏和动效，笔迹与导出清晰度不变。")
+            Text("大纸按屏幕分区绘制。长续航减少预加载和动效，保留格线、笔迹与导出清晰度。")
                 .font(.footnote).foregroundStyle(.secondary)
         }
         Section("护眼显示") {

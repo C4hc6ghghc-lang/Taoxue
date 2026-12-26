@@ -60,14 +60,17 @@ final class Backing: UIView {
     var page = Leaf()
     var files: [Material] = []
     var cache: [UUID: UIImage] = [:]
-    var omit: UUID? { didSet { if omit != oldValue { setNeedsDisplay() } } }
-    var transient: Element? { didSet { if transient != oldValue { setNeedsDisplay() } } }
+    var omit: UUID? { didSet { if omit != oldValue { invalidateTiles() } } }
+    var transient: Element? { didSet { if transient != oldValue { invalidateTiles() } } }
     var previewPixels: Int?
     private var requests = [UUID: Operation]()
     private var requestedPixels = [UUID: Int]()
-    deinit { for operation in requests.values { operation.cancel() } }
+    deinit {
+        detailWork?.cancel()
+        for operation in requests.values { operation.cancel() }
+    }
     var selected: UUID?
-    var highlight = UIColor.black { didSet { if highlight != oldValue { setNeedsDisplay() } } }
+    var highlight = UIColor.black { didSet { if highlight != oldValue { invalidateTiles() } } }
     var region = CGRect.null
     func refresh(_ new: Leaf, _ materials: [Material], _ id: UUID?) {
         let previous = page
@@ -106,26 +109,170 @@ final class Backing: UIView {
                     self.requests[e.id] = nil
                     self.requestedPixels[e.id] = limit
                     self.cache[e.id] = image
-                    self.setNeedsDisplay()
+                    self.invalidateTiles()
+                    if e.kind == .page && e.locked == true { self.scheduleDetail() }
                 }
             }
             requests[e.id] = work
             PagePreview.queue.addOperation(work)
         }
-        setNeedsDisplay()
+        invalidateTiles()
+        if previous.objects != page.objects { scheduleDetail() }
     }
-    override func draw(_ rect: CGRect) {
-        guard let c = UIGraphicsGetCurrentContext() else { return }
-        if isPreview { c.scaleBy(x: bounds.width / page.paper.width, y: bounds.height / page.paper.height) }
-        Render.paper(page.paper, c)
+    private var tiles: [PaperTiles.Key: PaperTile] = [:]
+    private var plan: PaperTiles?
+    private var face: ExamFace?
+    private(set) var rasterDensity: CGFloat = 0
+    var renderedPixels: CGFloat {
+        tiles.values.reduce(CGFloat.zero) { $0 + $1.bounds.width * $1.bounds.height }
+    }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if isPreview {
+            if face == nil {
+                let preview = ExamFace()
+                preview.owner = self
+                preview.contentMode = .redraw
+                addSubview(preview)
+                face = preview
+            }
+            face?.frame = bounds
+        }
+    }
+    // Open the source once per settled viewport. A quick thumbnail remains visible
+    // while the small print in a zoomed textbook is re-rasterized off the main thread.
+    private var detailWork: BlockOperation?
+    private var moving = false
+    var detailCount: Int { tiles.values.filter { $0.detail != nil }.count }
+    private func scheduleDetail() {
+        detailWork?.cancel()
+        detailWork = nil
+        guard !isPreview, !moving, !tiles.isEmpty,
+            let item = page.objects.first(where: { $0.kind == .page && $0.locked == true && $0.angle == 0 }),
+            let material = files.first(where: { $0.id == item.reference }),
+            let preview = requestedPixels[item.id],
+            CGFloat(max(item.width, item.height)) * rasterDensity > CGFloat(preview) * 1.04
+        else { return }
+        let visible = tiles.compactMap { key, tile -> (PaperTiles.Key, CGRect)? in
+            guard tile.detail?.element != item, item.rect.intersects(tile.area) else { return nil }
+            return (key, tile.area)
+        }
+        guard !visible.isEmpty else { return }
+        let url = Disk.url(material.preview)
+        let scale = rasterDensity
+        let op = BlockOperation()
+        detailWork = op
+        op.queuePriority = .low
+        op.addExecutionBlock { [weak self, weak op] in
+            guard op?.isCancelled == false, let pdf = PDFDocument(url: url), item.page >= 0,
+                item.page < pdf.pageCount, let source = pdf.page(at: item.page)
+            else { return }
+            for (key, area) in visible {
+                guard op?.isCancelled == false else { return }
+                let image = autoreleasepool { PagePreview.pdfImage(item, source, area: area, density: scale) }
+                DispatchQueue.main.async { [weak self, weak op] in
+                    guard let self, let op, self.detailWork === op, !op.isCancelled,
+                        let tile = self.tiles[key], tile.area == area, tile.density == scale
+                    else { return }
+                    tile.detail = (item, image)
+                    tile.setNeedsDisplay()
+                }
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + (Performance.constrained ? 0.32 : 0.16)) { [weak op] in
+            guard let op, !op.isCancelled else { return }
+            PagePreview.queue.addOperation(op)
+        }
+    }
+    func present(visible: CGRect, density: CGFloat, moving: Bool, padding: CGFloat) {
+        guard !isPreview else { return }
+        // Reuse existing tiles during a pinch, then match the exact screen resolution at rest.
+        let keep = moving && density >= rasterDensity * 0.74 && density <= rasterDensity * 1.4
+        let pixels = keep ? rasterDensity : density
+        let next = PaperTiles(paper: page.paper.size, visible: visible, density: pixels, padding: padding)
+        let changed = self.moving != moving
+        self.moving = moving
+        guard next != plan else {
+            if changed { scheduleDetail() }
+            return
+        }
+        let regions = next?.regions ?? [:]
+        let reset = plan?.density != next?.density || plan?.paper != next?.paper
+        plan = next
+        rasterDensity = pixels
+        for (key, tile) in tiles where reset || regions[key] == nil {
+            tile.removeFromSuperview()
+            tiles[key] = nil
+        }
+        for (key, area) in regions where tiles[key] == nil {
+            let tile = PaperTile(area, density: pixels, owner: self)
+            tiles[key] = tile
+            addSubview(tile)
+        }
+        scheduleDetail()
+    }
+    func invalidateTiles() {
+        face?.setNeedsDisplay()
+        for tile in tiles.values { tile.setNeedsDisplay() }
+    }
+    fileprivate func paint(_ c: CGContext, screen: CGFloat?, tile: PaperTile? = nil) {
+        c.interpolationQuality = .high
+        Render.paper(page.paper, c, screen: screen)
+        let clip = c.boundingBoxOfClipPath
         for object in page.objects where object.id != omit {
             let e = transient?.id == object.id ? (transient ?? object) : object
-            if !e.isImage || cache[e.id] != nil { Render.object(e, files, c, cached: cache[e.id]) }
+            if e.angle == 0 && !e.rect.intersects(clip) { continue }
+            if let tile, let detail = tile.detail, detail.element == e {
+                detail.image.draw(in: tile.area)
+            } else if !e.isImage || cache[e.id] != nil {
+                Render.object(e, files, c, cached: cache[e.id])
+            }
         }
         c.setStrokeColor(highlight.cgColor)
         c.setLineWidth(2)
         c.setLineDash(phase: 0, lengths: [8, 5])
         if !region.isNull { c.stroke(region) }
+    }
+}
+
+// The logical paper is just a coordinate space. No page-sized bitmap, even on a
+// 3000 x 3000 sheet. Each live tile owns at most 768 x 768 pixels.
+private final class PaperTile: UIView {
+    var detail: (element: Element, image: UIImage)?
+    weak var owner: Backing?
+    let area: CGRect
+    let density: CGFloat
+    init(_ area: CGRect, density: CGFloat, owner: Backing) {
+        self.area = area
+        self.density = density
+        self.owner = owner
+        super.init(frame: .zero)
+        isUserInteractionEnabled = false
+        isOpaque = true
+        contentScaleFactor = 1
+        bounds = CGRect(x: 0, y: 0, width: area.width * density, height: area.height * density)
+        transform = CGAffineTransform(scaleX: 1 / density, y: 1 / density)
+        center = CGPoint(x: area.midX, y: area.midY)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if contentScaleFactor != 1 { contentScaleFactor = 1 }
+    }
+    override func draw(_ rect: CGRect) {
+        guard let c = UIGraphicsGetCurrentContext(), let owner else { return }
+        c.scaleBy(x: density, y: density)
+        c.translateBy(x: -area.minX, y: -area.minY)
+        owner.paint(c, screen: density, tile: self)
+    }
+}
+
+private final class ExamFace: UIView {
+    weak var owner: Backing?
+    override func draw(_ rect: CGRect) {
+        guard let c = UIGraphicsGetCurrentContext(), let owner else { return }
+        c.scaleBy(x: bounds.width / owner.page.paper.width, y: bounds.height / owner.page.paper.height)
+        owner.paint(c, screen: nil)
     }
 }
 
@@ -158,12 +305,59 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
     private lazy var tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
     weak var flow: PaperScroll?
     var activatePage: (() -> Void)?
-    private var externalZoom: CGFloat = 1
     private let response = PanResponse()
-    func flowZoom(_ scale: CGFloat) {
-        guard externalZoom != scale else { return }
-        externalZoom = scale
-        updateResolution()
+    private(set) var paperWindow: PaperWindow?
+    private var tilePadding: CGFloat = 40
+    private var flowMoving = false
+    func place(in next: PaperWindow, moving: Bool) {
+        let changed = next != paperWindow
+        guard changed || flowMoving != moving else { return }
+        flowMoving = moving
+        if changed {
+            let zoomChanged = paperWindow?.scale != next.scale
+            paperWindow = next
+            layingOut = true
+            frame = next.frame
+            controls.frame = bounds
+            ink.frame = bounds
+            if zoomChanged || backdrop.bounds.size != pageSize {
+                ink.minimumZoomScale = min(0.01, next.scale)
+                ink.maximumZoomScale = max(8, next.scale)
+                if backdrop.bounds.size != pageSize {
+                    ink.zoomScale = 1
+                    ink.contentSize = pageSize
+                    backdrop.bounds = CGRect(origin: .zero, size: pageSize)
+                    backdrop.layer.shadowPath = UIBezierPath(rect: backdrop.bounds).cgPath
+                }
+                ink.zoomScale = next.scale
+            }
+            let margin = max(24, max(-next.offset.x, -next.offset.y) + 1)
+            ink.contentInset = UIEdgeInsets(top: margin, left: margin, bottom: margin, right: margin)
+            ink.contentOffset = next.offset
+            layingOut = false
+        }
+        sync()
+    }
+    func zoomToWrite() {
+        if let flow {
+            flow.zoomForWriting()
+            return
+        }
+        guard pageSize.width > 0 else { return }
+        let center = centerOnPage
+        let fit = (bounds.width - 6) / pageSize.width
+        let goal = min(ink.maximumZoomScale, max(1, fit * 1.75))
+        if ink.zoomScale >= goal * 0.96 {
+            fitPaper()
+            return
+        }
+        ink.setZoomScale(goal, animated: false)
+        let x = center.x * goal - bounds.midX
+        let y = center.y * goal - bounds.midY
+        ink.contentOffset = CGPoint(
+            x: max(-3, min(pageSize.width * goal - bounds.width + 3, x)),
+            y: max(-3, min(pageSize.height * goal - bounds.height + 3, y)))
+        sync()
     }
     var centerOnPage: CGPoint {
         if let flow { return flow.convert(CGPoint(x: flow.bounds.midX, y: flow.bounds.midY), to: backdrop) }
@@ -315,7 +509,7 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
             ink.panGestureRecognizer.minimumNumberOfTouches = t.mode == .move ? 1 : 2
             if t.mode != .size && !backdrop.region.isNull {
                 backdrop.region = .null
-                backdrop.setNeedsDisplay()
+                backdrop.invalidateTiles()
             }
         }
         controls.sync()
@@ -342,7 +536,8 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
     }
     override func layoutSubviews() {
         super.layoutSubviews()
-        guard bounds.width > 0, bounds.height > 0, pageSize.width > 0, previousSize != bounds.size else { return }
+        guard flow == nil, bounds.width > 0, bounds.height > 0, pageSize.width > 0, previousSize != bounds.size
+        else { return }
         let first = previousSize == .zero
         // bounds has already changed, while ink still represents the previous viewport.
         let previousOffset = ink.contentOffset
@@ -384,7 +579,6 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
             }
         }
         ink.contentOffset = offset
-        updateResolution()
         sync()
     }
     func align() {
@@ -398,6 +592,7 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
     }
     func sync() {
         guard !layingOut else { return }
+        displayPaper()
         backdrop.transform = CGAffineTransform(scaleX: ink.zoomScale, y: ink.zoomScale)
         backdrop.center = CGPoint(
             x: pageSize.width * ink.zoomScale / 2 - ink.contentOffset.x,
@@ -406,15 +601,24 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
         controls.sync()
         (superview as? PageStack)?.positionCorners()
     }
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil { updateResolution() }
+    }
     @objc private func updateResolution() {
-        guard pageSize.width > 0 else { return }
-        let scale = Performance.scale(
-            size: pageSize, zoom: ink.zoomScale * externalZoom,
-            display: window?.screen.scale ?? traitCollection.displayScale)
-        if abs(backdrop.contentScaleFactor - scale) > 0.06 {
-            backdrop.contentScaleFactor = scale
-            backdrop.setNeedsDisplay()
-        }
+        tilePadding = Performance.tilePadding
+        displayPaper()
+    }
+    private func displayPaper() {
+        guard !layingOut, pageSize.width > 0, !bounds.isEmpty else { return }
+        let scale = ink.zoomScale
+        let display = max(1, window?.screen.scale ?? traitCollection.displayScale)
+        let rect = CGRect(
+            x: ink.contentOffset.x / scale, y: ink.contentOffset.y / scale,
+            width: bounds.width / scale, height: bounds.height / scale)
+        backdrop.present(
+            visible: rect, density: display * scale,
+            moving: flowMoving || (flow == nil && ink.isZooming), padding: tilePadding)
     }
     func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
         updateResolution()
@@ -423,12 +627,15 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
         activatePage?()
         response.begin(scrollView)
     }
-    func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) { activatePage?() }
+    func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
+        if !layingOut && flow == nil { activatePage?() }
+    }
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         if flow == nil { response.adjust(scrollView) }
         sync()
     }
     func scrollViewDidZoom(_ scrollView: UIScrollView) {
+        guard !layingOut, flow == nil else { return }
         align()
         sync()
     }
@@ -484,7 +691,7 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
             start = p
         }
         backdrop.region = CGRect(x: start.x, y: start.y, width: p.x - start.x, height: p.y - start.y).standardized
-        backdrop.setNeedsDisplay()
+        backdrop.invalidateTiles()
     }
     func resizeInk(_ factor: CGFloat) {
         let r = backdrop.region
@@ -499,7 +706,7 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
         }
         replace(PKDrawing(strokes: strokes))
         backdrop.region = r.applying(matrix)
-        backdrop.setNeedsDisplay()
+        backdrop.invalidateTiles()
     }
     func replace(_ drawing: PKDrawing) {
         let old = ink.drawing

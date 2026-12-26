@@ -29,7 +29,23 @@ enum PagePreview {
         guard let document = PDFDocument(url: url), e.page >= 0, e.page < document.pageCount,
             let p = document.page(at: e.page)
         else { return nil }
+        if e.locked == true && e.angle == 0 {
+            return pdfImage(e, p, area: e.rect, density: CGFloat(limit) / max(1, e.width, e.height))
+        }
         return p.thumbnail(of: CGSize(width: limit, height: limit), for: .cropBox)
+    }
+    static func pdfImage(_ item: Element, _ page: PDFPage, area: CGRect, density: CGFloat) -> UIImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.preferredRange = .standard
+        let size = CGSize(width: max(1, round(area.width * density)), height: max(1, round(area.height * density)))
+        return UIGraphicsImageRenderer(size: size, format: format).image { context in
+            let c = context.cgContext
+            c.scaleBy(x: size.width / area.width, y: size.height / area.height)
+            c.translateBy(x: -area.minX, y: -area.minY)
+            c.clip(to: item.rect)
+            Render.object(item, [], c, resolved: page)
+        }
     }
 }
 

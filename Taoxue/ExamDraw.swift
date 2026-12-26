@@ -123,7 +123,7 @@ extension Render {
         text("涛学   /   答题卡", 44, 1077, 13, .medium)
         text("第 \(layout.number) 页", 687, 1077, 13, .medium, 78)
     }
-    static func specialPaper(_ p: Paper, top: Double, pad: Double, _ c: CGContext) -> Bool {
+    static func specialPaper(_ p: Paper, top: Double, pad: Double, _ c: CGContext, rules: PaperRuling) -> Bool {
         let w = p.width
         let h = p.height
         let d = p.step
@@ -137,8 +137,10 @@ extension Render {
         default: return false
         }
         func line(_ x: Double, _ y: Double, _ a: Double, _ b: Double) {
-            c.move(to: CGPoint(x: x, y: y))
-            c.addLine(to: CGPoint(x: a, y: b))
+            let startX: CGFloat = x == a ? rules.center(x) : x
+            let startY: CGFloat = y == b ? rules.center(y) : y
+            c.move(to: CGPoint(x: startX, y: startY))
+            c.addLine(to: CGPoint(x: x == a ? startX : a, y: y == b ? startY : b))
         }
         let start = top + d
         if p.pattern == .cornell {
@@ -149,7 +151,7 @@ extension Render {
             line(split, start, split, summary)
             line(left, summary, right, summary)
             c.strokePath()
-            c.setLineWidth(0.75)
+            c.setLineWidth(rules.width(0.75))
             for y in stride(from: start + d, to: summary, by: d) { line(split, y, right, y) }
         } else if p.pattern == .english {
             for y in stride(from: start, through: bottom - 3 * d, by: 5 * d) {
@@ -163,9 +165,14 @@ extension Render {
             }
         } else {
             c.setFillColor(color.cgColor)
-            for y in stride(from: start, through: bottom, by: d) {
+            let clip =
+                rules.density == nil
+                ? CGRect(origin: .zero, size: p.size) : c.boundingBoxOfClipPath.insetBy(dx: -6, dy: -6)
+            let firstX = rules.start(left, step: d, from: clip.minX)
+            let firstY = rules.start(start, step: d, from: clip.minY)
+            for y in stride(from: firstY, through: min(bottom, clip.maxY), by: d) {
                 if p.pattern == .ruledDots { line(left, y, right, y) }
-                for x in stride(from: left, through: right, by: d) {
+                for x in stride(from: firstX, through: min(right, clip.maxX), by: d) {
                     if p.pattern == .cross {
                         line(x - 3, y, x + 3, y)
                         line(x, y - 3, x, y + 3)

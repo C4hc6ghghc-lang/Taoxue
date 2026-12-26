@@ -59,8 +59,9 @@ extension Editor {
             .surfaceFinish(radius: 17)
     }
     func cap(_ title: String, _ symbol: String, selected: Bool = false, marked: Bool = false) -> some View {
-        VStack(spacing: 2) {
-            Image(systemName: symbol).font(.system(size: 16, weight: .medium)).frame(height: 19)
+        let modern = style == .simple
+        return VStack(spacing: 2) {
+            Image(systemName: symbol).font(.system(size: modern ? 17 : 16, weight: .medium)).frame(height: 19)
                 .foregroundStyle(selected ? colors.contrast : colors.icon)
                 .overlay(alignment: .topTrailing) {
                     if marked {
@@ -68,12 +69,14 @@ extension Editor {
                             .frame(width: 6, height: 6).offset(x: 6, y: -1)
                     }
                 }
-            Text(title).font(.system(size: 10, weight: .medium)).lineLimit(1).minimumScaleFactor(0.85)
-                .foregroundStyle(selected ? colors.contrast : colors.ink)
+            Text(title).font(.system(size: modern ? 11 : 10, weight: .medium)).lineLimit(1).minimumScaleFactor(
+                0.85
+            )
+            .foregroundStyle(selected ? colors.contrast : colors.ink)
         }
         .frame(width: title.count >= 4 ? 54 : 44, height: 44)
         .contentShape(RoundedRectangle(cornerRadius: 15))
-        .background(selected ? colors.accent : Color.clear, in: RoundedRectangle(cornerRadius: 15))
+        .background(selected ? colors.accent : Color.clear, in: RoundedRectangle(cornerRadius: modern ? 13 : 15))
     }
     func action(
         _ title: String, _ symbol: String, selected: Bool = false, marked: Bool = false,

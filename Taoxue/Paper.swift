@@ -42,7 +42,7 @@ extension Double {
 }
 
 enum Render {
-    static func paper(_ p: Paper, _ c: CGContext) {
+    static func paper(_ p: Paper, _ c: CGContext, screen: CGFloat? = nil) {
         c.saveGState()
         defer { c.restoreGState() }
         let w = p.width
@@ -60,16 +60,23 @@ enum Render {
         let line = UIColor(rgb: p.line).withAlphaComponent(p.opacity).cgColor
         c.setStrokeColor(line)
         c.setFillColor(line)
-        c.setLineWidth(0.75)
-        guard p.pattern != .blank else { return }
+        let rules = PaperRuling(density: screen)
+        c.setLineWidth(rules.width(0.75))
+        guard step > 0, p.pattern != .blank else { return }
         let pad = max(margin, p.school == nil ? 0.0 : w * 0.053)
-        if specialPaper(p, top: top, pad: pad, c) { return }
+        if specialPaper(p, top: top, pad: pad, c, rules: rules) { return }
         let dx = (w - 2 * pad).truncatingRemainder(dividingBy: step) / 2 + pad
         let dy = (h - top - pad).truncatingRemainder(dividingBy: step) / 2 + top
-        for y in stride(from: dy, through: h - pad, by: step) {
+        let clip =
+            screen == nil ? CGRect(origin: .zero, size: p.size) : c.boundingBoxOfClipPath.insetBy(dx: -6, dy: -6)
+        let firstX = rules.start(dx, step: step, from: clip.minX)
+        let firstY = rules.start(dy, step: step, from: clip.minY)
+        let dot = screen.map { max(2.7, 1.55 / $0) } ?? 2.7
+        for row in stride(from: firstY, through: min(h - pad, clip.maxY), by: step) {
+            let y = rules.center(row)
             if p.pattern == .dots {
-                for x in stride(from: dx, through: w - pad, by: step) {
-                    c.fillEllipse(in: CGRect(x: x - 1.35, y: y - 1.35, width: 2.7, height: 2.7))
+                for x in stride(from: firstX, through: min(w - pad, clip.maxX), by: step) {
+                    c.fillEllipse(in: CGRect(x: x - dot / 2, y: row - dot / 2, width: dot, height: dot))
                 }
             } else {
                 c.move(to: CGPoint(x: pad, y: y))
@@ -77,7 +84,8 @@ enum Render {
             }
         }
         if p.pattern == .grid {
-            for x in stride(from: dx, through: w - pad, by: step) {
+            for column in stride(from: firstX, through: min(w - pad, clip.maxX), by: step) {
+                let x = rules.center(column)
                 c.move(to: CGPoint(x: x, y: top))
                 c.addLine(to: CGPoint(x: x, y: h - pad))
             }

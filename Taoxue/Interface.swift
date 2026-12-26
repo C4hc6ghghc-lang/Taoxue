@@ -62,7 +62,7 @@ enum LayoutRules {
     }
 
     static func trayHeight(total: CGFloat, width: CGFloat) -> CGFloat {
-        let bar: CGFloat = width >= 820 ? 54 : 100
+        let bar: CGFloat = width >= 804 ? 60 : 109
         return min(244, max(108, (total - bar) * 0.46))
     }
 
@@ -77,9 +77,112 @@ enum LayoutRules {
         return max(-3, min(last, top - room))
     }
 
-    // Keyboard and split-view resizing should leave a usable document above the memo.
-    static func noteHeight(available: CGFloat) -> CGFloat {
+}
+
+// Screen coordinates for one live PencilKit viewport. The scroll strip indexes pages;
+// its zoom view carries no ink and no paper bitmaps.
+struct PaperWindow: Equatable {
+    let cell: CGRect
+    let frame: CGRect
+    let scale: CGFloat
+    let offset: CGPoint
+
+    init?(cell: CGRect, paper: CGSize, viewport: CGRect, zoom: CGFloat, display: CGFloat, previous: PaperWindow?) {
+        guard paper.width > 0, zoom > 0, display > 0, !viewport.isEmpty else { return nil }
+        let sheet = CGRect(
+            x: cell.minX * zoom, y: cell.minY * zoom, width: cell.width * zoom, height: cell.height * zoom)
+        let visible = sheet.intersection(viewport.insetBy(dx: -20, dy: -20))
+        guard !visible.isEmpty else { return nil }
+        let scale = (cell.width - 6) * zoom / paper.width
+        if let previous, previous.cell == sheet, previous.scale == scale, previous.frame.contains(visible),
+            previous.frame.width <= viewport.width + 340, previous.frame.height <= viewport.height + 340
+        {
+            self = previous
+            return
+        }
+        let rect = sheet.intersection(viewport.insetBy(dx: -144, dy: -144))
+        func aligned(_ v: CGFloat) -> CGFloat { (v * display).rounded() / display }
+        let start = CGPoint(x: aligned(rect.minX), y: aligned(rect.minY))
+        let size = CGSize(
+            width: max(1, aligned(rect.maxX) - start.x), height: max(1, aligned(rect.maxY) - start.y))
+        self.cell = sheet
+        self.frame = CGRect(origin: start, size: size)
+        self.scale = scale
+        self.offset = CGPoint(
+            x: start.x - aligned(sheet.minX + 3 * zoom), y: start.y - aligned(sheet.minY + 3 * zoom))
+    }
+}
+
+struct PaperTiles: Equatable {
+    struct Key: Hashable {
+        var column: Int
+        var row: Int
+    }
+    let density: CGFloat
+    let first: Key
+    let last: Key
+    let paper: CGSize
+    let edge: CGFloat
+    init?(paper: CGSize, visible: CGRect, density: CGFloat, padding: CGFloat) {
+        guard density.isFinite, density > 0, !visible.isEmpty else { return nil }
+        let edge = 768 / density
+        let extra = padding / density
+        let region = visible.insetBy(dx: -extra, dy: -extra).intersection(CGRect(origin: .zero, size: paper))
+        guard !region.isEmpty, region.maxX.isFinite, region.maxY.isFinite else { return nil }
+        self.paper = paper
+        self.density = density
+        self.edge = edge
+        self.first = Key(column: Int(region.minX / edge), row: Int(region.minY / edge))
+        self.last = Key(column: Int(region.maxX / edge), row: Int(region.maxY / edge))
+    }
+    var regions: [Key: CGRect] {
+        var result = [Key: CGRect]()
+        let page = CGRect(origin: .zero, size: paper)
+        for row in first.row...last.row {
+            for column in first.column...last.column {
+                let rect = CGRect(x: CGFloat(column) * edge, y: CGFloat(row) * edge, width: edge, height: edge)
+                    .intersection(page)
+                if !rect.isEmpty { result[Key(column: column, row: row)] = rect }
+            }
+        }
+        return result
+    }
+}
+
+// The note has its own height on this device. Its open/closed state belongs to the
+// current page and is deliberately independent of both the textbook and the drafts.
+struct NoteSpace: Equatable {
+    var full = false
+    var dragFraction: CGFloat?
+    func ratio(_ saved: Double) -> CGFloat {
+        min(0.86, max(0.18, dragFraction ?? CGFloat(saved)))
+    }
+    func height(_ available: CGFloat, saved: Double, stacked: Bool) -> CGFloat {
         guard available > 0 else { return 0 }
-        return min(314, max(174, available * 0.38), available * 0.68)
+        if full { return available }
+        let floor = min(196, available * 0.54)
+        let ceiling = max(floor, available - (stacked ? 212 : 112))
+        return min(ceiling, max(floor, available * ratio(saved)))
+    }
+    static func changed(start: CGFloat, translation: CGFloat, available: CGFloat) -> CGFloat {
+        min(0.86, max(0.18, start - translation / max(1, available)))
+    }
+}
+
+// Screen-only ruling. The unmodified path (density nil) is used by PDF and printing.
+struct PaperRuling {
+    let density: CGFloat?
+    func width(_ value: CGFloat) -> CGFloat {
+        guard let density, density > 0 else { return value }
+        return max(1, (value * density).rounded()) / density
+    }
+    func center(_ value: CGFloat, weight: CGFloat = 0.75) -> CGFloat {
+        guard let density, density > 0 else { return value }
+        let phase = max(1, (weight * density).rounded()).truncatingRemainder(dividingBy: 2) / 2
+        return ((value * density - phase).rounded() + phase) / density
+    }
+    func start(_ origin: CGFloat, step: CGFloat, from minimum: CGFloat) -> CGFloat {
+        guard density != nil, step > 0 else { return origin }
+        return origin + max(0, ((minimum - origin) / step).rounded(.down)) * step
     }
 }

@@ -17,6 +17,7 @@ extension Render {
                 x: w * p.markX - length * aspect / 2, y: h * p.markY - length / 2, width: length * aspect,
                 height: length),
             blendMode: .normal, alpha: p.markOpacity)
+        guard c.boundingBoxOfClipPath.minY < 146 * u else { return 146 * u }
         guard
             let title = UIImage(named: school.code + "Title")?.withTintColor(color, renderingMode: .alwaysOriginal)
         else { return 146 * u }

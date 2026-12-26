@@ -9,7 +9,7 @@
         func verifyLegacyNotebook() {
             guard let book = library.books.first, let page = book.pages.first, let ink = page.ink,
                 let file = library.files.first, let link = page.objects.first
-            else { fatalError("1.6 data missing") }
+            else { fatalError("1.7 data missing") }
             precondition(book.name == "数学笔记" && link.reference == file.id && link.page == 1)
             precondition(PDFDocument(url: Disk.url(file.preview))?.pageCount == 2)
             let drawing = try! PKDrawing(data: Data(contentsOf: Disk.url(ink)))
@@ -96,7 +96,10 @@
             view.frame = CGRect(x: 0, y: 0, width: 820, height: 940)
             view.configure(Tools(), page: Leaf(paper: large), files: [])
             view.layoutIfNeeded()
-            precondition(view.backdrop.contentScaleFactor * 3000 <= 3021)
+            precondition(view.backdrop.renderedPixels > 0 && view.backdrop.renderedPixels < 10_000_000)
+            precondition(
+                abs(view.backdrop.rasterDensity - view.ink.zoomScale * max(1, view.traitCollection.displayScale))
+                    < 0.01)
             let reloaded = try! Disk.load()
             precondition(reloaded.books.contains { $0.id == book.id } && reloaded.files.count == 5)
             tab = .library
@@ -200,9 +203,68 @@
                 precondition(
                     abs(paper.midX - board.bounds.midX) < 5 && abs(paper.minY - 3) < 5,
                     "Paper outside viewport: \(paper) vs \(board.bounds)")
+                await PaperProbe.capture(in: board.window!, version: "new")
                 let marker = FileManager.default.temporaryDirectory.appendingPathComponent("editor-verified")
                 try! Data("OK".utf8).write(to: marker)
             }
+        }
+    }
+#endif
+
+// BEGIN PaperProbe
+#if DEBUG && targetEnvironment(simulator)
+    // Identical scene in the previous and current apps; only this harness is appended to
+    // the previous Debug build. No document or saved settings are used by this fixture.
+    @MainActor enum PaperProbe {
+        static func capture(in window: UIWindow, version: String) async {
+            let paper = Paper(width: 3000, height: 3000, pattern: .grid, step: 20, opacity: 0.42, base: 0xFFFFFF)
+            let small = Typography(size: 11.5, color: 0x182536)
+            let title = Element(
+                kind: .text, value: "导数与单调性", x: 12, y: 12, width: 144, height: 25,
+                style: Typography(size: 16, bold: true))
+            let rule = Element(
+                kind: .text, value: "当 f ′(x) > 0 时，函数递增。", x: 12, y: 43, width: 144, height: 32, style: small)
+            let label = Element(
+                kind: .text, value: "y = x² − 4", x: 87, y: 79, width: 74, height: 23, style: small)
+            let page = Leaf(paper: paper, objects: [title, rule, label])
+            let link = CanvasLink()
+            let board = Board(page: page, link: link, failure: { _ in fatalError() })
+            board.frame = CGRect(x: 16, y: 98, width: 338, height: 372)
+            board.configure(Tools(), page: page, files: [])
+            window.addSubview(board)
+            defer { board.removeFromSuperview() }
+            board.layoutIfNeeded()
+            board.ink.setZoomScale(2, animated: false)
+            board.ink.contentOffset = .zero
+            board.scrollViewDidEndZooming(board.ink, with: nil, atScale: 2)
+            let start = Date()
+            func stroke(_ coords: [CGPoint], _ width: CGFloat, _ color: UIColor) -> PKStroke {
+                let points = coords.enumerated().map { index, p in
+                    PKStrokePoint(
+                        location: p, timeOffset: Double(index) / 90, size: CGSize(width: width, height: width),
+                        opacity: 1, force: 1, azimuth: 0, altitude: 1)
+                }
+                return PKStroke(
+                    ink: PKInk(.pen, color: color), path: PKStrokePath(controlPoints: points, creationDate: start))
+            }
+            var curve = [CGPoint]()
+            for i in -60...60 {
+                let x = CGFloat(i)
+                curve.append(CGPoint(x: 80 + x, y: 154 - x * x / 49))
+            }
+            board.ink.drawing = PKDrawing(strokes: [
+                stroke([CGPoint(x: 12, y: 128), CGPoint(x: 154, y: 128)], 0.9, .darkGray),
+                stroke([CGPoint(x: 80, y: 72), CGPoint(x: 80, y: 170)], 0.9, .darkGray),
+                stroke(curve, 1.42, UIColor(rgb: 0x1554BE)),
+            ])
+            try? await Task.sleep(for: .milliseconds(500))
+            precondition(abs(board.ink.zoomScale - 2) < 0.001)
+            let renderer = UIGraphicsImageRenderer(size: board.bounds.size)
+            let image = renderer.image { _ in
+                _ = board.drawHierarchy(in: board.bounds, afterScreenUpdates: true)
+            }
+            let path = FileManager.default.temporaryDirectory.appendingPathComponent("clarity-" + version + ".png")
+            try! image.pngData()!.write(to: path)
         }
     }
 #endif

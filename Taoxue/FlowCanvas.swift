@@ -66,6 +66,7 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
         delaysContentTouches = false
         delegate = self
         panGestureRecognizer.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+        stack.isUserInteractionEnabled = false
         addSubview(stack)
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -210,12 +211,54 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
         model.host.link.board = visibleBoards[n]
         model.select(n)
     }
+    func zoomForWriting() {
+        guard let model, model.pages.indices.contains(current), previousWidth > 0 else { return }
+        let target = min(
+            maximumZoomScale,
+            max(
+                bounds.width / strip.width * 1.75,
+                model.pages[current].paper.width / (strip.width - 6)))
+        if zoomScale >= target * 0.96 {
+            fitWidth()
+            return
+        }
+        let logicalCenter = CGPoint(x: bounds.midX / zoomScale, y: bounds.midY / zoomScale)
+        let sheet = strip.frame(current)
+        let center = CGPoint(x: logicalCenter.x, y: max(sheet.minY, min(sheet.maxY, logicalCenter.y)))
+        working = true
+        setZoomScale(target, animated: false)
+        insets()
+        contentOffset = CGPoint(
+            x: max(0, min(contentSize.width - bounds.width, center.x * target - bounds.width / 2)),
+            y: max(
+                sheet.minY * target,
+                min(
+                    max(sheet.minY * target, sheet.maxY * target - bounds.height),
+                    center.y * target - bounds.height / 2)))
+        working = false
+        refresh(configure: false)
+        remember()
+    }
+    private func updateWindows() {
+        let display = max(1, window?.screen.scale ?? traitCollection.displayScale)
+        let moving = isZooming || isZoomBouncing
+        for (index, board) in visibleBoards {
+            guard
+                let next = PaperWindow(
+                    cell: strip.frame(index), paper: board.backdrop.page.paper.size,
+                    viewport: bounds, zoom: zoomScale, display: display, previous: board.paperWindow
+                )
+            else { continue }
+            board.place(in: next, moving: moving)
+        }
+    }
     private func refresh(configure: Bool) {
         guard !working, let model, previousWidth > 0, !needsJump else { return }
         let host = model.host
         let first = strip.index((contentOffset.y - 14) / zoomScale)
         let last = strip.index((contentOffset.y + bounds.height + 14) / zoomScale)
         let visible = first...last
+        defer { updateWindows() }
         if !configure && activeRange == visible {
             host.link.board = visibleBoards[current]
             return
@@ -241,8 +284,10 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
                 board = Board(
                     page: page, link: host.link, failure: host.failure, pending: model.store.pendingInk(page.id))
                 visibleBoards[i] = board
-                stack.addSubview(board)
+                // UIScrollView scales only the transparent index. Actual canvases are
+                // siblings in content coordinates, with native PencilKit zoom.
                 board.flow = self
+                addSubview(board)
                 board.activatePage = { [weak self] in
                     self?.model?.host.activated?()
                     self?.activate(i)
@@ -253,14 +298,11 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
                 board.open = { [weak self] id, page in self?.model?.host.open(id, page) }
                 board.edit = { [weak self] item in self?.model?.host.edit(item) }
             }
-            board.frame = strip.frame(i)
             board.backdrop.highlight = UIColor(rgb: model.palette.selection)
             board.backdrop.previewPixels = Performance.constrained ? 1440 : 2300
             board.configure(host.tools, page: page, files: host.files)
             board.ink.panGestureRecognizer.isEnabled = false
             board.ink.pinchGestureRecognizer?.isEnabled = false
-            board.layoutIfNeeded()
-            board.flowZoom(zoomScale)
         }
         host.link.board = visibleBoards[current]
     }
@@ -287,7 +329,9 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
         refresh(configure: false)
     }
     func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
-        for board in visibleBoards.values { board.flowZoom(scale) }
+        for board in visibleBoards.values {
+            if let geometry = board.paperWindow { board.place(in: geometry, moving: false) }
+        }
         remember()
     }
 }

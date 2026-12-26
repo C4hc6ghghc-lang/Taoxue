@@ -567,12 +567,12 @@ do {
         for height in [260, 360, 580, 700, 1024, 1194] {
             let tray = LayoutRules.trayHeight(total: CGFloat(height), width: CGFloat(width))
             let remaining = max(0, CGFloat(height) - (width >= 820 ? 58 : 102) - tray)
-            let note = LayoutRules.noteHeight(available: remaining)
-            precondition(note >= 0 && note <= 314 && note <= remaining && tray <= 244 && tray >= 100)
+            let note = NoteSpace().height(remaining, saved: 0.45, stacked: width < 525)
+            precondition(note >= 0 && note <= remaining && tray <= 244 && tray >= 100)
             precondition(remaining > 0 && remaining - note > 0)
         }
     }
-    check(LayoutRules.noteHeight(available: 0) == 0, "窄屏、键盘、批注和本页笔记同时打开仍有文档空间")
+    check(NoteSpace().height(0, saved: 0.45, stacked: false) == 0, "窄屏、键盘、批注和本页笔记同时打开仍有文档空间")
     let noteInk = CGRect(x: 60, y: 330, width: 80, height: 22)
     for scale: CGFloat in [0.55, 0.8, 1, 1.75, 2.2] {
         for height: CGFloat in [48, 96, 145, 254, 480] {
@@ -637,4 +637,75 @@ do {
     check(
         session.nextCheck(after: at(86420), calendar: calendar) == at(108000.25),
         "跨夜后按新一天累计，精简统计与完整报告一致")
+}
+
+do {
+    let big = CGSize(width: 3000, height: 3000)
+    let page = CGRect(x: 0, y: 141201.25, width: 800, height: 800)
+    var n = 0
+    for d: CGFloat in [2, 3] {
+        for w: CGFloat in [308, 402, 520, 820, 1180, 1366] {
+            for magnification: CGFloat in [1, 1.53, 2.7, 4, 5] {
+                let z = w / 800 * magnification
+                let target = CGRect(x: 0, y: page.minY * z, width: 800 * z, height: 800 * z)
+                var previous: PaperWindow?
+                for step in 0...20 {
+                    let f = CGFloat(step) / 20
+                    let v = CGRect(
+                        x: (target.width - w) * f, y: target.minY + max(0, target.height - 680) * f, width: w,
+                        height: 680)
+                    let frame = PaperWindow(
+                        cell: page, paper: big, viewport: v, zoom: z, display: d, previous: previous)!
+                    precondition(frame.frame.insetBy(dx: -0.5, dy: -0.5).contains(v.intersection(target)))
+                    precondition(frame.frame.width <= v.width + 342 && frame.frame.height <= v.height + 342)
+                    let drift = frame.frame.minY - frame.offset.y - (page.minY + 3) * z
+                    precondition(abs(drift * d) <= 0.501)
+                    let logical = CGRect(
+                        x: frame.offset.x / frame.scale, y: frame.offset.y / frame.scale,
+                        width: frame.frame.width / frame.scale, height: frame.frame.height / frame.scale)
+                    let density = d * frame.scale
+                    let grid = PaperTiles(paper: big, visible: logical, density: density, padding: 40)!
+                    let rects = grid.regions.values
+                    let pixels = rects.reduce(CGFloat.zero) { $0 + $1.width * $1.height * density * density }
+                    precondition(pixels <= (frame.frame.width * d + 1617) * (frame.frame.height * d + 1617))
+                    let seen = logical.intersection(CGRect(origin: .zero, size: big))
+                    let covered = rects.reduce(CGFloat.zero) { total, tile in
+                        let r = tile.intersection(seen)
+                        return total + (r.isNull ? 0 : r.width * r.height)
+                    }
+                    precondition(abs(covered - seen.width * seen.height) < 0.001)
+                    let line = PaperRuling(density: density)
+                    let thickness = line.width(0.75) * density
+                    let edge = line.center(123.5) * density - thickness / 2
+                    precondition(thickness >= 0.9999 && abs(edge - edge.rounded()) < 0.0001)
+                    previous = frame
+                    n += 1
+                }
+            }
+        }
+    }
+    check(n == 1260, "3000 方纸在 1260 个窗口和倍率组合上覆盖完整，笔迹与格线误差不超过半像素")
+    check(
+        PaperRuling(density: nil).center(32.154) == 32.154 && PaperRuling(density: nil).width(0.75) == 0.75,
+        "像素对齐只用于屏幕，不改打印线宽")
+    let focus = PaperTiles(
+        paper: big, visible: CGRect(x: 1600, y: 1100, width: 400, height: 300), density: 3, padding: 0)!
+    check(focus.regions.count <= 9, "局部放大时只绘制附近纸面，不生成超大整页位图")
+}
+do {
+    var note = NoteSpace()
+    for h: CGFloat in [10, 133, 240, 400, 620, 819, 1000, 1300] {
+        for stacked in [true, false] {
+            let normal = note.height(h, saved: 0.44, stacked: stacked)
+            note.dragFraction = NoteSpace.changed(start: normal / h, translation: -h * 0.42, available: h)
+            let tall = note.height(h, saved: 0.44, stacked: stacked)
+            precondition(tall >= normal - 0.01 && tall < h)
+            note.full = true
+            precondition(note.height(h, saved: 0.44, stacked: stacked) == h)
+            note.full = false
+            precondition(note.height(h, saved: 0.44, stacked: stacked) == tall)
+            note.dragFraction = nil
+        }
+    }
+    check(note.height(1000, saved: 0.74, stacked: false) == 740, "笔记自由调整与全屏还原，不再限制为 314 点")
 }

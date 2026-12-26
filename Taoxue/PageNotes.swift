@@ -41,7 +41,6 @@ extension Store {
 
 struct PageNotePanel: View {
     @Environment(\.taoStyle) private var style
-    @State private var writingText = false
     @EnvironmentObject private var store: Store
     @Environment(\.palette) private var colors
     @StateObject private var link = CanvasLink()
@@ -55,9 +54,18 @@ struct PageNotePanel: View {
     @FocusState private var typing: Bool
     let address: PageAddress
     let available: CGSize
+    let totalHeight: CGFloat
+    @Binding var space: NoteSpace
+    @Binding var savedFraction: Double
     let close: () -> Void
 
-    init(address: PageAddress, initialTools: Tools, available: CGSize, close: @escaping () -> Void) {
+    init(
+        address: PageAddress, initialTools: Tools, available: CGSize, totalHeight: CGFloat,
+        space: Binding<NoteSpace>, savedFraction: Binding<Double>, close: @escaping () -> Void
+    ) {
+        self.totalHeight = totalHeight
+        self._space = space
+        self._savedFraction = savedFraction
         self.address = address
         self.available = available
         self.close = close
@@ -87,9 +95,13 @@ struct PageNotePanel: View {
         return (address.resolve(in: book) ?? address.index) + 1
     }
     private var panelWidth: CGFloat {
-        min(max(1, available.width - 20), max(340, min(428, available.width * 0.37)))
+        space.full
+            ? max(1, available.width - 20)
+            : min(max(1, available.width - 20), max(340, min(428, available.width * 0.37)))
     }
-    private var panelHeight: CGFloat { min(max(1, available.height - 20), panelWidth * 1.24 + 174) }
+    private var panelHeight: CGFloat {
+        space.full ? max(1, available.height - 20) : min(max(1, available.height - 20), panelWidth * 1.24 + 174)
+    }
     var body: some View {
         Group {
             if style == .simple { dockedPanel } else { classicPanel }
@@ -147,46 +159,100 @@ struct PageNotePanel: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: left ? .topLeading : .topTrailing)
     }
 
-    // In compact widths switch between text and ink. Keep the same board alive so switching
-    // keyboards, rotating or collecting a thought does not reset its stroke undo stack.
+    private enum Mode: String, Hashable { case text, both, ink }
+    @State private var mode: Mode = .both
+    @State private var startRatio: CGFloat?
+    private var expandButton: some View {
+        Button {
+            typing = false
+            space.full.toggle()
+        } label: {
+            VStack(spacing: 2) {
+                Image(
+                    systemName: space.full
+                        ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right"
+                )
+                .font(.system(size: 15, weight: .medium))
+                Text(space.full ? "还原" : "全屏").font(.system(size: 10, weight: .medium))
+            }.frame(width: 44, height: 44).contentShape(Rectangle())
+        }.accessibilityLabel(space.full ? "还原笔记大小" : "全屏笔记")
+    }
+    private var resizeHandle: some View {
+        Capsule().fill(colors.ink.opacity(startRatio == nil ? 0.27 : 0.72))
+            .frame(width: 54, height: 5)
+            .frame(maxWidth: .infinity).frame(height: 24).contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 2, coordinateSpace: .global)
+                    .onChanged { value in
+                        let ratio = startRatio ?? available.height / max(1, totalHeight)
+                        if startRatio == nil { startRatio = ratio }
+                        space.dragFraction = NoteSpace.changed(
+                            start: ratio, translation: value.translation.height, available: totalHeight)
+                    }.onEnded { _ in
+                        if let ratio = space.dragFraction { savedFraction = Double(ratio) }
+                        space.dragFraction = nil
+                        startRatio = nil
+                    }
+            )
+            .onTapGesture(count: 2) { savedFraction = 0.45 }
+            .accessibilityLabel("调整笔记高度，双击恢复默认")
+            .accessibilityValue("\(Int(available.height * 100 / max(1,totalHeight)))%")
+            .accessibilityAdjustableAction { step in
+                savedFraction = min(0.86, max(0.18, savedFraction + (step == .increment ? 0.08 : -0.08)))
+            }
+    }
+    private func switcher(wide: Bool) -> some View {
+        let selection = Binding<Mode>(
+            get: { !wide && mode == .both ? .ink : mode },
+            set: { mode = $0 })
+        return Picker("记录方式", selection: selection) {
+            Text(mode == .text && hasInk ? "手写 •" : "手写").tag(Mode.ink)
+            if wide { Text("并排").tag(Mode.both) }
+            Text(selection.wrappedValue == .ink && !note.text.isEmpty ? "文字 •" : "文字").tag(Mode.text)
+        }.pickerStyle(.segmented).frame(maxWidth: wide ? 184 : 126)
+    }
+
+    // Keep the same PKCanvasView and TextEditor mounted while changing display modes,
+    // opening the keyboard, dragging the top edge or expanding to full screen.
     private var dockedPanel: some View {
         let wide = available.width >= 690
-        let compact = !wide || typing
-        let showText = wide || writingText || typing
-        let showInk = !typing && (wide || !writingText)
-        let barInTitle = wide && !typing
+        let roomy = available.width >= 838
+        let showText = typing || mode == .text || (wide && mode == .both)
+        let showInk = !typing && mode != .text
+        let handle = !space.full && !typing && available.height > 148
         return VStack(spacing: 0) {
             Divider()
-            HStack(spacing: 6) {
-                Text("第 \(pageNumber) 页").font(.subheadline.weight(.semibold))
-                    .lineLimit(1).minimumScaleFactor(0.7).monospacedDigit()
-                if !compact { Text("笔记").font(.subheadline).foregroundStyle(.secondary) }
+            if handle { resizeHandle }
+            HStack(spacing: wide ? 8 : 1) {
+                Text(wide ? "第 \(pageNumber) 页笔记" : "第 \(pageNumber) 页")
+                    .font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.64)
+                    .monospacedDigit()
                 Spacer(minLength: 0)
-                if barInTitle {
-                    actions.frame(maxWidth: 366)
-                } else if !wide && !typing {
-                    Picker("记录方式", selection: $writingText) {
-                        Text(!showInk && hasInk ? "手写 •" : "手写").tag(false)
-                        Text(!showText && !note.text.isEmpty ? "文字 •" : "文字").tag(true)
-                    }.pickerStyle(.segmented).frame(maxWidth: 136)
+                if !typing { switcher(wide: wide) }
+                if roomy && showInk {
+                    Spacer(minLength: 0)
+                    actions.frame(maxWidth: 342)
                 }
                 Spacer(minLength: 0)
                 if typing {
                     Button("完成") { typing = false }.frame(minWidth: 44, minHeight: 44)
                 } else {
-                    Button(role: .destructive) {
-                        deleting = true
-                    } label: {
-                        Image(systemName: "trash").frame(width: 42, height: 44)
-                    }.disabled(store.memo(at: address) == nil).accessibilityLabel("删除本页笔记")
+                    if available.width >= 350 || space.full {
+                        Button(role: .destructive) {
+                            deleting = true
+                        } label: {
+                            Image(systemName: "trash").font(.body).frame(width: 40, height: 44)
+                        }.disabled(store.memo(at: address) == nil).accessibilityLabel("删除本页笔记")
+                    }
+                    expandButton
                 }
                 Button("收起") { finishNote() }
                     .font(.subheadline.weight(.semibold)).frame(minWidth: 44, minHeight: 44)
-            }.buttonStyle(.plain).padding(.horizontal, 10)
-            if !wide && showInk && available.height >= 156 { actions }
-            if !wide && showInk && available.height >= 240 && !note.text.isEmpty {
+            }.buttonStyle(.plain).padding(.horizontal, wide ? 14 : 7)
+            if !roomy && showInk && available.height >= 172 { actions }
+            if !wide && showInk && available.height >= 282 && !note.text.isEmpty {
                 Button {
-                    writingText = true
+                    mode = .text
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "text.alignleft")
@@ -194,19 +260,19 @@ struct PageNotePanel: View {
                         Spacer(minLength: 0)
                         Image(systemName: "chevron.right")
                     }.font(.footnote).foregroundStyle(colors.ink.opacity(0.75))
-                        .padding(.horizontal, 14).frame(minHeight: 44).contentShape(Rectangle())
+                        .padding(.horizontal, 14).frame(minHeight: 42).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityHint("查看文字笔记")
             }
             HStack(spacing: 0) {
-                if showText {
-                    typingArea
-                        .frame(width: showInk ? available.width * 0.34 : nil)
-                    if showInk { Divider() }
-                }
+                typingArea
+                    .frame(width: showText ? (showInk ? min(390, available.width * 0.31) : nil) : 0)
+                    .clipped().opacity(showText ? 1 : 0)
+                    .allowsHitTesting(showText).accessibilityHidden(!showText)
+                if showInk && showText { Divider() }
                 drawing
                     .background(Color.white).readingTint()
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                    .padding([.horizontal, .bottom], 7)
+                    .clipShape(RoundedRectangle(cornerRadius: 9))
+                    .padding([.horizontal, .bottom], 6)
                     .frame(width: showInk ? nil : 0, height: showInk ? nil : 0)
                     .opacity(showInk ? 1 : 0).allowsHitTesting(showInk).accessibilityHidden(!showInk)
             }
@@ -214,11 +280,10 @@ struct PageNotePanel: View {
         .frame(width: available.width, height: available.height, alignment: .top)
         .background(colors.bar).clipped()
         .onAppear {
-            if !note.text.isEmpty && !hasInk { writingText = true }
+            if !wide && !note.text.isEmpty && !hasInk { mode = .text }
         }
         .accessibilityIdentifier("memo.docked")
     }
-
     private func finishNote() {
         typing = false
         link.board?.cancelCleanup()
@@ -230,7 +295,7 @@ struct PageNotePanel: View {
     }
     private var titleBar: some View {
         HStack(spacing: 4) {
-            if available.width > 535 {
+            if available.width > 535 && !space.full {
                 Button {
                     left.toggle()
                 } label: {
@@ -243,6 +308,7 @@ struct PageNotePanel: View {
             if typing {
                 Button("完成") { typing = false }.frame(minHeight: 44)
             } else {
+                expandButton
                 Menu {
                     Button("删除本页笔记", systemImage: "trash", role: .destructive) { deleting = true }
                         .disabled(store.memo(at: address) == nil)

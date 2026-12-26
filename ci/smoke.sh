@@ -33,15 +33,17 @@ xcodebuild -quiet -project Taoxue.xcodeproj -scheme Taoxue -configuration Debug 
   ONLY_ACTIVE_ARCH=NO ARCHS="$(uname -m)" build
 app="$tmp/DD/Build/Products/Debug-iphonesimulator/Taoxue.app"
 bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
-# Install a genuine 1.6 simulator build first. Only the DEBUG smoke harness
-# seeds two PencilKit strokes before the normal 1.6 save path runs.
-legacy=2df87bf7ab7c7be24bd16f9d7a87cabf76be9c70
+# Install a genuine 1.7 simulator build first. Only the DEBUG smoke harness
+# seeds two PencilKit strokes before the normal 1.7 save path runs.
+legacy=23e88677a5a0576e14415754bf22feb98895c635
 mkdir -p "$tmp/old"
 git archive "$legacy" Taoxue Taoxue.xcodeproj | tar -xf - -C "$tmp/old"
 sed -i '' 's/if wide { board.openPin(pin) }/board.replace(original); store.flush()/' "$tmp/old/Taoxue/SimulatorChecks.swift"
+sed -i '' 's/let marker = FileManager.default.temporaryDirectory.appendingPathComponent("editor-verified")/await PaperProbe.capture(in: board.window!, version: "old"); let marker = FileManager.default.temporaryDirectory.appendingPathComponent("editor-verified")/' "$tmp/old/Taoxue/SimulatorChecks.swift"
+sed -n '/^\/\/ BEGIN PaperProbe/,$p' Taoxue/SimulatorChecks.swift >> "$tmp/old/Taoxue/SimulatorChecks.swift"
 xcodebuild -quiet -project "$tmp/old/Taoxue.xcodeproj" -scheme Taoxue -configuration Debug \
   -destination 'generic/platform=iOS Simulator' -derivedDataPath "$tmp/oldDD" \
-  ONLY_ACTIVE_ARCH=NO ARCHS="$(uname -m)" CURRENT_PROJECT_VERSION=14 build
+  ONLY_ACTIVE_ARCH=NO ARCHS="$(uname -m)" CURRENT_PROJECT_VERSION=16 build
 old="$tmp/oldDD/Build/Products/Debug-iphonesimulator/Taoxue.app"
 test "$bundle" = "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$old/Info.plist")"
 run_screen() {
@@ -51,8 +53,14 @@ run_screen() {
   pid=${launch##* }
   root=$(xcrun simctl get_app_container "$device" "$bundle" data)
   if [[ "$marker" != "-" ]]; then
-    for i in {1..55}; do
-      if ! kill -0 "$pid" 2>/dev/null; then tail -32 "$tmp/launch.log" || true;return 1;fi
+    for i in {1..72}; do
+      if ! kill -0 "$pid" 2>/dev/null; then
+        tail -40 "$tmp/launch.log" || true
+        for image in "$root"/tmp/workspace-*.png; do
+          if [[ -f "$image" ]]; then cp "$image" "$out/$label-$(basename "$image")"; fi
+        done
+        return 1
+      fi
       if [[ -f "$root/tmp/$marker" ]]; then break; fi
       sleep 1
     done
@@ -71,9 +79,13 @@ while read -r device label model; do
   xcrun simctl bootstatus "$device" -b
   xcrun simctl install "$device" "$old"
   run_screen editor-verified - -checkEditor
+  root=$(xcrun simctl get_app_container "$device" "$bundle" data)
+  cp "$root/tmp/clarity-old.png" "$out/$label-clarity-old.png"
   xcrun simctl install "$device" "$app"
   run_screen editor-verified -editor -checkEditor -verifyUpgrade
-  echo "Upgrade OK: 1.6 to 1.7, PDF, pin, current book, PencilKit strokes ($model)"
+  root=$(xcrun simctl get_app_container "$device" "$bundle" data)
+  cp "$root/tmp/clarity-new.png" "$out/$label-clarity-new.png"
+  echo "Upgrade OK: 1.7 to 1.8, PDF, pin, current book, PencilKit strokes ($model)"
   run_screen - ""
   run_screen - -layout -showLayout
   run_screen intake-verified -library -checkLibrary
@@ -98,6 +110,10 @@ while read -r device label model; do
     fi
   done
   test -s "$out/$label-workspace-note.png"
+  for part in note-tall note-full solo quiet detail textbook; do
+    test -s "$out/$label-workspace-$part.png"
+  done
+  echo "Paper OK: native ink zoom, bounded tiles, pan registration, restore split and full page note history ($model)"
   test -s "$out/$label-workspace-paired.png"
   test -s "$out/$label-workspace-commands.png"
   test -s "$out/$label-workspace-tools.png"

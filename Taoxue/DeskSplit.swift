@@ -200,8 +200,16 @@ extension Editor {
         let target = activeBook.wrappedValue
         return target.pages[target.current]
     }
+    func isolate(_ slot: DeskSlot) {
+        guard desk.open, desk.visible(slot, wide: allowsTwo) else { return }
+        tray.close()
+        recordPositions()
+        activate(slot)
+        solo = solo == slot ? nil : slot
+    }
     func activate(_ slot: DeskSlot) {
         guard desk.visible(slot, wide: allowsTwo), focus != slot else { return }
+        if let solo, solo != slot { self.solo = nil }
         let previous = linkFor(focus)
         previous.board?.finishText()
         if previous.selected != nil { previous.selected = nil }
@@ -219,6 +227,7 @@ extension Editor {
         }
     }
     func arrange(_ new: Workspace, focus target: DeskSlot) {
+        solo = nil
         tray.close()
         recordPositions()
         book.remember(new)
@@ -290,6 +299,7 @@ extension Editor {
         }
     }
     func setWidths(_ next: Workspace, end: Bool) {
+        solo = nil
         desk = next
         if end {
             tray.close()

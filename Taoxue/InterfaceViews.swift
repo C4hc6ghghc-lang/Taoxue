@@ -133,9 +133,11 @@ struct HomeNavigation: View {
                         Text(area.title).font(.caption.weight(selected ? .semibold : .regular))
                             .lineLimit(1).minimumScaleFactor(0.72)
                     }
-                    .foregroundStyle(selected ? colors.contrast : colors.icon)
-                    .frame(maxWidth: .infinity).frame(minHeight: vertical ? 62 : 49)
-                    .background(selected ? colors.accent : .clear, in: RoundedRectangle(cornerRadius: 17))
+                    .foregroundStyle(selected ? colors.accent : colors.icon.opacity(0.70))
+                    .frame(maxWidth: .infinity).frame(minHeight: vertical ? 60 : 49)
+                    .background(
+                        selected ? colors.accent.opacity(0.095) : .clear, in: RoundedRectangle(cornerRadius: 17)
+                    )
                     .contentShape(Rectangle())
                 }.buttonStyle(.plain)
                     .accessibilityIdentifier("home." + String(area.rawValue))
