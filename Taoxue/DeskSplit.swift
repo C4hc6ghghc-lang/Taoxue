@@ -297,19 +297,25 @@ extension Editor {
         }
     }
     @ViewBuilder var layoutCommands: some View {
-        Button("居中 · 收起草稿", systemImage: "rectangle") { hide() }.disabled(!desk.open)
+        let simple = style == .simple
+        let main = book.source == nil ? "正文" : "资料"
+        let start = stacked ? "在上" : "在左"
+        let end = stacked ? "在下" : "在右"
+        let near = main + start + " · 草稿" + end
+        let far = main + end + " · 草稿" + start
+        Button(simple ? "只看" + main : "居中 · 收起草稿", systemImage: "rectangle") { hide() }.disabled(!desk.open)
         Button(
-            stacked ? "资料在上 · 草稿在下" : "资料在左 · 草稿在右",
+            simple ? main + start : near,
             systemImage: stacked ? "rectangle.tophalf.filled" : "rectangle.lefthalf.filled"
         ) {
             openSingle(left: false)
-        }
+        }.accessibilityLabel(near)
         Button(
-            stacked ? "资料在下 · 草稿在上" : "资料在右 · 草稿在左",
+            simple ? main + end : far,
             systemImage: stacked ? "rectangle.bottomhalf.filled" : "rectangle.righthalf.filled"
         ) {
             openSingle(left: true)
-        }
+        }.accessibilityLabel(far)
         if desk.open {
             Button(
                 stacked ? "上下互换" : "左右互换", systemImage: stacked ? "arrow.up.arrow.down" : "arrow.left.arrow.right"
@@ -320,17 +326,19 @@ extension Editor {
                 setWidths(next, end: true)
             }
             if allowsTwo && !desk.both {
-                Button("另一侧也开草稿", systemImage: "rectangle.split.3x1") { expandOther() }
+                Button(simple ? "两侧草稿" : "另一侧也开草稿", systemImage: "rectangle.split.3x1") { expandOther() }
             }
             if !allowsTwo && desk.id(desk.primary.other) != nil {
-                Button("切换到另一份草稿", systemImage: "arrow.triangle.2.circlepath") {
+                Button(simple ? "切换草稿" : "切换到另一份草稿", systemImage: "arrow.triangle.2.circlepath") {
                     openSide(desk.primary.other, beside: false)
                 }
             }
         }
-        Button("从书桌选择或新建", systemImage: "doc.badge.plus") {
+        Button(
+            simple ? (desk.id(desk.primary) == nil ? "选择草稿" : "更换草稿") : "从书桌选择或新建", systemImage: "doc.badge.plus"
+        ) {
             let target = active == .main ? desk.primary : active
             chooseDraft(target, beside: desk.both && allowsTwo)
-        }
+        }.accessibilityHint("从书桌选择已有草稿，或新建一张")
     }
 }

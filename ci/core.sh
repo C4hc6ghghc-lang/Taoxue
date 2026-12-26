@@ -5,6 +5,11 @@ dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 swiftc -parse Taoxue/*.swift
 sources=(Taoxue/{Journal,Preferences,Word,Storage,Models,Archive,Mesh,PetMotion,Handwriting,Interaction,Workspace,Interface,Stationery,LocalFiles}.swift)
+if [[ "${1:-}" == "--calendar" ]]; then
+  swiftc -D CORE_TEST "${sources[@]}" Tests/StudyCalendar/main.swift -o "$dir/calendar"
+  "$dir/calendar"
+  exit 0
+fi
 if [[ "${1:-}" == "--stress" ]]; then
   swiftc -D CORE_TEST "${sources[@]}" Tests/WorkspaceStress/main.swift -o "$dir/stress"
   "$dir/stress"

@@ -77,6 +77,7 @@ while read -r device label model; do
   run_screen - ""
   run_screen - -layout -showLayout
   run_screen intake-verified -library -checkLibrary
+  run_screen - -actions -showActions
   echo "Intake OK: failure isolation, originals, PDF annotation, output, A4, provider-backed PDF, large sheet ($model)"
   root=$(xcrun simctl get_app_container "$device" "$bundle" data)
   if [[ "$label" = "iPad" ]]; then
@@ -99,6 +100,9 @@ while read -r device label model; do
   test -s "$out/$label-workspace-note.png"
   test -s "$out/$label-workspace-paired.png"
   test -s "$out/$label-workspace-commands.png"
+  test -s "$out/$label-workspace-tools.png"
+  test -s "$out/$label-workspace-page.png"
+  test -s "$out/$label-actions.png"
   test -s "$out/$label-workspace-classic.png"
   echo "Interface OK: simple/inline commands, switch to classic and back, same page, scrolls, ink, undos and page memo ($model)"
   if [[ "$label" == "iPad" ]]; then

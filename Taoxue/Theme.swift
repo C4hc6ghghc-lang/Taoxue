@@ -99,7 +99,7 @@ struct AppearanceSettings: View {
                 InterfaceChooser()
                 Section {
                     HStack(spacing: 13) {
-                        Image(systemName: "fountainpen.tip").foregroundStyle(palette.contrast)
+                        Image(systemName: Instrument.pen.symbol).foregroundStyle(palette.contrast)
                             .frame(width: 44, height: 44).surfaceFinish(radius: 16, selected: true)
                         Image(systemName: "hand.draw").foregroundStyle(palette.icon)
                             .frame(width: 44, height: 44).surfaceFinish(radius: 16)

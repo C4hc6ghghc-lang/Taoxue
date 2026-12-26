@@ -573,6 +573,21 @@ do {
         }
     }
     check(LayoutRules.noteHeight(available: 0) == 0, "窄屏、键盘、批注和本页笔记同时打开仍有文档空间")
+    let noteInk = CGRect(x: 60, y: 330, width: 80, height: 22)
+    for scale: CGFloat in [0.55, 0.8, 1, 1.75, 2.2] {
+        for height: CGFloat in [48, 96, 145, 254, 480] {
+            let bottom = max(-3, 670 * scale - height + 3)
+            let y = LayoutRules.noteOrigin(ink: noteInk, scale: scale, height: height, last: bottom)
+            precondition(
+                y >= -3 && y <= bottom && noteInk.minY * scale - y >= 0 && noteInk.minY * scale - y < height)
+        }
+    }
+    check(
+        LayoutRules.noteOrigin(ink: .null, scale: 1, height: 200, last: 473) == -3
+            && LayoutRules.noteOrigin(ink: noteInk, scale: 1, height: 420, last: 253) == -3
+            && LayoutRules.noteOrigin(
+                ink: CGRect(x: 7, y: 660, width: 12, height: 9), scale: 1, height: 120, last: 553) == 553,
+        "重开本页笔记可见下半页笔迹，空白和顶部笔迹保持原位")
     let narrow = CGSize(width: 402, height: 368)
     let split = DeskGeometry(size: narrow, layout: Workspace(), tablet: false, keepNarrowStack: true)
     check(

@@ -16,8 +16,8 @@ enum Instrument: String, CaseIterable {
     var canWrite: Bool { [.pen, .gel, .pencil, .highlight].contains(self) }
     var symbol: String {
         switch self {
-        case .pen: "fountainpen.tip"
-        case .gel: "pencil.tip"
+        case .pen: "pencil.tip"
+        case .gel: "pencil.line"
         case .pencil: "pencil"
         case .highlight: "highlighter"
         case .eraser: "eraser"
@@ -153,6 +153,7 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
     var edit: ((Element) -> Void)?
     private var start = CGPoint.zero
     private var previousSize = CGSize.zero, pageSize = CGSize.zero
+    var initialNoteBounds: CGRect?
     private lazy var drag = UIPanGestureRecognizer(target: self, action: #selector(pan(_:)))
     private lazy var tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
     weak var flow: PaperScroll?
@@ -376,6 +377,11 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
             offset.x = (pageSize.width * ink.zoomScale - bounds.width) / 2
             let last = max(-3, pageSize.height * ink.zoomScale - bounds.height + 3)
             offset.y = first || previousOffset.y <= 1 ? -3 : min(last, max(-3, offset.y))
+            if first, let initialNoteBounds {
+                offset.y = LayoutRules.noteOrigin(
+                    ink: initialNoteBounds, scale: ink.zoomScale, height: bounds.height, last: last)
+                self.initialNoteBounds = nil
+            }
         }
         ink.contentOffset = offset
         updateResolution()
@@ -604,6 +610,7 @@ final class PageStack: UIView {
             previous?.cancelCleanup()
             previous?.ink.delegate = nil
             let fresh = Board(page: host.page, link: host.link, failure: host.failure, pending: host.pending)
+            if host.revealNote { fresh.initialNoteBounds = fresh.ink.drawing.bounds }
             fresh.frame = bounds
             board = fresh
             pageID = host.page.id
@@ -660,6 +667,7 @@ struct CanvasHost: UIViewRepresentable {
     let failure: (Error) -> Void
     var activated: (() -> Void)? = nil
     var pending: PKDrawing? = nil
+    var revealNote = false
     func makeUIView(context: Context) -> PageStack { PageStack(frame: .zero) }
     func updateUIView(_ stack: PageStack, context: Context) { stack.show(self) }
 }

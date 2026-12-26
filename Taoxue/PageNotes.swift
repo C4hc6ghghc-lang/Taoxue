@@ -70,6 +70,10 @@ struct PageNotePanel: View {
         self._inkWidth = State(initialValue: chosen.width)
     }
     private var note: PageMemo { store.memo(at: address) ?? blank }
+    private var hasInk: Bool {
+        if let pending = store.pendingInk(note.id) { return !pending.strokes.isEmpty }
+        return note.ink != nil
+    }
     private var text: Binding<String> {
         let id = note.id
         return Binding(
@@ -162,8 +166,8 @@ struct PageNotePanel: View {
                     actions.frame(maxWidth: 366)
                 } else if !wide && !typing {
                     Picker("记录方式", selection: $writingText) {
-                        Text("手写").tag(false)
-                        Text("文字").tag(true)
+                        Text(!showInk && hasInk ? "手写 •" : "手写").tag(false)
+                        Text(!showText && !note.text.isEmpty ? "文字 •" : "文字").tag(true)
                     }.pickerStyle(.segmented).frame(maxWidth: 136)
                 }
                 Spacer(minLength: 0)
@@ -180,6 +184,19 @@ struct PageNotePanel: View {
                     .font(.subheadline.weight(.semibold)).frame(minWidth: 44, minHeight: 44)
             }.buttonStyle(.plain).padding(.horizontal, 10)
             if !wide && showInk && available.height >= 156 { actions }
+            if !wide && showInk && available.height >= 240 && !note.text.isEmpty {
+                Button {
+                    writingText = true
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "text.alignleft")
+                        Text(note.summary).lineLimit(1)
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right")
+                    }.font(.footnote).foregroundStyle(colors.ink.opacity(0.75))
+                        .padding(.horizontal, 14).frame(minHeight: 44).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityHint("查看文字笔记")
+            }
             HStack(spacing: 0) {
                 if showText {
                     typingArea
@@ -197,7 +214,7 @@ struct PageNotePanel: View {
         .frame(width: available.width, height: available.height, alignment: .top)
         .background(colors.bar).clipped()
         .onAppear {
-            if !note.text.isEmpty && note.ink == nil && store.pendingInk(note.id) == nil { writingText = true }
+            if !note.text.isEmpty && !hasInk { writingText = true }
         }
         .accessibilityIdentifier("memo.docked")
     }
@@ -290,6 +307,6 @@ struct PageNotePanel: View {
             saved: { ink in if !closed { store.stageMemo(ink, id: value.id, at: address) } },
             update: { _ in }, open: { _, _ in }, edit: { _ in },
             failure: { store.error = $0.localizedDescription },
-            pending: store.pendingInk(value.id))
+            pending: store.pendingInk(value.id), revealNote: true)
     }
 }

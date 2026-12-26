@@ -192,6 +192,7 @@ struct Home: View {
                 if args.contains("-checkShare") { await store.checkShare() }
                 if args.contains("-checkPicker") { await store.checkPicker() }
                 if args.contains("-checkLibrary") { await store.verifyIntakeAndExport() }
+                if args.contains("-showActions") { store.tab = .library }
             #endif
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) {

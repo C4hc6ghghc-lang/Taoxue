@@ -66,6 +66,17 @@ enum LayoutRules {
         return min(244, max(108, (total - bar) * 0.46))
     }
 
+    // Reopen an annotated page near the first handwritten line. Keep the paper origin when
+    // that line already fits. This calculation is only applied on the first nonempty layout.
+    static func noteOrigin(ink: CGRect, scale: CGFloat, height: CGFloat, last: CGFloat) -> CGFloat {
+        guard !ink.isEmpty, ink.minY.isFinite, scale > 0, height > 0 else { return -3 }
+        let top = ink.minY * scale
+        let margin = min(24, height * 0.2)
+        guard top > height - margin || (ink.maxY * scale > height - 3 && top > margin) else { return -3 }
+        let room = max(margin, (height - ink.height * scale) / 2)
+        return max(-3, min(last, top - room))
+    }
+
     // Keyboard and split-view resizing should leave a usable document above the memo.
     static func noteHeight(available: CGFloat) -> CGFloat {
         guard available > 0 else { return 0 }

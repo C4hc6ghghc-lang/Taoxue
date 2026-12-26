@@ -172,6 +172,9 @@
             guard let board = link.board, let pin = leaf.objects.first else {
                 preconditionFailure("Editor not ready")
             }
+            for tool in Instrument.allCases {
+                precondition(UIImage(systemName: tool.symbol) != nil, "Missing symbol for \(tool.rawValue)")
+            }
             precondition(UIImage(named: "njSeal") != nil && UIImage(named: "tjTitle") != nil)
             choose(.move)
             setColor(0x1257D5)

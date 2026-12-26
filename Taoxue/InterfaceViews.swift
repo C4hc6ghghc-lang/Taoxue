@@ -206,18 +206,23 @@ struct ChoiceStrip<Value: Hashable>: View {
     @Environment(\.palette) private var colors
     let choices: [Value]
     @Binding var selection: Value
+    var compact = false
     let label: (Value) -> String
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal) {
-                HStack(spacing: 5) {
+                HStack(spacing: compact ? 2 : 5) {
                     ForEach(choices, id: \.self) { item in
                         let picked = item == selection
                         Button {
                             selection = item
                         } label: {
-                            Text(label(item)).font(.subheadline.weight(picked ? .semibold : .regular))
-                                .fixedSize().padding(.horizontal, 14).frame(height: 34)
+                            Text(label(item))
+                                .font(
+                                    (compact ? Font.footnote : .subheadline).weight(picked ? .semibold : .regular)
+                                )
+                                .fixedSize().padding(.horizontal, compact ? 6 : 14)
+                                .frame(minWidth: 44, minHeight: 34)
                                 .foregroundStyle(picked ? colors.contrast : colors.ink)
                                 .background(picked ? colors.accent : colors.ink.opacity(0.05), in: Capsule())
                                 .frame(minHeight: 44).contentShape(Rectangle())

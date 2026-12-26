@@ -54,6 +54,9 @@ struct LibraryView: View {
         .onAppear {
             intake.inspect(store)
             if intake.last != nil && !intake.notice.isEmpty { resetFilters() }
+            #if DEBUG && targetEnvironment(simulator)
+                if ProcessInfo.processInfo.arguments.contains("-showActions") { expanded = results.first?.id }
+            #endif
         }
         .alert(
             "删除这份资料？", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),

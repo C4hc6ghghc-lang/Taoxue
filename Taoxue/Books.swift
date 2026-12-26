@@ -540,8 +540,8 @@ extension BookShelf {
                         if !store.library.books.isEmpty {
                             ChoiceStrip(
                                 choices: [nil] + Subject.allCases.map(Optional.some),
-                                selection: $subject
-                            ) { $0?.rawValue ?? "全部学科" }
+                                selection: $subject, compact: !wide
+                            ) { $0?.rawValue ?? (wide ? "全部学科" : "全部") }
                         }
                     }
                     if books.isEmpty {

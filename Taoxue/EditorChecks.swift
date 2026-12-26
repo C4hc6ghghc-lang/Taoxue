@@ -168,11 +168,15 @@
             await settle(550)
             precondition(tray.category == .layout && tray.target == .main)
             snapshot("commands")
+            tray.show(.writing, on: .main)
+            await settle(480)
+            snapshot("tools")
             activate(.first)
             await settle(330)
             precondition(tray.target == nil, "changing document must dismiss the previous tools")
             tray.show(.page, on: .first)
-            await settle()
+            await settle(450)
+            snapshot("page")
             style = .classic
             await settle(750)
             precondition(style == .classic && tray.category == nil, "classic preference dismisses commands")
@@ -224,6 +228,9 @@
             precondition(
                 card.ink.drawing.strokes.count == 1 && link.board?.ink.drawing.strokes.isEmpty == true, "memo undo"
             )
+            let visibleInk = card.backdrop.convert(card.ink.drawing.bounds, to: card)
+            precondition(
+                card.bounds.intersects(visibleInk), "memo opens on blank area: \(visibleInk) vs \(card.bounds)")
             snapshot("note")
             flow.jump(156)
             await settle()

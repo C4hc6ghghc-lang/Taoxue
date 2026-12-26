@@ -100,7 +100,7 @@ extension Editor {
         action(
             desk.open ? "收起" : "草稿",
             desk.open ? "arrow.down.right.and.arrow.up.left" : "rectangle.split.2x1",
-            selected: desk.open, marked: !desk.open && desk.id(desk.primary) != nil
+            marked: !desk.open && desk.id(desk.primary) != nil
         ) {
             showDraft()
         }.accessibilityLabel(desk.open ? "收起全部草稿" : "打开草稿")
@@ -116,8 +116,7 @@ extension Editor {
             }.accessibilityLabel(library ? "收起资料库" : "资料库")
         }
         action(
-            tray.category == nil ? "功能" : "关闭", tray.category == nil ? "square.grid.2x2" : "xmark",
-            selected: tray.category != nil
+            tray.category == nil ? "功能" : "关闭", tray.category == nil ? "square.grid.2x2" : "xmark"
         ) {
             if tray.category == nil { tray.show(.page, on: active) } else { tray.close() }
         }
@@ -147,7 +146,7 @@ extension Editor {
                 tray.close()
                 photoPicker = true
             }
-            action("文字", "textformat") {
+            action("文字", "textbox") {
                 tray.close()
                 typeText()
             }
