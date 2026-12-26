@@ -41,7 +41,7 @@ enum Output: String, CaseIterable {
         switch self {
         case .txt:
             let text = book.pages.map { page in
-                ([page.title]
+                ([page.title] + [page.memo?.text].compactMap { $0 }
                     + page.objects.compactMap { e in
                         if e.kind == .link { return e.pinTitle(library.allFiles.first { $0.id == e.reference }) }
                         return e.kind == .text ? e.value : nil

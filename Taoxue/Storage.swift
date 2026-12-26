@@ -41,19 +41,76 @@ extension Library {
             Set(books.map(\.id)).count == books.count, Set(allFiles.map(\.id)).count == allFiles.count,
             blobs.allSatisfy({ !$0.contains("/") && UUID(uuidString: String($0.prefix(36))) != nil })
         else { throw Failure.corrupt }
-        for p in books.flatMap(\.pages) {
-            guard (190...3000).contains(p.paper.width), (190...3000).contains(p.paper.height),
-                (8...120).contains(p.paper.step),
-                p.paper.exam?.blocks.allSatisfy({
-                    $0.first >= 1 && $0.last >= $0.first && $0.last <= 300 && $0.top >= 0 && $0.height >= 1
-                        && $0.top + $0.height <= 1124
-                }) ?? true,
-                p.objects.allSatisfy({
-                    (1...12000).contains($0.width) && (1...12000).contains($0.height)
-                        && (5...200).contains($0.style.size) && $0.page >= 0
-                })
-            else { throw Failure.corrupt }
+        var recovered = self
+        var inkKeys = Set<UUID>()
+        // Older imports did not check page IDs across different books.
+        for (i, book) in books.enumerated() {
+            for (j, p) in book.pages.enumerated() {
+                if !inkKeys.insert(p.id).inserted { recovered.books[i].pages[j].id = UUID() }
+                if let id = p.memo?.id, !inkKeys.insert(id).inserted {
+                    recovered.books[i].pages[j].memo?.id = UUID()
+                }
+                guard (190...3000).contains(p.paper.width), (190...3000).contains(p.paper.height),
+                    (8...120).contains(p.paper.step),
+                    p.paper.exam?.blocks.allSatisfy({
+                        $0.first >= 1 && $0.last >= $0.first && $0.last <= 300 && $0.top >= 0 && $0.height >= 1
+                            && $0.top + $0.height <= 1124
+                    }) ?? true,
+                    p.objects.allSatisfy({
+                        (1...12000).contains($0.width) && (1...12000).contains($0.height)
+                            && (5...200).contains($0.style.size) && $0.page >= 0
+                    })
+                else { throw Failure.corrupt }
+            }
         }
-        return self
+        return recovered
+    }
+}
+
+// A save prepares new ink and a sibling index off the main thread. Only the
+// owner of the current revision may publish the index. Exports can keep using
+// the previous, immutable files until the share completes.
+struct InkUpdate {
+    let address: InkAddress
+    let bytes: Data?
+}
+
+struct ShelfCheckpoint {
+    let value: Library
+    private let staging: URL
+    private let added: [String]
+    let retired: Set<String>
+
+    static func prepare(_ original: Library, changes: [InkUpdate]) throws -> ShelfCheckpoint {
+        var next = original
+        var additions: [String] = []
+        var old = Set<String>()
+        let url = Disk.url("checkpoint-" + UUID().uuidString + ".part")
+        do {
+            for change in changes {
+                guard change.address.resolve(next) != nil else { continue }
+                let fresh = try change.bytes.map { try Disk.put($0, "ink") }
+                if let fresh { additions.append(fresh) }
+                if let name = change.address.assign(fresh, in: &next) { old.insert(name) }
+            }
+            try JSONEncoder().encode(next).write(to: url, options: .withoutOverwriting)
+            if !old.isEmpty { old.subtract(next.blobs) }
+            return ShelfCheckpoint(value: next, staging: url, added: additions, retired: old)
+        } catch {
+            try? FileManager.default.removeItem(at: url)
+            for name in additions { try? FileManager.default.removeItem(at: Disk.url(name)) }
+            throw error
+        }
+    }
+    func publish() throws {
+        guard rename(staging.path, Disk.index.path) == 0 else {
+            let code = POSIXErrorCode(rawValue: errno) ?? .EIO
+            discard()
+            throw POSIXError(code)
+        }
+    }
+    func discard() {
+        try? FileManager.default.removeItem(at: staging)
+        for name in added { try? FileManager.default.removeItem(at: Disk.url(name)) }
     }
 }

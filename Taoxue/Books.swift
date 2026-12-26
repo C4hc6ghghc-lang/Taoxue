@@ -310,53 +310,48 @@ struct Contents: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) var dismiss
     @Binding var book: Book
+    @State var notesOnly = false
+    var openNote: ((PageAddress) -> Void)?
     @State private var pending: Leaf?
+    private var entries: [PageAddress] {
+        let value = book
+        return value.pages.indices.compactMap { index in
+            guard !notesOnly || value.pages[index].memo?.hasContent == true else { return nil }
+            return PageAddress(value, at: index)
+        }
+    }
     var body: some View {
         NavigationStack {
+            let rows = entries
             List {
-                ForEach(book.pages) { p in
-                    if let i = book.pages.firstIndex(where: { $0.id == p.id }) {
-                        HStack {
-                            Button("\(i+1)") {
-                                book.current = i
-                                dismiss()
-                            }
-                            .buttonStyle(TaoButton(selected: i == book.current))
-                            TextField(
-                                "第 \(i+1) 页", text: Binding(get: { p.title }, set: { book.pages[i].title = $0 }))
-                            Button {
-                                book.pages[i].star.toggle()
-                            } label: {
-                                Image(systemName: p.star ? "bookmark.fill" : "bookmark")
-                            }.buttonStyle(TaoButton())
-                            if book.draft {
-                                Menu {
-                                    ForEach(store.library.books.filter { !$0.draft }) { target in
-                                        Button(target.name) {
-                                            if let dest = store.book(target.id) {
-                                                dest.wrappedValue.pages.append(p)
-                                                remove(p)
-                                            }
-                                        }
-                                    }
-                                    Button("转入新笔记本") {
-                                        store.library.books.append(
-                                            Book(name: book.name, draft: false, subject: book.subject, pages: [p]))
-                                        remove(p)
-                                    }
-                                } label: {
-                                    Image(systemName: "book.closed")
-                                }
-                            }
-                        }.swipeActions { Button("删除", role: .destructive) { pending = p } }
+                if openNote != nil {
+                    Picker("筛选页面", selection: $notesOnly) {
+                        Text("全部页面").tag(false)
+                        Text("有笔记").tag(true)
+                    }.pickerStyle(.segmented).listRowBackground(Color.clear)
+                }
+                if rows.isEmpty {
+                    ContentUnavailableView(
+                        "还没有本页笔记", systemImage: "note.text",
+                        description: Text("阅读时点「本页笔记」，就能手写或打字。"))
+                }
+                ForEach(rows) { address in
+                    if let i = address.resolve(in: book) {
+                        row(book.pages[i], index: i, address: address)
+                            .swipeActions {
+                                if !notesOnly { Button("删除页面", role: .destructive) { pending = book.pages[i] } }
+                            }.moveDisabled(notesOnly)
                     }
                 }.onMove { from, to in
-                    let active = book.pages[book.current].id
-                    book.pages.move(fromOffsets: from, toOffset: to)
-                    book.current = book.pages.firstIndex { $0.id == active } ?? 0
+                    guard !notesOnly else { return }
+                    var changed = book
+                    let active = changed.pages[changed.current].id
+                    changed.pages.move(fromOffsets: from, toOffset: to)
+                    changed.current = changed.pages.firstIndex { $0.id == active } ?? 0
+                    book = changed
                 }
             }.navigationTitle("目录与书签").toolbar {
-                EditButton()
+                if !notesOnly { EditButton() }
                 Button("完成") { dismiss() }
             }.alert(
                 "删除此页？", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
@@ -364,8 +359,66 @@ struct Contents: View {
             ) { p in
                 Button("删除", role: .destructive) { remove(p) }
                 Button("取消", role: .cancel) {}
+            } message: { _ in
+                Text("这页的笔迹、图片和本页笔记会一起删除。")
             }
         }
+    }
+    func row(_ p: Leaf, index i: Int, address: PageAddress) -> some View {
+        HStack(spacing: 8) {
+            Button(String(i + 1)) { go(address, showMemo: notesOnly) }
+                .buttonStyle(TaoButton(selected: i == book.current))
+            VStack(alignment: .leading, spacing: 5) {
+                TextField(
+                    "第 \(i+1) 页",
+                    text: Binding(
+                        get: { address.resolve(in: book).map { book.pages[$0].title } ?? p.title },
+                        set: { next in if let j = address.resolve(in: book) { book.pages[j].title = next } }))
+                if let memo = p.memo, memo.hasContent, openNote != nil {
+                    Button {
+                        go(address, showMemo: true)
+                    } label: {
+                        Label(memo.summary, systemImage: "note.text")
+                            .font(.callout).lineLimit(2).multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }.buttonStyle(.plain).foregroundStyle(.secondary)
+                        .accessibilityLabel("打开第 \(i+1) 页的笔记，\(memo.summary)")
+                }
+            }
+            Button {
+                if let j = address.resolve(in: book) { book.pages[j].star.toggle() }
+            } label: {
+                Image(systemName: p.star ? "bookmark.fill" : "bookmark")
+            }
+            .buttonStyle(TaoButton()).accessibilityLabel(p.star ? "取消书签" : "加书签")
+            if book.draft && !notesOnly {
+                Menu {
+                    ForEach(store.library.books.filter { !$0.draft }) { target in
+                        Button(target.name) {
+                            if let dest = store.book(target.id) {
+                                dest.wrappedValue.pages.append(p)
+                                remove(p)
+                            }
+                        }
+                    }
+                    Button("转入新笔记本") {
+                        store.library.books.append(
+                            Book(name: book.name, draft: false, subject: book.subject, pages: [p]))
+                        remove(p)
+                    }
+                } label: {
+                    Image(systemName: "book.closed")
+                }
+                .accessibilityLabel("移入笔记本")
+            }
+        }
+    }
+    func go(_ address: PageAddress, showMemo: Bool) {
+        guard let i = address.resolve(in: book) else { return }
+        book.current = i
+        if showMemo { openNote?(address) }
+        dismiss()
     }
     func remove(_ p: Leaf) {
         var value = book

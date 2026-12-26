@@ -21,12 +21,14 @@ import UIKit
     private var lastEdit = Date.distantPast
     private var ready = false
     private var dirty = false
-    private var pending: [UUID: PKDrawing] = [:]
+    private var pending: [UUID: (address: InkAddress, drawing: PKDrawing)] = [:]
+    private var generation: UInt64 = 0
+    private var dirtySince: Date?
     private var obsolete = Set<String>()
     private var saving = false
     var exports = 0
-    func stage(_ drawing: PKDrawing, page: UUID) {
-        pending[page] = drawing
+    func stage(_ drawing: PKDrawing, at address: InkAddress) {
+        pending[address.id] = (address, drawing)
         schedule()
     }
     init() {
@@ -38,8 +40,9 @@ import UIKit
             // Incomplete intake jobs have a separate recovery record. Keep unknown files intact.
             let referenced = library.blobs
             for file in try FileManager.default.contentsOfDirectory(atPath: Disk.root.path)
-            where file.hasSuffix(".ink") && UUID(uuidString: String(file.dropLast(4))) != nil
-                && !referenced.contains(file)
+            where
+                (file.hasSuffix(".ink") && UUID(uuidString: String(file.dropLast(4))) != nil
+                && !referenced.contains(file)) || (file.hasPrefix("checkpoint-") && file.hasSuffix(".part"))
             {
                 try? FileManager.default.removeItem(at: Disk.url(file))
             }
@@ -53,71 +56,109 @@ import UIKit
     private func schedule() {
         guard !saving, ready else { return }
         dirty = true
+        generation &+= 1
         lastEdit = Date()
+        if dirtySince == nil { dirtySince = lastEdit }
         guard task == nil else { return }
-        let began = lastEdit
-        let delay = pending.isEmpty ? 0.65 : (Performance.constrained ? 2.2 : 1.4)
+        let began = dirtySince ?? lastEdit
         task = Task { [weak self] in
             while !Task.isCancelled {
                 guard let edit = self?.lastEdit else { return }
                 let now = Date()
+                let delay = self?.pending.isEmpty == true ? 0.85 : (Performance.constrained ? 2.2 : 1.4)
                 let wait = min(delay - now.timeIntervalSince(edit), 8 - now.timeIntervalSince(began))
                 if wait <= 0 { break }
                 do { try await Task.sleep(for: .seconds(wait)) } catch { return }
             }
             guard let self, !Task.isCancelled else { return }
+            let revision = self.generation
             let drawings = self.pending
-            if drawings.isEmpty {
-                self.flush()
-                return
+            let snapshot = self.library
+            do {
+                let batch = try await Task.detached(priority: .utility) {
+                    try ShelfCheckpoint.prepare(
+                        snapshot,
+                        changes: drawings.values.map { entry in
+                            InkUpdate(
+                                address: entry.address,
+                                bytes: entry.drawing.strokes.isEmpty ? nil : entry.drawing.dataRepresentation())
+                        })
+                }.value
+                if Task.isCancelled {
+                    batch.discard()
+                    return
+                }
+                self.task = nil
+                guard self.generation == revision else {
+                    batch.discard()
+                    if Date().timeIntervalSince(began) >= 8 { self.flush() } else { self.schedule() }
+                    return
+                }
+                try self.accept(batch)
+            } catch {
+                guard !Task.isCancelled else { return }
+                self.task = nil
+                self.lastSaveOK = false
+                self.error = error.localizedDescription
             }
-            let bytes = await Task.detached(priority: .utility) {
-                drawings.mapValues { $0.dataRepresentation() }
-            }.value
-            guard !Task.isCancelled else { return }
-            self.commit(bytes: bytes, snapshot: drawings)
         }
     }
     func flush() {
-        commit(bytes: [:], snapshot: [:])
-    }
-    private func commit(bytes: [UUID: Data], snapshot: [UUID: PKDrawing]) {
         guard ready, !saving else { return }
         task?.cancel()
         task = nil
         guard dirty || !pending.isEmpty else { return }
-        saving = true
-        lastSaveOK = false
-        defer { saving = false }
         do {
-            if !pending.isEmpty {
-                var next = library
-                for i in next.books.indices {
-                    for j in next.books[i].pages.indices {
-                        let page = next.books[i].pages[j]
-                        guard let drawing = pending[page.id] else { continue }
-                        next.books[i].pages[j].ink = try Disk.put(
-                            snapshot[page.id] == drawing
-                                ? (bytes[page.id] ?? drawing.dataRepresentation()) : drawing.dataRepresentation(),
-                            "ink")
-                        if let name = page.ink { obsolete.insert(name) }
-                    }
-                }
-                library = next
-                pending.removeAll()
+            let changes = pending.values.map { entry in
+                InkUpdate(
+                    address: entry.address,
+                    bytes: entry.drawing.strokes.isEmpty ? nil : entry.drawing.dataRepresentation())
             }
-            try Disk.save(library)
-            lastSaveOK = true
-            dirty = false
-            if exports == 0 && !obsolete.isEmpty {
-                let unused = obsolete.subtracting(library.blobs)
-                obsolete.removeAll()
-                for name in unused { try? FileManager.default.removeItem(at: Disk.url(name)) }
-            }
-        } catch { self.error = error.localizedDescription }
+            try accept(ShelfCheckpoint.prepare(library, changes: changes))
+        } catch {
+            lastSaveOK = false
+            self.error = error.localizedDescription
+        }
+    }
+    private func accept(_ batch: ShelfCheckpoint) throws {
+        saving = true
+        defer { saving = false }
+        try batch.publish()
+        if !pending.isEmpty {
+            library = batch.value
+            pending.removeAll()
+        }
+        lastSaveOK = true
+        dirty = false
+        dirtySince = nil
+        obsolete.formUnion(batch.retired)
+        if exports == 0 && !obsolete.isEmpty {
+            for name in obsolete { try? FileManager.default.removeItem(at: Disk.url(name)) }
+            obsolete.removeAll()
+        }
+    }
+    func savePoint(_ point: ReadingPoint, book id: UUID) {
+        guard let i = library.books.firstIndex(where: { $0.id == id }) else { return }
+        let book = library.books[i]
+        guard point.usable(for: book.pages[book.current].id), book.readingPoint != point else { return }
+        library.books[i].readingPoint = point
+    }
+    func replaceElement(_ e: Element, at address: PageAddress) {
+        guard let i = library.books.firstIndex(where: { $0.id == address.bookID }),
+            let j = address.resolve(in: library.books[i])
+        else { return }
+        var objects = library.books[i].pages[j].objects
+        if e.kind == .text && e.value.isEmpty {
+            objects.removeAll { $0.id == e.id }
+        } else if let k = objects.firstIndex(where: { $0.id == e.id }) {
+            objects[k] = e
+        } else {
+            objects.append(e)
+        }
+        library.books[i].pages[j].objects = objects
     }
     func file(_ id: UUID?) -> Material? { library.allFiles.first { $0.id == id } }
-    func pendingInk(_ id: UUID) -> PKDrawing? { pending[id] }
+    func pendingInk(_ id: UUID) -> PKDrawing? { pending[id]?.drawing }
 
     @discardableResult func deleteSelection(book: UUID? = nil, file: UUID? = nil) -> Bool {
         guard ready, exports == 0, !intake.busy else {

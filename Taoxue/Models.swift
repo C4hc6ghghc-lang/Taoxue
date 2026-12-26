@@ -93,10 +93,11 @@ struct Leaf: Codable, Identifiable, Equatable {
     var paper = Paper()
     var ink: String?
     var objects: [Element] = []
+    var memo: PageMemo?
     var cleared: Leaf {
         Leaf(
             title: title, star: star, paper: paper,
-            objects: objects.filter { $0.locked == true || $0.questionNumber != nil })
+            objects: objects.filter { $0.locked == true || $0.questionNumber != nil }, memo: memo)
     }
 }
 struct Book: Codable, Identifiable {
@@ -110,6 +111,8 @@ struct Book: Codable, Identifiable {
     var source: UUID?
     var scratchID: UUID?
     var examDirections: String?
+    var workspace: Workspace?
+    var readingPoint: ReadingPoint?
 }
 struct Material: Codable, Identifiable {
     var id = UUID()
@@ -139,6 +142,7 @@ struct Library: Codable {
             if let cover = book.cover { result.insert(cover) }
             for p in book.pages {
                 if let ink = p.ink { result.insert(ink) }
+                if let ink = p.memo?.ink { result.insert(ink) }
                 for e in p.objects where e.kind == .photo { result.insert(e.value) }
             }
         }
@@ -156,7 +160,7 @@ extension Library {
         if let book {
             books.removeAll { $0.id == book }
             if preferences.recentBook == book { preferences.recentBook = nil }
-            for i in books.indices where books[i].scratchID == book { books[i].scratchID = nil }
+            for i in books.indices { books[i].unlink(book) }
         }
         if let file, let index = files.firstIndex(where: { $0.id == file }) {
             let removed = files.remove(at: index)

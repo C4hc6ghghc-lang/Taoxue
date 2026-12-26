@@ -406,3 +406,146 @@ check(selection.blobs.isEmpty && selection.books.first?.id == independent.id, "�
 var separate = Library(books: [marked, independent], files: [material15])
 separate.deleteSelection(book: independent.id)
 check(separate.books[0].scratchID == nil && separate.files.count == 1, "单删草稿不影响原件")
+
+do {
+    // The library has no new required keys. An old scratch pointer is read in place.
+    let original = Book(name: "旧草稿", pages: [Leaf(paper: Paper(width: 3000, height: 3000))])
+    let other = Book(name: "另一张纸")
+    var textbook = Book(name: "物理", draft: false, pages: [Leaf(), Leaf(), Leaf()], scratchID: original.id)
+    let old = Library(books: [textbook, original, other])
+    let raw = try JSONEncoder().encode(old)
+    let decoded = try JSONDecoder().decode(Library.self, from: raw).validated()
+    var arrangement = decoded.books[0].layout(in: decoded, defaultLeft: true)
+    check(arrangement.first == original.id && !arrangement.open && arrangement.firstOnLeft, "1.5 草稿关联原样沿用")
+    arrangement.restore()
+    check(arrangement.isShown(.first) && !arrangement.isShown(.second), "轻点恢复同一份草稿")
+    arrangement.attach(other.id, to: .second, beside: true)
+    check(
+        arrangement.both && arrangement.visible(.second, wide: false) && !arrangement.visible(.first, wide: false),
+        "横屏两侧，窄屏优先最近一份")
+    arrangement.hideAll()
+    let collapsed = try JSONDecoder().decode(Workspace.self, from: JSONEncoder().encode(arrangement))
+    arrangement = collapsed
+    check(!arrangement.open && arrangement.first == original.id && arrangement.second == other.id, "收起并重启不丢链接")
+    arrangement.restore()
+    check(arrangement.both, "双栏收起后同时恢复")
+    arrangement.hide(.second)
+    arrangement.hideAll()
+    arrangement.restore()
+    check(arrangement.firstShown && !arrangement.secondShown, "单独收起的一侧不会擅自弹出")
+    arrangement.attach(original.id, to: .second, beside: true)
+    check(!arrangement.both && arrangement.first != arrangement.second, "同一份笔迹最多一个写入画布")
+    arrangement.reveal(.second, beside: true)
+    let before = arrangement
+    arrangement.firstOnLeft.toggle()
+    check(arrangement.left == before.right && arrangement.first == before.first, "互换只改位置")
+    for tablet in [false, true] {
+        for dual in [false, true] {
+            for left in [false, true] {
+                var pair = arrangement
+                pair.put(.first, onLeft: left)
+                if !dual { pair.hide(.second) }
+                for size in [
+                    CGSize(width: 320, height: 493), CGSize(width: 430, height: 744),
+                    CGSize(width: 520, height: 217), CGSize(width: 720, height: 920),
+                    CGSize(width: 820, height: 1100), CGSize(width: 880, height: 604),
+                    CGSize(width: 1180, height: 716), CGSize(width: 1366, height: 836),
+                ] {
+                    for delta: CGFloat in [-3000, -87, 0, 47, 3000] {
+                        let geometry = DeskGeometry(size: size, layout: pair, tablet: tablet)
+                        for slot in [DeskSlot.first, .second] where pair.visible(slot, wide: geometry.wide) {
+                            let moved = geometry.dragged(slot, translation: delta)
+                            let g = DeskGeometry(size: size, layout: moved, tablet: tablet)
+                            let center = g.frame(.main)
+                            let side = g.frame(slot)
+                            let measured = g.stacked ? side.height : side.width
+                            let gap = g.separator(slot)
+                            precondition(center.width > 0 && center.height > 0 && measured > 0)
+                            precondition(abs(measured - g.fraction(slot) * g.space) < 0.001)
+                            let from = g.stacked ? side.minY : side.minX
+                            let till = g.stacked ? side.maxY : side.maxX
+                            let start = g.stacked ? center.minY : center.minX
+                            let end = g.stacked ? center.maxY : center.maxX
+                            precondition(
+                                min(end, till) <= max(from, start) && from >= -0.001 && till <= g.axis + 0.001)
+                            precondition(abs((g.stacked ? gap.height : gap.width) - g.gap) < 0.001)
+                            let sign: CGFloat = slot == moved.left ? 1 : -1
+                            precondition((g.fraction(slot) - geometry.fraction(slot)) * delta * sign >= -0.0001)
+                            if g.double {
+                                precondition(abs(g.fraction(slot.other) - geometry.fraction(slot.other)) < 0.0001)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    check(true, "单双侧拖动极限、互换、分屏、手机上下排列无重叠")
+    textbook.remember(arrangement)
+    let first = PageAddress(textbook)
+    let originalAddress = PageAddress(original)
+    let n = PageMemo(text: "左右极限都存在且相等。")
+    textbook.pages[0].memo = n
+    textbook.pages.swapAt(0, 2)
+    let atPage = InkAddress(page: first)
+    let atNote = InkAddress(page: first, note: n.id)
+    let atDraft = InkAddress(page: originalAddress)
+    var test = Library(books: [other, textbook, original])
+    check(atNote.resolve(test)?.1 == 2 && atDraft.resolve(test)?.0 == 2, "重排页面后延迟保存仍写到原页")
+    let pos = ReadingPoint(page: original.pages[0].id, zoom: 2.8, horizontal: 0.75, top: 0.24)
+    test.books[2].readingPoint = pos
+    check(pos.usable(for: originalAddress.id) && !pos.usable(for: first.id), "缩放与滚动锚点只适用于原页面")
+    let pageInk = Data([1, 2, 3])
+    let noteInk = Data([4, 5, 6])
+    let draftInk = Data([7, 8, 9])
+    try Disk.save(test)
+    let stale = try ShelfCheckpoint.prepare(test, changes: [InkUpdate(address: atNote, bytes: Data([0]))])
+    let oldInk = stale.value.books[1].pages[2].memo!.ink!
+    check(try Disk.load().books[1].pages[2].memo?.ink == nil, "准备中的版本不改变原索引")
+    let writes = [
+        InkUpdate(address: atPage, bytes: pageInk), InkUpdate(address: atNote, bytes: noteInk),
+        InkUpdate(address: atDraft, bytes: draftInk),
+    ]
+    let latest = try ShelfCheckpoint.prepare(test, changes: writes)
+    try latest.publish()
+    stale.discard()
+    let saved = try Disk.load()
+    check(!FileManager.default.fileExists(atPath: Disk.url(oldInk).path) && saved.blobs.count == 3, "旧版本作废不会清除新笔迹")
+    check(try Data(contentsOf: Disk.url(saved.books[1].pages[2].ink!)) == pageInk, "教材笔迹独立保存")
+    check(try Data(contentsOf: Disk.url(saved.books[1].pages[2].memo!.ink!)) == noteInk, "本页文字和手写同时保存")
+    check(try Data(contentsOf: Disk.url(saved.books[2].pages[0].ink!)) == draftInk, "书桌和分栏使用同一本草稿")
+    check(saved.books[2].readingPoint == pos && saved.books[1].workspace == arrangement, "重启恢复草稿位置、比例和左右布局")
+    let edited = try Package.read(Package.write(saved, book: saved.books[1]), backup: false)
+    let copied = edited.books[0]
+    let annotation = copied.pages[2].memo!
+    check(
+        edited.books.count == 1 && copied.workspace == nil && copied.scratchID == nil && edited.blobs.count == 2,
+        "发出可编辑教材不附带独立草稿")
+    check(
+        annotation.id != n.id && annotation.text == n.text && copied.pages[2].id != first.id, "跨设备接收时给页面和笔记分配独立标识")
+    check(try Data(contentsOf: Disk.url(annotation.ink!)) == noteInk, "跨设备接收保留笔记笔迹")
+    let restored = try Package.read(Package.write(saved), backup: true)
+    check(
+        restored.books[1].workspace == arrangement && restored.books[1].pages[2].memo?.id == n.id
+            && restored.books[2].readingPoint == pos, "整库备份恢复位置、笔记和原始链接")
+    var clearing = saved
+    clearing.books[1].pages[2] = clearing.books[1].pages[2].cleared
+    check(clearing.books[1].pages[2].memo?.id == n.id && atPage.resolve(clearing) == nil, "清空资料面保留笔记，旧笔迹不能回流")
+    var erased = saved
+    erased.books[1].pages[2].memo = nil
+    check(atNote.resolve(erased) == nil && atPage.resolve(erased) != nil, "单删笔记不影响资料批注")
+    erased.deleteSelection(book: other.id)
+    check(
+        erased.books[0].workspace?.second == nil && erased.books[0].scratchID == original.id
+            && erased.books[0].workspace?.firstShown == true, "单删侧栏草稿仍保留另一侧")
+    var collision = Library(books: [saved.books[1], Book(name: "复制", pages: saved.books[1].pages)])
+    collision = try collision.validated()
+    check(
+        collision.books[0].pages[2].id != collision.books[1].pages[2].id
+            && collision.books[0].pages[2].memo?.id != collision.books[1].pages[2].memo?.id, "修复旧文件中重复的页面和笔记标识")
+    let shared = try ShelfCheckpoint.prepare(collision, changes: [InkUpdate(address: atPage, bytes: nil)])
+    check(
+        shared.retired.isEmpty && shared.value.books[0].pages[2].ink == nil
+            && shared.value.books[1].pages[2].ink != nil, "擦除不回收另一页仍在使用的笔迹")
+    shared.discard()
+}

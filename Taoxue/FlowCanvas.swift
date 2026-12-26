@@ -35,10 +35,10 @@ import UIKit
 
 struct FlowCanvas: UIViewRepresentable {
     var host: CanvasHost
-    var pages: [Leaf]
+    var book: Book
+    var pages: [Leaf] { book.pages }
     var store: Store
     var select: (Int) -> Void
-    var change: (UUID, Element) -> Void
     @Environment(\.palette) var palette
     func makeUIView(context: Context) -> PaperScroll { PaperScroll(frame: .zero) }
     func updateUIView(_ view: PaperScroll, context: Context) { view.apply(self) }
@@ -56,6 +56,8 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
     private var previousWidth: CGFloat = 0
     private var current = 0
     private var needsJump = true
+    private var activeRange: ClosedRange<Int>?
+    private var incoming: ReadingPoint?
     override init(frame: CGRect) {
         super.init(frame: frame)
         contentInsetAdjustmentBehavior = .never
@@ -80,6 +82,9 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
         let i = input.host.index
         guard input.pages.indices.contains(i) else { return }
         let old = model
+        if old == nil, let start = input.book.readingPoint, start.usable(for: input.host.page.id) {
+            incoming = start
+        }
         let changed =
             old.map { prior in
                 if prior.pages.count != input.pages.count { return true }
@@ -103,8 +108,9 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
             current = i
             needsJump = true
             rebuild()
+        } else {
+            refresh(configure: true)
         }
-        refresh(configure: true)
     }
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -116,40 +122,74 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
             refresh(configure: false)
         }
     }
+    func point() -> ReadingPoint? {
+        guard let model, model.pages.indices.contains(current), previousWidth > 1, !working, !needsJump else {
+            return nil
+        }
+        let frame = strip.frame(current)
+        return ReadingPoint(
+            page: model.pages[current].id,
+            zoom: Double(zoomScale * strip.width / previousWidth),
+            horizontal: Double((contentOffset.x + previousWidth / 2) / (strip.width * zoomScale)),
+            top: Double((contentOffset.y / zoomScale - frame.minY) / frame.height))
+    }
+    func remember() {
+        if let model, let point = point() { model.store.savePoint(point, book: model.book.id) }
+    }
     func fitWidth() {
+        let top = contentOffset.y / max(0.001, zoomScale)
         previousWidth = 0
         rebuild()
+        contentOffset.y = max(
+            -contentInset.top,
+            min(top * zoomScale, max(0, contentSize.height - bounds.height + contentInset.bottom)))
+        remember()
     }
     private func rebuild() {
         guard !working, model != nil, bounds.width > 1, bounds.height > 1 else { return }
         working = true
         let prior = previousWidth
         let anchor = contentOffset.y / max(zoomScale, 0.001)
-        let centerX = (contentOffset.x + prior / 2) / max(zoomScale, 0.001)
-        let magnification = prior > 0 ? zoomScale * strip.width / prior : 1
+        var centerX = prior > 0 ? (contentOffset.x + prior / 2) / max(zoomScale, 0.001) : strip.width / 2
+        var magnification = prior > 0 ? zoomScale * strip.width / prior : 1
+        var top = needsJump ? strip.tops[current] : anchor
+        if let position = incoming {
+            magnification = CGFloat(position.zoom)
+            centerX = CGFloat(position.horizontal) * strip.width
+            let frame = strip.frame(current)
+            top = frame.minY + CGFloat(position.top) * frame.height
+            incoming = nil
+        }
         previousWidth = bounds.width
+        previousHeight = bounds.height
         let fit = bounds.width / strip.width
-        minimumZoomScale = 0.01
-        maximumZoomScale = max(8, fit * 6)
-        zoomScale = 1
-        stack.frame = CGRect(x: 0, y: 0, width: strip.width, height: strip.height)
-        contentSize = stack.bounds.size
+        let target = CGSize(width: strip.width, height: strip.height)
+        if stack.bounds.size != target {
+            minimumZoomScale = 0.01
+            maximumZoomScale = max(8, fit * 6)
+            zoomScale = 1
+            stack.frame = CGRect(origin: .zero, size: target)
+            contentSize = target
+        }
         minimumZoomScale = fit * 0.72
         maximumZoomScale = max(6, fit * 5)
         zoomScale = max(minimumZoomScale, min(maximumZoomScale, fit * magnification))
         insets()
-        let y = (needsJump ? strip.tops[current] : anchor) * zoomScale
-        let x = prior > 0 ? centerX * zoomScale - bounds.width / 2 : 0
+        let x = centerX * zoomScale - bounds.width / 2
+        let maxY = max(0, contentSize.height - bounds.height + contentInset.bottom)
         contentOffset = CGPoint(
-            x: max(-contentInset.left, min(x, contentSize.width - bounds.width + contentInset.right)), y: y)
+            x: max(-contentInset.left, min(x, contentSize.width - bounds.width + contentInset.right)),
+            y: max(-contentInset.top, min(maxY, top * zoomScale)))
         needsJump = false
         working = false
         refresh(configure: true)
     }
     private func insets() {
-        let x = max(0, (bounds.width - strip.width * zoomScale) / 2)
+        guard let model, strip.tops.count >= 2 else { return }
+        let margin = model.book.draft ? min(72, bounds.width * 0.12) : 0
+        let x = max(margin, (bounds.width - strip.width * zoomScale) / 2)
         let lower = max(0, bounds.height - strip.frame(strip.tops.count - 2).height * zoomScale)
-        let inset = UIEdgeInsets(top: 0, left: x, bottom: lower, right: x)
+        let inset = UIEdgeInsets(top: margin, left: x, bottom: lower + margin, right: x)
         if contentInset != inset { contentInset = inset }
     }
     func jump(_ n: Int) {
@@ -157,13 +197,14 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
         working = true
         setContentOffset(CGPoint(x: contentOffset.x, y: strip.tops[n] * zoomScale), animated: false)
         working = false
+        model.host.activated?()
         activate(n)
         refresh(configure: false)
+        remember()
     }
     private func activate(_ n: Int) {
         guard let model, n != current, !working else { return }
         current = n
-        model.host.activated?()
         model.host.link.board?.finishText()
         model.host.link.selected = nil
         model.host.link.board = visibleBoards[n]
@@ -174,6 +215,12 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
         let host = model.host
         let first = strip.index((contentOffset.y - 14) / zoomScale)
         let last = strip.index((contentOffset.y + bounds.height + 14) / zoomScale)
+        let visible = first...last
+        if !configure && activeRange == visible {
+            host.link.board = visibleBoards[current]
+            return
+        }
+        activeRange = visible
         for (i, board) in visibleBoards where i < first || i > last || model.pages[i].id != board.backdrop.page.id
         {
             board.cancelCleanup()
@@ -197,9 +244,9 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
                     self?.model?.host.activated?()
                     self?.activate(i)
                 }
-                let id = page.id
-                board.saved = { [weak self] ink in self?.model?.store.stage(ink, page: id) }
-                board.update = { [weak self] item in self?.model?.change(id, item) }
+                let address = PageAddress(model.book, at: i)
+                board.saved = { [weak self] ink in self?.model?.store.stage(ink, at: InkAddress(page: address)) }
+                board.update = { [weak self] item in self?.model?.store.replaceElement(item, at: address) }
                 board.open = { [weak self] id, page in self?.model?.host.open(id, page) }
                 board.edit = { [weak self] item in self?.model?.host.edit(item) }
             }
@@ -214,7 +261,15 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
         }
         host.link.board = visibleBoards[current]
     }
-    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { response.begin(self) }
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        model?.host.activated?()
+        response.begin(self)
+    }
+    func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) { model?.host.activated?() }
+    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { remember() }
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        if !decelerate { remember() }
+    }
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         guard !working, !needsJump, model != nil else { return }
         response.adjust(self)
@@ -230,5 +285,6 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
     }
     func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
         for board in visibleBoards.values { board.flowZoom(scale) }
+        remember()
     }
 }

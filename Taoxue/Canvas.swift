@@ -401,7 +401,11 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
     func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
         updateResolution()
     }
-    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { response.begin(scrollView) }
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        activatePage?()
+        response.begin(scrollView)
+    }
+    func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) { activatePage?() }
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         if flow == nil { response.adjust(scrollView) }
         sync()
@@ -448,6 +452,7 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
         if e.kind == .link, let id = e.reference { open?(id, e.page) }
     }
     @objc func tapped(_ t: UITapGestureRecognizer) {
+        activatePage?()
         finishText()
         link?.selected = nil
         controls.sync()
@@ -583,7 +588,7 @@ final class PageStack: UIView {
         if change {
             previous?.cancelCleanup()
             previous?.ink.delegate = nil
-            let fresh = Board(page: host.page, link: host.link, failure: host.failure)
+            let fresh = Board(page: host.page, link: host.link, failure: host.failure, pending: host.pending)
             fresh.frame = bounds
             board = fresh
             pageID = host.page.id
@@ -639,6 +644,7 @@ struct CanvasHost: UIViewRepresentable {
     let edit: (Element) -> Void
     let failure: (Error) -> Void
     var activated: (() -> Void)? = nil
+    var pending: PKDrawing? = nil
     func makeUIView(context: Context) -> PageStack { PageStack(frame: .zero) }
     func updateUIView(_ stack: PageStack, context: Context) { stack.show(self) }
 }

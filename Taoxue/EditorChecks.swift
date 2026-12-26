@@ -1,0 +1,240 @@
+#if DEBUG && targetEnvironment(simulator)
+    import PencilKit
+    import UIKit
+    import SwiftUI
+
+    extension Store {
+        // Only used by the simulator after the 1.5 upgrade check. Keep the old PDF untouched.
+        func studyFixture() -> Material {
+            let size = CGRect(x: 0, y: 0, width: 530, height: 740)
+            let data = UIGraphicsPDFRenderer(bounds: size).pdfData { context in
+                let blue = UIColor(rgb: 0x156490)
+                let black = UIColor(rgb: 0x1B2634)
+                let gray = UIColor(rgb: 0x627683)
+                func label(
+                    _ line: String, _ x: CGFloat, _ y: CGFloat, _ scale: CGFloat,
+                    _ weight: UIFont.Weight = .regular, _ color: UIColor? = nil
+                ) {
+                    (line as NSString).draw(
+                        at: CGPoint(x: x, y: y),
+                        withAttributes: [
+                            .font: UIFont.systemFont(ofSize: scale, weight: weight),
+                            .foregroundColor: color ?? black,
+                        ])
+                }
+                func line(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat) {
+                    let path = UIBezierPath()
+                    path.move(to: CGPoint(x: x, y: y))
+                    path.addLine(to: CGPoint(x: x + width, y: y))
+                    path.lineWidth = 0.65
+                    gray.withAlphaComponent(0.44).setStroke()
+                    path.stroke()
+                }
+                for number in [157, 156] {
+                    context.beginPage()
+                    label("专题  04     /     函数与导数", 40, 32, 11, .medium, gray)
+                    label("方法例析", 438, 32, 11, .medium, gray)
+                    line(40, 58, 450)
+                    label(number == 156 ? "由导数图像判断函数的单调性" : "从单调区间到极值", 40, 84, 23, .bold)
+                    label("例 \(number == 156 ? 1 : 2)", 40, 143, 16, .bold, blue)
+                    label("已知函数  f (x)  的导函数图像如下图所示。", 92, 144, 16)
+                    label(
+                        number == 156 ? "试写出函数在区间 [−3, 3] 上的单调区间，并说明理由。" : "判断函数在  x = −1  和  x = 1  处是否取得极值。", 40,
+                        178, 15)
+                    let axes = UIBezierPath()
+                    axes.move(to: CGPoint(x: 98, y: 320))
+                    axes.addLine(to: CGPoint(x: 406, y: 320))
+                    axes.move(to: CGPoint(x: 252, y: 399))
+                    axes.addLine(to: CGPoint(x: 252, y: 214))
+                    axes.move(to: CGPoint(x: 246, y: 222))
+                    axes.addLine(to: CGPoint(x: 252, y: 214))
+                    axes.addLine(to: CGPoint(x: 258, y: 222))
+                    axes.move(to: CGPoint(x: 398, y: 314))
+                    axes.addLine(to: CGPoint(x: 406, y: 320))
+                    axes.addLine(to: CGPoint(x: 398, y: 326))
+                    black.setStroke()
+                    axes.stroke()
+                    let curve = UIBezierPath()
+                    for i in -100...100 {
+                        let x = CGFloat(i) / 50
+                        let p = CGPoint(x: 252 + x * 58, y: 320 - (x * x - 1) * 31)
+                        if i == -100 { curve.move(to: p) } else { curve.addLine(to: p) }
+                    }
+                    curve.lineWidth = 2.4
+                    blue.setStroke()
+                    curve.stroke()
+                    label("x", 413, 314, 15)
+                    label("y", 239, 202, 15)
+                    label("−1", 178, 327, 14)
+                    label("1", 314, 327, 14)
+                    label("O", 232, 323, 14)
+                    label("y = f ′(x)", 357, 246, 15, .medium, blue)
+                    label("思路分析", 40, 440, 16, .bold, blue)
+                    line(123, 452, 367)
+                    label("先找出导函数图像与横轴的交点，再分区间判断符号。", 40, 481, 15)
+                    label("当  f ′(x) > 0  时，原函数在相应区间上单调递增。", 40, 517, 15)
+                    label("当  f ′(x) < 0  时，原函数在相应区间上单调递减。", 40, 553, 15)
+                    label("想一想", 40, 618, 15, .bold, blue)
+                    label("若导数在零点两侧不变号，结论有何不同？", 113, 618, 15)
+                    line(40, 683, 450)
+                    label(String(number), 249, 699, 12, .semibold, gray)
+                }
+            }
+            let item = Material(name: "高中数学 · 函数与导数", file: try! Disk.put(data, "pdf"), pageCount: 2)
+            library.files.append(item)
+            return item
+        }
+    }
+
+    extension Editor {
+        func runEditorChecks() {
+            let commands = ProcessInfo.processInfo.arguments
+            if commands.contains("-flowTest") {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(800))
+                    if tablet {
+                        link.board?.window?.windowScene?.requestGeometryUpdate(
+                            .iOS(interfaceOrientations: .landscapeRight))
+                        try? await Task.sleep(for: .milliseconds(950))
+                    }
+                    await testSpread()
+                }
+            }
+            if commands.contains("-checkEditor") {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(600))
+                    checkEditor()
+                }
+            }
+        }
+        private func snapshot(_ label: String) {
+            guard let window = link.board?.window else { fatalError("No live window") }
+            let renderer = UIGraphicsImageRenderer(bounds: window.bounds)
+            let image = renderer.image { _ in _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            }
+            let output = FileManager.default.temporaryDirectory.appendingPathComponent("workspace-\(label).png")
+            try! image.pngData()!.write(to: output)
+        }
+        private func settle(_ ms: Int = 400) async { try? await Task.sleep(for: .milliseconds(ms)) }
+        private func before(_ a: Board, _ b: Board) -> Bool {
+            let x = a.convert(a.bounds, to: nil as UIView?)
+            let y = b.convert(b.bounds, to: nil as UIView?)
+            return stacked ? x.midY < y.midY : x.midX < y.midX
+        }
+        private func verifyInk(_ name: String?, _ count: Int) {
+            guard let name else { fatalError("No ink saved") }
+            let snapshot = try! PKDrawing(data: Data(contentsOf: Disk.url(name)))
+            precondition(
+                snapshot.strokes.count == count,
+                "Unexpected stroke count \(snapshot.strokes.count) expected \(count)")
+        }
+        @MainActor func testSpread() async {
+            guard let flow = link.board?.flow, book.pages.count == 1216 else { fatalError("No flow") }
+            let original = store.library.books.first(where: { $0.name == "数学笔记" })!
+            let drawing = try! PKDrawing(data: Data(contentsOf: Disk.url(original.pages[0].ink!)))
+            let one = PKDrawing(strokes: Array(drawing.strokes.prefix(1)))
+            flow.jump(1215)
+            await settle()
+            precondition(book.current == 1215 && flow.visibleBoards.count <= 5, "last page")
+            flow.jump(155)
+            await settle()
+            precondition(book.current == 155 && link.board?.backdrop.page.id == leaf.id, "page 156")
+            let at156 = PageAddress(book)
+            let note = PageMemo()
+            store.saveMemoText("易错点：先看清是导函数图像。横轴上方递增，下方递减，过零点后还要看有没有变号。", id: note.id, at: at156)
+            store.stageMemo(one, id: note.id, at: at156)
+            toggleNote()
+            await settle(600)
+            precondition(memo?.pageID == at156.pageID && leaf.memo?.text.isEmpty == false)
+            snapshot("note")
+            flow.jump(156)
+            await settle()
+            precondition(memo == nil && leaf.memo == nil, "a note must stay on its own page")
+            flow.jump(155)
+            await settle()
+            precondition(leaf.memo?.id == note.id)
+            let request = DraftRequest(slot: .first, beside: false)
+            attachDraft(original, new: false, left: true, request: request)
+            await settle(550)
+            guard let scratch = firstLink.board, let main = link.board, let scroll = scratch.flow else {
+                fatalError("split missing")
+            }
+            precondition(before(scratch, main), "draft before document")
+            precondition(
+                scratch.ink.drawing.strokes.count == 2 && desk.first == original.id, "reuse 1.5 pencil marks")
+            scratch.replace(one)
+            main.replace(drawing)
+            scroll.setZoomScale(scroll.zoomScale * 1.42, animated: false)
+            await settle(250)
+            let expectedZoom = scroll.point()!.zoom
+            precondition(expectedZoom > 1.2 && abs(flow.point()!.zoom - 1) < 0.07, "independent zoom")
+            hide()
+            await settle(300)
+            precondition(!desk.open)
+            showDraft()
+            await settle(480)
+            guard let reopened = firstLink.board, let restored = reopened.flow else { fatalError("reopen") }
+            precondition(reopened.ink.drawing.strokes.count == 1, "pending draft ink did not survive hide")
+            precondition(abs(restored.point()!.zoom - expectedZoom) < 0.04, "draft zoom restore")
+            restored.fitWidth()
+            swap()
+            var adjusted = desk
+            adjusted.singleFraction = 0.44
+            setWidths(adjusted, end: true)
+            await settle(550)
+            guard let left = link.board, let right = firstLink.board, let showing = left.flow else {
+                fatalError("swap missing")
+            }
+            precondition(before(left, right), "document before draft")
+            precondition(right.ink.drawing.strokes.count == 1, "swap reused the same draft")
+            snapshot("paired")
+            let strip = PageStrip(book.pages)
+            showing.contentOffset.y = strip.tops[156] * showing.zoomScale - showing.bounds.height * 0.52
+            await settle()
+            precondition(showing.visibleBoards[155] != nil && showing.visibleBoards[156] != nil, "seam")
+            showing.jump(156)
+            await settle()
+            precondition(
+                desk.first == original.id && firstLink.board?.ink.drawing.strokes.count == 1,
+                "manual draft switch only")
+            showing.jump(155)
+            let second = Book(name: "随堂演算", pages: [Leaf(paper: Paper(pattern: .ruledDots, step: 33))])
+            attachDraft(second, new: true, left: true, request: DraftRequest(slot: .second, beside: true))
+            await settle(550)
+            guard let extra = secondLink.board else { fatalError("New linked draft missing") }
+            extra.replace(drawing)
+            if allowsTwo {
+                precondition(before(extra, link.board!) && before(link.board!, firstLink.board!), "two side panes")
+                snapshot("triple")
+            } else {
+                precondition(!desk.visible(.first, wide: false), "narrow visibility")
+            }
+            hide()
+            await settle(250)
+            showDraft()
+            await settle(500)
+            precondition(desk.both && secondLink.board?.ink.drawing.strokes.count == 2, "restore two sides")
+            checkpoint()
+            let persisted = try! Disk.load()
+            let sheet = persisted.books.first { $0.id == original.id }!
+            let source = persisted.books.first { $0.id == book.id }!
+            let created = persisted.books.first { $0.id == second.id }!
+            verifyInk(sheet.pages[0].ink, 1)
+            verifyInk(created.pages[0].ink, 2)
+            verifyInk(source.pages[155].ink, 2)
+            verifyInk(source.pages[155].memo?.ink, 1)
+            precondition(
+                source.workspace?.both == true && source.workspace?.first == original.id
+                    && source.workspace?.second == second.id, "layout disk")
+            precondition(source.pages[156].memo == nil && source.pages[155].memo?.text.contains("变号") == true)
+            let example = Material(name: "移除样本", file: try! Disk.put(Data("demo".utf8), "txt"))
+            store.library.files.append(example)
+            precondition(store.deleteSelection(file: example.id))
+            precondition(!FileManager.default.fileExists(atPath: Disk.url(example.file).path))
+            openSide(.first, beside: false, left: false)
+            await settle()
+            try! Data("OK".utf8).write(
+                to: FileManager.default.temporaryDirectory.appendingPathComponent("flow-verified"))
+        }
+    }
+#endif

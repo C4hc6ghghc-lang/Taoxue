@@ -136,7 +136,7 @@ struct Home: View {
                     }
                 }
                 if args.contains("-flowTest") {
-                    let input = store.library.files.first { $0.name == "高等数学" }!
+                    let input = store.studyFixture()
                     var book = try! await store.notebook(for: input, page: 0)
                     let pair = book.pages
                     book.pages = (0..<1216).map { n in

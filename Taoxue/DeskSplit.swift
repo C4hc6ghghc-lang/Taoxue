@@ -1,105 +1,326 @@
 import SwiftUI
 import UIKit
 
-// Change placement without rebuilding either canvas or losing its viewport.
-struct DeskSplit: Layout {
-    let documentFirst: Bool
-    let fraction: CGFloat
-    let gap: CGFloat = 26
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        proposal.replacingUnspecifiedDimensions()
+struct DraftRequest: Identifiable {
+    let slot: DeskSlot
+    let beside: Bool
+    var left: Bool?
+    let id = UUID()
+}
+
+// Selecting a title attaches its ID. The picker never writes a detached copy
+// of the pages back into the store.
+struct DraftPicker: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) var dismiss
+    @Environment(\.palette) private var colors
+    let source: Book
+    let request: DraftRequest
+    let current: UUID?
+    let excluded: UUID?
+    let attach: (Book, Bool, Bool) -> Void
+    @State private var query = ""
+    @State private var create: Book?
+    @State private var newDraft: Book?
+    @State private var left: Bool
+    let stacked: Bool
+    init(
+        source: Book, request: DraftRequest, desk: Workspace, stacked: Bool,
+        attach: @escaping (Book, Bool, Bool) -> Void
+    ) {
+        self.source = source
+        self.request = request
+        self.current = desk.id(request.slot)
+        self.excluded = desk.id(request.slot.other)
+        self._left = State(initialValue: request.left ?? (desk.left == request.slot))
+        self.attach = attach
+        self.stacked = stacked
     }
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        guard subviews.count == 3 else {
-            subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
-            return
+    var choices: [Book] {
+        store.library.books.filter {
+            $0.draft && !$0.archived && $0.id != source.id && $0.id != excluded
+                && (query.isEmpty || $0.name.localizedCaseInsensitiveContains(query))
         }
-        let space = max(0, bounds.width - gap)
-        let width = space * fraction
-        let left = documentFirst ? width : space - width
-        func place(_ i: Int, _ x: CGFloat, _ w: CGFloat) {
-            subviews[i].place(
-                at: CGPoint(x: bounds.minX + x, y: bounds.minY), anchor: .topLeading,
-                proposal: ProposedViewSize(width: w, height: bounds.height))
+    }
+    private var proposed: Book {
+        let title = source.name.replacingOccurrences(of: " · 批注", with: "") + " · 演算"
+        let names = Set(store.library.books.map(\.name))
+        var next = title
+        var i = 2
+        while names.contains(next) {
+            next = title + " \(i)"
+            i += 1
         }
-        place(0, documentFirst ? 0 : left + gap, width)
-        place(1, left, gap)
-        place(2, documentFirst ? left + gap : 0, space - width)
+        return Book(name: next, subject: source.subject)
+    }
+    var body: some View {
+        NavigationStack {
+            List {
+                if !request.beside {
+                    Section {
+                        Picker("位置", selection: $left) {
+                            Text(stacked ? "草稿在上" : "草稿在左").tag(true)
+                            Text(stacked ? "草稿在下" : "草稿在右").tag(false)
+                        }.pickerStyle(.segmented)
+                    }.listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+                }
+                Section {
+                    Button {
+                        attach(proposed, true, left)
+                    } label: {
+                        Label("新建草稿并打开", systemImage: "plus.circle.fill").font(.body.weight(.medium))
+                    }
+                    Button {
+                        create = proposed
+                    } label: {
+                        Label("选择纸张和尺寸", systemImage: "doc.badge.plus")
+                    }
+                }
+                Section {
+                    if choices.isEmpty {
+                        Text(query.isEmpty ? "暂无其他草稿" : "没有找到这份草稿").foregroundStyle(.secondary)
+                    }
+                    ForEach(choices) { value in
+                        Button {
+                            attach(value, false, left)
+                        } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: value.paperSymbol).font(.title3)
+                                    .frame(width: 37, height: 46)
+                                    .background(colors.ink.opacity(0.055), in: RoundedRectangle(cornerRadius: 7))
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(value.name).font(.body.weight(.medium)).lineLimit(2)
+                                    Text(
+                                        "\(value.pages[value.current].paper.pattern.rawValue) · 第 \(value.current+1) / \(value.pages.count) 页"
+                                    )
+                                    .font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                if current == value.id { Image(systemName: "checkmark") }
+                            }.contentShape(Rectangle())
+                        }
+                    }
+                } header: {
+                    Text("书桌上的草稿纸")
+                } footer: {
+                    Text("这里和书桌打开的是同一份草稿。收起或更换不会删除原稿。")
+                }
+            }
+            .buttonStyle(.plain).navigationTitle(request.beside ? "再开一份草稿" : "选择草稿")
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $query, prompt: "查找书桌上的草稿")
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } } }
+            .sheet(
+                item: $create,
+                onDismiss: {
+                    if let newDraft { attach(newDraft, true, left) }
+                }
+            ) { item in
+                BookForm(book: item) { result in newDraft = result }
+            }
+        }.themed(colors)
+    }
+}
+extension Book {
+    var paperSymbol: String {
+        let page = pages[current].paper
+        if page.school != nil { return "building.columns" }
+        switch page.pattern {
+        case .grid, .cross: return "square.grid.3x3"
+        case .dots, .ruledDots: return "circle.grid.3x3"
+        case .blank: return "doc"
+        default: return "doc.text"
+        }
     }
 }
 
-struct ScratchDivider: View {
-    let width: CGFloat
-    let documentFirst: Bool
-    @Binding var ratio: Double
-    @State private var origin: Double?
+struct DeskDivider: View {
+    let geometry: DeskGeometry
+    let slot: DeskSlot
+    let changed: (Workspace, Bool) -> Void
+    @State private var origin: DeskGeometry?
     @Environment(\.palette) private var colors
     var body: some View {
+        let upright = !geometry.stacked
         ZStack {
-            colors.bar
-            Rectangle().fill(colors.ink.opacity(0.12)).frame(width: 1)
-            Capsule().fill(colors.bar).frame(width: 19, height: 80)
-            Capsule().fill(colors.ink.opacity(origin == nil ? 0.4 : 0.85)).frame(width: 5, height: 56)
-        }.frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
+            colors.page
+            Capsule().fill(colors.ink.opacity(origin == nil ? 0.34 : 0.84))
+                .frame(width: upright ? 5 : 54, height: upright ? 54 : 5)
+        }.contentShape(Rectangle())
             .gesture(
-                DragGesture(minimumDistance: 2, coordinateSpace: .global).onChanged { event in
-                    if origin == nil { origin = ratio }
-                    ratio = SheetSplit.adjust(
-                        origin ?? ratio, translation: event.translation.width, width: width, first: documentFirst)
-                }.onEnded { _ in origin = nil }
+                DragGesture(minimumDistance: 3, coordinateSpace: .global).onChanged { value in
+                    let start = origin ?? geometry
+                    if origin == nil { origin = start }
+                    let movement = upright ? value.translation.width : value.translation.height
+                    changed(start.dragged(slot, translation: movement), false)
+                }.onEnded { value in
+                    let movement = upright ? value.translation.width : value.translation.height
+                    changed((origin ?? geometry).dragged(slot, translation: movement), true)
+                    origin = nil
+                }
             )
-            .onTapGesture(count: 2) { ratio = 0.5 }
-            .accessibilityLabel("拖动调整两边大小，双击平分")
-            .accessibilityValue("资料占\(Int(ratio*100))%")
-            .accessibilityAdjustableAction {
-                ratio = (ratio + ($0 == .increment ? 0.05 : -0.05)).clamped(0.22...0.78)
+            .onTapGesture(count: 2) {
+                var result = geometry.layout
+                result.resetWidths(dual: geometry.double)
+                changed(result, true)
+            }
+            .accessibilityLabel("调整草稿大小，双击等分")
+            .accessibilityValue("草稿占 \(Int(geometry.fraction(slot)*100))%")
+            .accessibilityAdjustableAction { step in
+                let direction: CGFloat = geometry.layout.left == slot ? 1 : -1
+                changed(geometry.dragged(slot, translation: direction * (step == .increment ? 28 : -28)), true)
             }
     }
 }
 
-struct ScratchSheet: View {
-    @Binding var draft: Book
-    var tools: Tools
-    @ObservedObject var link: CanvasLink
-    @EnvironmentObject var store: Store
-    var activate: () -> Void
-    private func turn(_ by: Int) {
-        let n = draft.current + by
-        guard draft.pages.indices.contains(n) else { return }
-        store.flush()
-        draft.current = n
-        activate()
+extension View {
+    func placed(in frame: CGRect) -> some View {
+        self.frame(width: frame.width, height: frame.height)
+            .offset(x: frame.minX, y: frame.minY)
     }
-    var body: some View {
-        let p = draft.pages[draft.current]
-        CanvasHost(
-            index: draft.current, count: draft.pages.count, turn: turn, page: p, files: store.library.allFiles,
-            tools: tools, link: link, trackPet: false,
-            saved: { store.stage($0, page: p.id) },
-            update: { e in
-                guard let i = draft.pages.firstIndex(where: { $0.id == p.id }),
-                    let j = draft.pages[i].objects.firstIndex(where: { $0.id == e.id })
-                else { return }
-                draft.pages[i].objects[j] = e
-            }, open: { _, _ in }, edit: { _ in }, failure: { store.error = $0.localizedDescription },
-            activated: activate
-        )
-        .readingTint().clipped()
-        .overlay(alignment: .bottom) {
-            Menu {
-                Button("上一页") { turn(-1) }.disabled(draft.current == 0)
-                Button("下一页") { turn(1) }.disabled(draft.current + 1 == draft.pages.count)
-                Button("加一页草稿", systemImage: "plus") {
-                    store.flush()
-                    draft.pages.append(Leaf(paper: p.paper.plainContinuation))
-                    draft.current = draft.pages.count - 1
-                    activate()
+}
+
+extension Editor {
+    func linkFor(_ slot: DeskSlot) -> CanvasLink {
+        switch slot {
+        case .main: link
+        case .first: firstLink
+        case .second: secondLink
+        }
+    }
+    func bindingFor(_ slot: DeskSlot) -> Binding<Book>? {
+        guard slot != .main else { return $book }
+        guard let id = desk.id(slot) else { return nil }
+        return store.book(id)
+    }
+    var active: DeskSlot { desk.visible(focus, wide: allowsTwo) ? focus : .main }
+    var activeLink: CanvasLink { linkFor(active) }
+    var activeBook: Binding<Book> { bindingFor(active) ?? $book }
+    var activeLeaf: Leaf {
+        let target = activeBook.wrappedValue
+        return target.pages[target.current]
+    }
+    func activate(_ slot: DeskSlot) {
+        guard desk.visible(slot, wide: allowsTwo), focus != slot else { return }
+        let previous = linkFor(focus)
+        previous.board?.finishText()
+        previous.selected = nil
+        focus = slot
+    }
+    func recordPositions() {
+        for slot in DeskSlot.allCases {
+            let board = linkFor(slot).board
+            board?.finishText()
+            board?.flow?.remember()
+        }
+    }
+    func arrange(_ new: Workspace, focus target: DeskSlot) {
+        recordPositions()
+        book.remember(new)
+        desk = new
+        activate(new.visible(target, wide: allowsTwo) ? target : .main)
+    }
+    func chooseDraft(_ slot: DeskSlot, beside: Bool, left: Bool? = nil) {
+        recordPositions()
+        draftRequest = DraftRequest(slot: slot, beside: beside, left: left)
+    }
+    func attachDraft(_ draft: Book, new: Bool, left: Bool, request: DraftRequest) {
+        guard draft.draft, draft.id != book.id else { return }
+        if new {
+            guard store.book(draft.id) == nil else { return }
+            store.library.books.insert(draft, at: 0)
+        } else if store.book(draft.id) == nil {
+            return
+        }
+        var next = desk
+        next.put(request.slot, onLeft: left)
+        next.attach(draft.id, to: request.slot, beside: request.beside)
+        library = false
+        linkFor(request.slot).selected = nil
+        arrange(next, focus: request.slot)
+        draftRequest = nil
+    }
+    func openSide(_ slot: DeskSlot, beside: Bool, left: Bool? = nil) {
+        guard let id = desk.id(slot), store.book(id) != nil else {
+            chooseDraft(slot, beside: beside, left: left)
+            return
+        }
+        var next = desk
+        if let left { next.put(slot, onLeft: left) }
+        next.reveal(slot, beside: beside)
+        library = false
+        arrange(next, focus: slot)
+    }
+    func expandOther() {
+        let other = desk.primary.other
+        if desk.both { return }
+        openSide(other, beside: true)
+    }
+    func hide(_ slot: DeskSlot? = nil) {
+        var next = desk
+        if let slot, allowsTwo { next.hide(slot) } else { next.hideAll() }
+        arrange(next, focus: active == slot || !next.open ? .main : active)
+    }
+    func swap() {
+        var next = desk
+        next.firstOnLeft.toggle()
+        arrange(next, focus: active)
+    }
+    func openSingle(left: Bool) {
+        let slot = active == .main ? desk.primary : active
+        openSide(slot, beside: false, left: left)
+    }
+    func showDraft() {
+        if desk.open {
+            hide()
+        } else if desk.id(desk.primary) == nil {
+            chooseDraft(desk.primary, beside: false)
+        } else {
+            var next = desk
+            next.restore()
+            library = false
+            arrange(next, focus: next.primary)
+        }
+    }
+    func setWidths(_ next: Workspace, end: Bool) {
+        desk = next
+        if end { book.remember(next) }
+    }
+    @ViewBuilder var layoutCommands: some View {
+        Button("居中 · 收起草稿", systemImage: "rectangle") { hide() }.disabled(!desk.open)
+        Button(
+            stacked ? "资料在上 · 草稿在下" : "资料在左 · 草稿在右",
+            systemImage: stacked ? "rectangle.tophalf.filled" : "rectangle.lefthalf.filled"
+        ) {
+            openSingle(left: false)
+        }
+        Button(
+            stacked ? "资料在下 · 草稿在上" : "资料在右 · 草稿在左",
+            systemImage: stacked ? "rectangle.bottomhalf.filled" : "rectangle.righthalf.filled"
+        ) {
+            openSingle(left: true)
+        }
+        if desk.open {
+            Button(
+                stacked ? "上下互换" : "左右互换", systemImage: stacked ? "arrow.up.arrow.down" : "arrow.left.arrow.right"
+            ) { swap() }
+            Button("等分空间", systemImage: "square.split.2x1") {
+                var next = desk
+                next.resetWidths(dual: allowsTwo && next.both)
+                setWidths(next, end: true)
+            }
+            if allowsTwo && !desk.both {
+                Button("另一侧也开草稿", systemImage: "rectangle.split.3x1") { expandOther() }
+            }
+            if !allowsTwo && desk.id(desk.primary.other) != nil {
+                Button("切换到另一份草稿", systemImage: "arrow.triangle.2.circlepath") {
+                    openSide(desk.primary.other, beside: false)
                 }
-                Button("草稿适宽") { link.board?.fitPaper() }
-            } label: {
-                Text("草稿 \(draft.current+1)/\(draft.pages.count)  ▾").font(.caption.bold())
-                    .padding(.horizontal, 12).padding(.vertical, 7).background(.regularMaterial, in: Capsule())
-            }.padding(.bottom, 5)
+            }
+        }
+        Button("从书桌选择或新建", systemImage: "doc.badge.plus") {
+            let target = active == .main ? desk.primary : active
+            chooseDraft(target, beside: desk.both && allowsTwo)
         }
     }
 }

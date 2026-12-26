@@ -1,0 +1,263 @@
+import Foundation
+
+#if canImport(CoreGraphics)
+    import CoreGraphics
+#endif
+
+// A slot stays with its canvas when the layout is reversed. It is not a position on screen.
+enum DeskSlot: String, Codable, Identifiable, CaseIterable {
+    case main, first, second
+    var id: Self { self }
+    var other: Self { self == .first ? .second : .first }
+}
+
+struct Workspace: Codable, Equatable {
+    var first: UUID?
+    var second: UUID?
+    var firstOnLeft = false
+    var firstShown = false
+    var secondShown = false
+    var preferSecond = false
+    var reopenBoth = false
+    var singleFraction = 0.46
+    var firstFraction = 0.28
+    var secondFraction = 0.28
+
+    var left: DeskSlot { firstOnLeft ? .first : .second }
+    var right: DeskSlot { left.other }
+    var primary: DeskSlot { (preferSecond && second != nil) || first == nil && second != nil ? .second : .first }
+    func id(_ slot: DeskSlot) -> UUID? {
+        switch slot {
+        case .main: nil
+        case .first: first
+        case .second: second
+        }
+    }
+    func isShown(_ slot: DeskSlot) -> Bool {
+        slot == .main || (id(slot) != nil && (slot == .first ? firstShown : secondShown))
+    }
+    var open: Bool { isShown(.first) || isShown(.second) }
+    var both: Bool { isShown(.first) && isShown(.second) }
+    func visible(_ slot: DeskSlot, wide: Bool) -> Bool {
+        slot == .main || (isShown(slot) && (!both || wide || primary == slot))
+    }
+    mutating func hide(_ slot: DeskSlot) {
+        guard slot != .main else { return }
+        if slot == .first { firstShown = false } else { secondShown = false }
+        if isShown(slot.other) { preferSecond = slot.other == .second }
+    }
+    mutating func hideAll() {
+        reopenBoth = both
+        firstShown = false
+        secondShown = false
+    }
+    mutating func reveal(_ slot: DeskSlot, beside: Bool) {
+        guard slot != .main, id(slot) != nil else { return }
+        if !beside { hideAll() }
+        reopenBoth = false
+        preferSecond = slot == .second
+        if slot == .first { firstShown = true } else { secondShown = true }
+    }
+    // The same book may be used by several textbooks, but only one canvas may own
+    // its ink in a particular workspace.
+    mutating func attach(_ draft: UUID, to slot: DeskSlot, beside: Bool) {
+        guard slot != .main else { return }
+        if id(slot.other) == draft {
+            if !beside { firstOnLeft.toggle() }
+            reveal(slot.other, beside: beside)
+            return
+        }
+        if slot == .first { first = draft } else { second = draft }
+        reveal(slot, beside: beside)
+    }
+    mutating func restore() {
+        if reopenBoth && first != nil && second != nil {
+            firstShown = true
+            secondShown = true
+            reopenBoth = false
+        } else {
+            reveal(primary, beside: false)
+        }
+    }
+    mutating func disconnect(_ id: UUID) {
+        if first == id {
+            hide(.first)
+            first = nil
+        }
+        if second == id {
+            hide(.second)
+            second = nil
+        }
+    }
+    mutating func resetWidths(dual: Bool) {
+        if dual {
+            firstFraction = 1 / 3.0
+            secondFraction = 1 / 3.0
+        } else {
+            singleFraction = 0.5
+        }
+    }
+    mutating func put(_ slot: DeskSlot, onLeft: Bool) {
+        guard slot != .main else { return }
+        firstOnLeft = slot == .first ? onLeft : !onLeft
+    }
+}
+
+extension Book {
+    // 1.5 stored just one pointer. Do not migrate or copy any of the old pages.
+    func layout(in library: Library, defaultLeft: Bool) -> Workspace {
+        var state = workspace ?? Workspace(first: scratchID, firstOnLeft: defaultLeft)
+        for slot in [DeskSlot.first, .second] {
+            if let target = state.id(slot),
+                !library.books.contains(where: { $0.id == target && target != self.id && $0.draft && !$0.archived }
+                )
+            {
+                state.disconnect(target)
+            }
+        }
+        if state.first == state.second {
+            state.second = nil
+            state.secondShown = false
+        }
+        return state
+    }
+    mutating func remember(_ state: Workspace) {
+        workspace = state
+        scratchID = state.id(state.primary)
+    }
+    mutating func unlink(_ deleted: UUID) {
+        if var state = workspace, state.first == deleted || state.second == deleted {
+            state.disconnect(deleted)
+            remember(state)
+        } else if scratchID == deleted {
+            scratchID = nil
+        }
+    }
+}
+
+// Geometry is independent from the SwiftUI lifecycle. Both divider drags use a
+// fixed initial extent, so a fast direction reversal never feeds back on itself.
+struct DeskGeometry {
+    let size: CGSize
+    let layout: Workspace
+    let wide: Bool
+    let stacked: Bool
+    var double: Bool { layout.both && wide }
+    var axis: CGFloat { stacked ? size.height : size.width }
+    var gap: CGFloat { min(22, axis / 12) }
+    var space: CGFloat { max(0, axis - (layout.open ? (double ? gap * 2 : gap) : 0)) }
+    init(size: CGSize, layout: Workspace, tablet: Bool) {
+        self.size = size
+        self.layout = layout
+        wide = tablet && size.width >= 880
+        stacked = size.width < 525 && size.height > size.width
+    }
+    private var lower: CGFloat { min(double ? 0.285 : 0.42, max(0.18, 184 / max(space, 1))) }
+    private var centerMin: CGFloat { min(0.41, max(0.29, 258 / max(space, 1))) }
+    func fraction(_ slot: DeskSlot) -> CGFloat {
+        guard slot != .main && layout.visible(slot, wide: wide) else { return 0 }
+        if !double { return max(lower, min(1 - lower, CGFloat(layout.singleFraction))) }
+        let f = max(lower, min(1 - centerMin - lower, CGFloat(layout.firstFraction)))
+        let s = max(lower, min(1 - centerMin - lower, CGFloat(layout.secondFraction)))
+        let room = max(0, 1 - centerMin - 2 * lower)
+        let scale = min(1, room / max(0.0001, f + s - 2 * lower))
+        return lower + ((slot == .first ? f : s) - lower) * scale
+    }
+    private func rect(_ start: CGFloat, _ length: CGFloat) -> CGRect {
+        stacked
+            ? CGRect(x: 0, y: start, width: size.width, height: max(0, length))
+            : CGRect(x: start, y: 0, width: max(0, length), height: size.height)
+    }
+    func frame(_ slot: DeskSlot) -> CGRect {
+        let left = space * fraction(layout.left)
+        let right = space * fraction(layout.right)
+        if slot == layout.left { return rect(0, left) }
+        if slot == layout.right { return rect(axis - right, right) }
+        return rect(left > 0 ? left + gap : 0, space - left - right)
+    }
+    func separator(_ slot: DeskSlot) -> CGRect {
+        let value = space * fraction(slot)
+        return rect(slot == layout.left ? value : axis - value - gap, gap)
+    }
+    func dragged(_ slot: DeskSlot, translation: CGFloat) -> Workspace {
+        var result = layout
+        guard slot != .main, layout.visible(slot, wide: wide) else { return result }
+        let next = fraction(slot) + (slot == layout.left ? 1 : -1) * translation / max(1, space)
+        if !double {
+            result.singleFraction = Double(min(1 - lower, max(lower, next)))
+        } else {
+            let change = min(1 - centerMin - fraction(slot.other), max(lower, next))
+            result.firstFraction = Double(slot == .first ? change : fraction(.first))
+            result.secondFraction = Double(slot == .second ? change : fraction(.second))
+        }
+        return result
+    }
+}
+
+struct ReadingPoint: Codable, Equatable {
+    var page: UUID
+    var zoom: Double
+    var horizontal: Double
+    var top: Double
+    // The active sheet can start below the top edge when two pages are visible.
+    func usable(for id: UUID) -> Bool {
+        page == id && zoom.isFinite && zoom > 0 && horizontal.isFinite && top.isFinite
+    }
+}
+
+struct PageMemo: Identifiable, Codable, Equatable {
+    var id = UUID()
+    var text = ""
+    var ink: String?
+    var hasContent: Bool { ink != nil || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    var summary: String {
+        let caption = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return caption.isEmpty ? "手写笔记" : String(caption.prefix(60))
+    }
+    var sheet: Leaf {
+        Leaf(id: id, paper: Paper(width: 560, height: 670, pattern: .ruled, step: 36, opacity: 0.24), ink: ink)
+    }
+}
+
+// Keep a fast index hint while checking real identifiers. A delayed callback can
+// never land on another page after a move, a clear, or a change of draft.
+struct PageAddress: Equatable, Identifiable {
+    let bookID: UUID
+    let pageID: UUID
+    let index: Int
+    var id: UUID { pageID }
+    init(_ book: Book, at hint: Int? = nil) {
+        bookID = book.id
+        index = hint ?? book.current
+        pageID = book.pages[index].id
+    }
+    func resolve(in value: Book) -> Int? {
+        guard value.id == bookID else { return nil }
+        if value.pages.indices.contains(index) && value.pages[index].id == pageID { return index }
+        return value.pages.firstIndex { $0.id == pageID }
+    }
+}
+
+struct InkAddress: Equatable {
+    var page: PageAddress
+    var note: UUID?
+    var id: UUID { note ?? page.id }
+    func resolve(_ value: Library) -> (Int, Int)? {
+        guard let i = value.books.firstIndex(where: { $0.id == page.bookID }),
+            let j = page.resolve(in: value.books[i])
+        else { return nil }
+        if let note, value.books[i].pages[j].memo?.id != note { return nil }
+        return (i, j)
+    }
+    func assign(_ name: String?, in value: inout Library) -> String? {
+        guard let (i, j) = resolve(value) else { return nil }
+        if note != nil {
+            let old = value.books[i].pages[j].memo?.ink
+            value.books[i].pages[j].memo?.ink = name
+            return old
+        }
+        let old = value.books[i].pages[j].ink
+        value.books[i].pages[j].ink = name
+        return old
+    }
+}

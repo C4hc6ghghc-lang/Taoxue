@@ -184,7 +184,9 @@ struct PageFinder: View {
 
 extension Editor {
     func extend(_ left: Bool) {
-        guard let board = link.board else { return }
+        guard let board = activeLink.board else { return }
+        let target = activeBook
+        let leaf = activeLeaf
         board.finishText()
         board.cancelCleanup()
         let extra = min(3000 - leaf.paper.width, leaf.paper.width * 0.38)
@@ -203,9 +205,9 @@ extension Editor {
                 })
             board.ink.drawing = drawing
             board.ink.undoManager?.removeAllActions(withTarget: board)
-            store.stage(drawing, page: value.id)
+            store.stage(drawing, at: InkAddress(page: PageAddress(target.wrappedValue)))
         }
-        book.pages[book.current] = value
+        target.wrappedValue.pages[target.wrappedValue.current] = value
         store.flush()
     }
 }

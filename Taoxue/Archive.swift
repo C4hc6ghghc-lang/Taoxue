@@ -25,7 +25,10 @@ enum Package {
         if let book {
             var ids = Set(book.pages.flatMap(\.objects).compactMap(\.reference))
             if let source = book.source { ids.insert(source) }
-            contents = Library(books: [book], files: input.allFiles.filter { ids.contains($0.id) })
+            var exported = book
+            exported.workspace = nil
+            exported.scratchID = nil
+            contents = Library(books: [exported], files: input.allFiles.filter { ids.contains($0.id) })
         } else if let material {
             contents = Library(files: [material])
         }
@@ -106,12 +109,18 @@ enum Package {
             if !backup {
                 book.id = UUID()
                 book.scratchID = nil
+                book.workspace = nil
+                book.readingPoint = nil
             }
             book.source = book.source.flatMap { references[$0] }
             book.cover = book.cover.flatMap { mapping[$0] }
             for j in book.pages.indices {
                 var page = book.pages[j]
-                if !backup { page.id = UUID() }
+                if !backup {
+                    page.id = UUID()
+                    page.memo?.id = UUID()
+                }
+                if let ink = page.memo?.ink { page.memo?.ink = mapping[ink] }
                 page.ink = page.ink.flatMap { mapping[$0] }
                 for k in page.objects.indices {
                     var e = page.objects[k]
