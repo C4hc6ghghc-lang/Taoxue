@@ -1,17 +1,17 @@
-# 涛学 1.7 · Taoxue
+# 涛学 1.8 · Taoxue
 
 iPhone 与 iPad 原生本地应用，支持 iOS / iPadOS 17 及以上。开发时用 Xcode 26 或更新版本打开共享方案 `Taoxue.xcodeproj`。原生液态玻璃需要 iOS 26。
 
-**[下载 1.7（16）](https://github.com/C4hc6ghghc-lang/Taoxue/archive/refs/heads/TX17.zip)**　·　[查看实测截图和验证范围](CHECKS.md)　·　[Xcode 构建](https://github.com/C4hc6ghghc-lang/Taoxue/actions/runs/51932007376)　·　[旧版 1.6](https://github.com/C4hc6ghghc-lang/Taoxue/archive/refs/heads/TX16.zip)
+**[下载 1.8（17）](https://github.com/C4hc6ghghc-lang/Taoxue/archive/refs/heads/TX18.zip)**　·　[查看实测截图和验证范围](CHECKS.md)　·　[Xcode 构建](https://github.com/C4hc6ghghc-lang/Taoxue/actions/runs/51965825639)　·　[旧版 1.7](https://github.com/C4hc6ghghc-lang/Taoxue/archive/refs/heads/TX17.zip)
 
-[四页上手图解（PDF）](docs/1.7/TX17-guide.pdf)　·　书桌与布局、资料整理、分栏演算、本页笔记
+[五页上手图解（PDF）](docs/1.8/TX18-guide.pdf)　·　布局切换、分栏演算、精简工具栏、全屏笔记、清晰度对照
 
 ## 覆盖安装
 
 1. **保留旧版涛学。** 先在书桌点「完整备份」，选涛学文件夹以外的位置保存。正常覆盖安装后直接打开原笔记即可。
-2. 在 Safari 登录有权访问此仓库的 GitHub 账号，下载上面的 ZIP。在「文件」里点一下解压，打开文件夹，找到 **TX17.ipa**，约 21.8 MB。
-3. 在闪签里导入 **TX17.ipa**。沿用上次的签名团队、描述文件配置和实际应用标识，关闭多开。原包标识仍为 <code>com.taoxue.study</code>。如果要求先删除旧版，或出现第二个应用图标，先停下核对签名设置。
-4. 打开「书桌 → 外观 → 关于涛学」，核对 **1.7（16）**，再点「继续上次书写」查看笔记。
+2. 在 Safari 登录有权访问此仓库的 GitHub 账号，下载上面的 ZIP。在「文件」里点一下解压，打开文件夹，找到 **TX18.ipa**，约 21.9 MB。
+3. 在闪签里导入 **TX18.ipa**。沿用上次的签名团队、描述文件配置和实际应用标识，关闭多开。原包标识仍为 <code>com.taoxue.study</code>。如果要求先删除旧版，或出现第二个应用图标，先停下核对签名设置。
+4. 打开「书桌 → 外观 → 关于涛学」，核对 **1.8（17）**，再点「继续上次书写」查看笔记。
 
 下载页出现 503 时稍后重试。出现登录页时请先在 Safari 登录 GitHub。闪签提示 ZIP 格式错误时，先在「文件」中解开外层 ZIP，核对解压后的 IPA 大小。保留 IPA 的扩展名，勿再次解压。
 
@@ -24,12 +24,16 @@ iPhone 与 iPad 原生本地应用，支持 iOS / iPadOS 17 及以上。开发�
 - 批注时点「功能」，顶栏下出现「页面、书写、分栏、导出、学习」。点「关闭」恢复纸面。切换正在写的栏时，上一个操作区会收起。
 - 系统文件、照片、分享与签名选择仍使用系统或相应应用自己的界面。
 
-[书桌](docs/1.7/iPad.png)　·　[布局切换](docs/1.7/iPad-layout.png)　·　[整理资料](docs/1.7/iPad-actions.png)　·　[展开分栏操作](docs/1.7/iPad-workspace-commands.png)　·　[经典工具栏](docs/1.7/iPad-workspace-classic.png)
+[书桌](docs/1.8/iPad.png)　·　[布局切换](docs/1.8/iPad-layout.png)　·　[整理资料](docs/1.8/iPad-actions.png)　·　[展开分栏操作](docs/1.8/iPad-workspace-commands.png)　·　[经典工具栏](docs/1.8/iPad-workspace-classic.png)
 
 ## 看题、演算、随手记
 
 | 想做的事 | 点这里 |
 | --- | --- |
+| 放大 3000 × 3000 的草稿 | 点草稿栏标题，再点「功能 → 页面 → 放大书写」。双指调大小，想看全宽时点「恢复适宽」。 |
+| 给长推导腾地方 | 简约布局下，点栏头的「放大」或斜箭头。点「还原」恢复刚才的分栏比例。 |
+| 收起次要工具 | 点「精简」，留下常用笔具和撤销。点「展开」恢复完整工具栏。 |
+| 拉高本页笔记 | 拖笔记顶部的小横条，高度会记在本机。双击横条恢复默认高度。点「全屏」铺开，点「还原」回到之前的高度。 |
 | 给第 156 页留一句话 | 「资料库 → 批注 → 本页笔记」。宽屏下方同时显示文字和手写区，窄屏点「笔记」再切换「手写 / 文字」。重开时会带到有笔迹的位置。 |
 | 找回上次的易错点 | 有笔记的页面会显示小点。再点「本页笔记」，或从「功能 → 页面 → 全部页笔记」点摘要直接跳转。 |
 | 继续用书桌上的旧纸 | 「草稿」里选原来的草稿，或新建。两处保存的是同一份。若已有绑定，点「分栏 → 更换草稿」。 |
@@ -42,12 +46,18 @@ iPhone 与 iPad 原生本地应用，支持 iOS / iPadOS 17 及以上。开发�
 
 **换机或分享**　完整备份包含两侧草稿、布局和本页笔记。单独分享可编辑的 `.taoxue` 文件会附带本页笔记和被引用的资料，独立草稿需单独发送。批注 PDF 和打印只呈现纸面内容，本页笔记不会盖住原题。TXT 包含本页笔记的文字。
 
-[两栏演算](docs/1.7/iPad-workspace-paired.png)　·　[两侧同时展开](docs/1.7/iPad-workspace-triple.png)　·　[本页笔记](docs/1.7/iPad-workspace-note.png)　·　[手机分栏](docs/1.7/iPhone-17-workspace-paired.png)
+[两栏演算](docs/1.8/iPad-workspace-paired.png)　·　[两侧同时展开](docs/1.8/iPad-workspace-triple.png)　·　[本页笔记](docs/1.8/iPad-workspace-note.png)　·　[手机分栏](docs/1.8/iPhone-17-workspace-paired.png)
+
+### 纸面清晰度
+
+大纸按屏幕像素分块绘制，连续书写时用当前倍率显示 PencilKit 笔迹。手势缩放中会暂时沿用附近的图块，停下后补画当前区域。放大 PDF 教材时从原页补画小字。对于扫描件，原图分辨率仍是上限。屏幕上对齐方格线不会改变打印线宽、纸张尺寸或旧笔迹坐标。
+
+[同倍率对照](CHECKS.md)　·　[精简工具栏](docs/1.8/iPad-workspace-quiet.png)　·　[全屏笔记](docs/1.8/iPad-workspace-note-full.png)　·　[放大草稿](docs/1.8/iPad-workspace-detail.png)
 
 ## 读书和演算
 
 - 在「资料库」看封面。PDF 默认显示第一页，其他文件优先使用图片或系统缩略图。系统无法预览时会显示文件类型。
-- 点书名阅读，或点「批注」直接写。点页码框，输入 156，稍停就跳到第 156 页。也能点「完成」。拖右边的小滑块看目标页，松手跳转。
+- 点书名阅读，或点「批注」直接写。简约布局会显示上次的批注进度，点「续写」回到上次的页码。点页码框，输入 156，稍停就跳到第 156 页。也能点「完成」。拖右边的小滑块看目标页，松手跳转。
 - 资料批注默认连续排列。用两指上下拖动、捏合缩放。选「移动纸张」后用一根手指拖，点第二次恢复适宽。需要单页时，在「功能 → 页面」关闭「连续书写」。目录与书签也在「页面」里。
 - 在「书桌 → 外观 → 拖动灵敏度」调节大画布的拖动距离，范围为 0.5 至 4 倍。原速为 1 倍，建议先试 1.5 倍。长时间书写可以选「长续航」。
 - 在资料库点该行的「整理 → 删除」，或在书桌点本子旁的「整理 → 删除」。确认后永久删除选中项。其他笔记用到的底页和图钉附件会随笔记保留，删除最后一本引用它的笔记时释放。系统「文件」中的原件和单独保存的草稿不受影响。旧版已归档内容可从「旧版收藏」找回。
@@ -105,7 +115,7 @@ iPhone 与 iPad 原生本地应用，支持 iOS / iPadOS 17 及以上。开发�
 
 ### 已有 IPA 的兼容打包
 
-现有 GitHub 构建已成功时，可以直接下载原始产物，在工程根目录运行 `python3 ci/repack.py 原始路径/Taoxue-unsigned.ipa 输出目录/TX17.ipa`。脚本保留应用内容、权限和标识，生成短文件名 IPA 和只含该文件的 ZIP。它不会调用 Xcode 或签名，也不会覆盖已有输出。普通安装用户直接使用页首下载即可。
+现有 GitHub 构建已成功时，可以直接下载原始产物，在工程根目录运行 `python3 ci/repack.py 原始路径/Taoxue-unsigned.ipa 输出目录/TX18.ipa`。脚本保留应用内容、权限和标识，生成短文件名 IPA 和只含该文件的 ZIP。它不会调用 Xcode 或签名，也不会覆盖已有输出。普通安装用户直接使用页首下载即可。
 
 ## 构建可安装版本
 

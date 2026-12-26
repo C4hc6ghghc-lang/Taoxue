@@ -1,3 +1,56 @@
+# 涛学 1.8（17）验证
+
+[安装指引](README.md)　·　[五页上手图解](docs/1.8/TX18-guide.pdf)　·　[构建与检查日志](https://github.com/C4hc6ghghc-lang/Taoxue/actions/runs/51965825639)　·　[源码 530a1d6](https://github.com/C4hc6ghghc-lang/Taoxue/commit/530a1d64e6de24692e3f4f0cdeed5a549e5a2d8c)
+
+## 同一张 3000 × 3000 草稿，放大到 2 倍
+
+在旧版与新版的真实书写视图中放入同一张测试纸，使用相同的 20 点方格、数学小字和公式。截取左上角 338 × 372 点，直接保存原始 PNG。点下面的图看原始大小，网页缩略图会再次缩放。
+
+| iPad · 1.7 | iPad · 1.8 |
+| --- | --- |
+| [![旧版草稿](docs/1.8/iPad-clarity-old.png)](docs/1.8/iPad-clarity-old.png) | [![新版草稿](docs/1.8/iPad-clarity-new.png)](docs/1.8/iPad-clarity-new.png) |
+
+从 1.8 开始，纸面的分块按屏幕倍率绘制，连续视图使用 PencilKit 自己的缩放。单块最多 768 × 768 像素。缩放中复用附近图块，结束后按当前倍率更新。放大的 PDF 底页补绘来自源文件，扫描件仍受原图分辨率限制。两张对照图中未显出测试脚本另外添加的曲线，只用它们比较格线和排版文字。手写样例见下方「教材与草稿」「放大草稿」「笔记全屏」截图。
+
+在上方两张 iPad 原图的左下方各选取三条水平线进行比对。以线条红色通道相对白底差值的一半为阈值，第 240、280、320 点附近的线宽在 1.7 分别为 5、8、8 像素，在 1.8 均为 3 像素。该测量只用于观察这份样本的格线边缘。
+
+## 模拟器截图
+
+以下为实际应用的调试版，教材、笔迹和笔记为合成样本。iPad 编辑器使用横屏尺寸，未验证实体设备旋转。
+
+| 功能 | iPad Air 11 英寸 M3 | iPhone 17 |
+| --- | --- |
+| 对照 · 1.7 | [查看](docs/1.8/iPad-clarity-old.png) | [查看](docs/1.8/iPhone-17-clarity-old.png) |
+| 对照 · 1.8 | [查看](docs/1.8/iPad-clarity-new.png) | [查看](docs/1.8/iPhone-17-clarity-new.png) |
+| 书桌 | [查看](docs/1.8/iPad.png) | [查看](docs/1.8/iPhone-17.png) |
+| 界面布局 | [查看](docs/1.8/iPad-layout.png) | [查看](docs/1.8/iPhone-17-layout.png) |
+| 资料库 | [查看](docs/1.8/iPad-library.png) | [查看](docs/1.8/iPhone-17-library.png) |
+| 整理资料 | [查看](docs/1.8/iPad-actions.png) | [查看](docs/1.8/iPhone-17-actions.png) |
+| 放大教材 | [查看](docs/1.8/iPad-workspace-textbook.png) | [查看](docs/1.8/iPhone-17-workspace-textbook.png) |
+| 教材与草稿 | [查看](docs/1.8/iPad-workspace-paired.png) | [查看](docs/1.8/iPhone-17-workspace-paired.png) |
+| 单独放大 | [查看](docs/1.8/iPad-workspace-solo.png) | [查看](docs/1.8/iPhone-17-workspace-solo.png) |
+| 精简工具栏 | [查看](docs/1.8/iPad-workspace-quiet.png) | [查看](docs/1.8/iPhone-17-workspace-quiet.png) |
+| 放大草稿 | [查看](docs/1.8/iPad-workspace-detail.png) | [查看](docs/1.8/iPhone-17-workspace-detail.png) |
+| 分栏设置 | [查看](docs/1.8/iPad-workspace-commands.png) | [查看](docs/1.8/iPhone-17-workspace-commands.png) |
+| 书写设置 | [查看](docs/1.8/iPad-workspace-tools.png) | [查看](docs/1.8/iPhone-17-workspace-tools.png) |
+| 页面设置 | [查看](docs/1.8/iPad-workspace-page.png) | [查看](docs/1.8/iPhone-17-workspace-page.png) |
+| 两侧同时写 | [查看](docs/1.8/iPad-workspace-triple.png) | 仅宽屏 iPad |
+| 本页笔记 | [查看](docs/1.8/iPad-workspace-note.png) | [查看](docs/1.8/iPhone-17-workspace-note.png) |
+| 拖高笔记 | [查看](docs/1.8/iPad-workspace-note-tall.png) | [查看](docs/1.8/iPhone-17-workspace-note-tall.png) |
+| 笔记全屏 | [查看](docs/1.8/iPad-workspace-note-full.png) | [查看](docs/1.8/iPhone-17-workspace-note-full.png) |
+| 经典布局 | [查看](docs/1.8/iPad-workspace-classic.png) | [查看](docs/1.8/iPhone-17-workspace-classic.png) |
+
+## 检查范围
+
+- iPhone 17、iPad Air 11 英寸 M3 模拟器先运行 1.7（16）调试版，保存两条 PencilKit 笔迹、PDF、图钉和最近打开的本子。保留数据安装 1.8，读回旧数据并检查笔迹和图钉目标页。
+- 用两页自制数学 PDF 交替组成 1,216 页批注本。检查末页和第 156 页跳转、放大后出现源页细节、收放分栏、切换布局、调整页笔记高度、全屏和还原、重做撤销和保存。检查相应的画布、历史记录及页面是否保留。测试直接驱动应用状态，不模拟每次触屏操作。
+- 连续书写模式加载 3000 × 3000 草稿，检查不同倍率与滚动位置下的纸笔坐标、倍率、可见图块数量和撤销记录。iPad 另检查两侧草稿同时可见。运行 <code>bash ci/core.sh</code> 通过 106 项核心检查，其中纸面几何计算覆盖 1,260 组场景。
+- <code>bash ci/core.sh --stress</code> 检查 72 轮替换、移动及恢复，288 次模拟内容读回，无遗留临时文件。<code>bash ci/core.sh --calendar</code> 在四个时区比对 4,380 组时长。
+- 导入约 315.2 MB 的合成 PDF（主要大小来自附件），检查重复收取、重新读取、批注输出及 A4 纸张尺寸。未连接真实网盘。
+- Xcode 26.3 生成未签名 arm64 真机包。核对 1.7 与 1.8 包的 36 项应用配置，仅版本和构建号不同，应用标识仍为 <code>com.taoxue.study</code>。TX18.ipa 使用普通 ZIP 存储模式，内容与 Actions 构建逐文件一致，已通过 unzip、MiniZip 和 libarchive。另从私有分支下载，解压后逐字节一致。
+- TX18.ipa 为 21,905,139 字节。SHA-256 为 <code>9505a8d60f65980e1396f59e2058b1c911620a3863e7f4504bf8de96e6990e72</code>。
+- 真机签名、平替笔的跟手程度、长时间使用的温度和耗电量需要真机验证，模拟器结果不能保证这些表现。
+
 # 涛学 1.7（16）验证
 
 [安装指引](README.md)　·　[四页上手图解](docs/1.7/TX17-guide.pdf)　·　[构建与检查日志](https://github.com/C4hc6ghghc-lang/Taoxue/actions/runs/51932007376)　·　[代码版本 23e8867](https://github.com/C4hc6ghghc-lang/Taoxue/commit/23e88677a5a0576e14415754bf22feb98895c635)
