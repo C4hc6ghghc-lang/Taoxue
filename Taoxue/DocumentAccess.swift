@@ -164,7 +164,8 @@ struct IncomingReceipt: View {
     @EnvironmentObject var store: Store
     @EnvironmentObject var intake: Intake
     @State private var open: Material?
-    let close: () -> Void
+    @State private var opening: Book?
+    let close: (Book?) -> Void
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -185,8 +186,13 @@ struct IncomingReceipt: View {
                     }
                 }.multilineTextAlignment(.center).padding(28)
             }.navigationTitle("接收资料").navigationBarTitleDisplayMode(.inline)
-                .toolbar { Button("完成") { close() } }
-                .sheet(item: $open) { Reader(file: $0, insert: nil) }
+                .toolbar { Button("完成") { close(nil) } }
+                .sheet(item: $open, onDismiss: { if let opening { close(opening) } }) { file in
+                    Reader(file: file, insert: nil, startWriting: { book in
+                        opening = book
+                        open = nil
+                    })
+                }
         }
     }
 }

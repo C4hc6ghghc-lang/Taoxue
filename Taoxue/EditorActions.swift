@@ -97,7 +97,7 @@ extension Editor {
     var historyActions: some View { shelf { undoButtons } }
     func deskActions(width: CGFloat, oneRow: Bool) -> some View {
         shelf {
-            action("书桌", "chevron.backward") { leave(.desk) }
+            backToShelf
             if oneRow || width >= 650 { undoButtons }
         }
     }
@@ -217,6 +217,7 @@ extension Editor {
     @ViewBuilder func moreActions(width: CGFloat) -> some View {
         let target = activeBook.wrappedValue
         Section("\(target.name) · 第 \(target.current+1) 页") {
+            Button("切换本子", systemImage: "books.vertical") { openSwitcher() }
             Button("目录与书签", systemImage: "list.bullet") { catalog(active) }
             Button("全部页边笔记", systemImage: "note.text") { catalog(.main, notes: true) }
             Button("加一页", systemImage: "plus.square") { addPage(active) }

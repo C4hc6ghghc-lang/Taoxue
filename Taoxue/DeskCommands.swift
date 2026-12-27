@@ -24,7 +24,7 @@ extension Editor {
                 GlassRow {
                     HStack(spacing: 4) {
                         glassGroup {
-                            action("书桌", "chevron.backward") { leave(.desk) }
+                            backToShelf
                             if plan.title { documentTitle(width: plan.titleWidth) }
                             pageNumber(arrows: plan.arrows)
                         }
@@ -45,7 +45,7 @@ extension Editor {
                 }
             } else {
                 glassGroup {
-                    action("书桌", "chevron.backward") { leave(.desk) }
+                    backToShelf
                     Spacer(minLength: 0)
                     pageNumber(arrows: plan.arrows)
                     Spacer(minLength: 0)
@@ -303,13 +303,18 @@ extension Editor {
             tray.close()
             catalog(active)
         }
-        Button("加一页", systemImage: "plus.square") {
-            tray.close()
-            addPage(active)
+        Button("切换本子", systemImage: "books.vertical") { openSwitcher() }
+        if target.source == nil || expandedCommands {
+            Button("加一页", systemImage: "plus.square") {
+                tray.close()
+                addPage(active)
+            }
         }
-        Button("放大书写", systemImage: "plus.magnifyingglass") {
-            tray.close()
-            activeLink.board?.zoomToWrite()
+        if target.source != nil || expandedCommands {
+            Button("放大书写", systemImage: "plus.magnifyingglass") {
+                tray.close()
+                activeLink.board?.zoomToWrite()
+            }
         }
         Button("恢复适宽", systemImage: "arrow.left.and.right") {
             tray.close()

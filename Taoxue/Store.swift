@@ -12,11 +12,25 @@ import UIKit
 @MainActor final class Store: ObservableObject {
     @Published var library = Library() { didSet { schedule() } }
     @Published var tab = HomeArea.desk
-    @Published var resumeID: UUID?
-    var recent: Book? { library.books.first { $0.id == library.preferences.recentBook && !$0.archived } }
+    // A single editor presentation serves desk, library, reader, focus and
+    // external shares. Switching notebooks replaces its content after saving.
+    @Published private(set) var writingID: UUID?
+    var recent: Book? { library.recentBooks.first }
+    var editorPresented: Binding<Bool> {
+        Binding(get: { self.writingID != nil }, set: { shown in
+            guard !shown else { return }
+            self.flush()
+            if self.lastSaveOK { self.writingID = nil }
+        })
+    }
     func resume(_ book: Book) {
-        resumeID = book.id
-        tab = .desk
+        guard ready, library.books.contains(where: { $0.id == book.id }) else { return }
+        if writingID != nil {
+            flush()
+            guard lastSaveOK else { return }
+        }
+        if tab != .library && tab != .desk { tab = .desk }
+        writingID = book.id
     }
     @Published var error: String?
     let intake = Intake()

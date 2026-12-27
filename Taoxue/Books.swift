@@ -12,7 +12,6 @@ struct BookShelf: View {
     @State private var archived = false
     @State private var editing: Book?
     @State private var created: Book?
-    @State private var opened: Book?
     @State private var draft = true
     @State private var subject: Subject?
     var books: [Book] {
@@ -33,13 +32,11 @@ struct BookShelf: View {
                         if args.contains("-showLayout") { appearances = true }
                     }
                 #endif
-                .onChange(of: store.resumeID, initial: true) { _, id in resume(id) }
-                .onChange(of: store.tab) { _, tab in if tab == .desk { resume(store.resumeID) } }
                 .sheet(
                     isPresented: $making,
                     onDismiss: {
                         if let b = created {
-                            opened = b
+                            store.resume(b)
                             created = nil
                         }
                     }
@@ -65,7 +62,7 @@ struct BookShelf: View {
                     item: $editing,
                     onDismiss: {
                         if let created {
-                            opened = created
+                            store.resume(created)
                             self.created = nil
                         }
                     }
@@ -83,29 +80,7 @@ struct BookShelf: View {
                         subject = nil
                     }
                 }
-                .fullScreenCover(item: $opened) { b in
-                    if let binding = store.book(b.id) {
-                        #if DEBUG && targetEnvironment(simulator)
-                            if UIDevice.current.userInterfaceIdiom == .pad
-                                && ProcessInfo.processInfo.arguments.contains("-flowTest")
-                            {
-                                WideEditorFixture(book: binding)
-                            } else {
-                                Editor(book: binding)
-                            }
-                        #else
-                            Editor(book: binding)
-                        #endif
-                    }
-                }
         }
-    }
-    private func resume(_ id: UUID?) {
-        guard store.tab == .desk, let id, let book = store.library.books.first(where: { $0.id == id }) else {
-            return
-        }
-        store.resumeID = nil
-        opened = book
     }
     private var classicShelf: some View {
         ScrollView {
@@ -153,7 +128,7 @@ struct BookShelf: View {
                     ForEach(books) { book in
                         VStack(alignment: .leading, spacing: 6) {
                             Button {
-                                opened = book
+                                store.resume(book)
                             } label: {
                                 Cover(book: book)
                             }.buttonStyle(TaoButton(compact: true, radius: 12))
@@ -181,7 +156,7 @@ struct BookShelf: View {
         VStack(spacing: 12) {
             if let book = store.recent {
                 Button {
-                    opened = book
+                    store.resume(book)
                 } label: {
                     HStack(spacing: 15) {
                         ZStack {
@@ -216,7 +191,7 @@ struct BookShelf: View {
                     if let session = store.library.journal.active {
                         TimelineView(
                             .animation(
-                                minimumInterval: 1, paused: !session.running || store.tab != .desk || opened != nil
+                                minimumInterval: 1, paused: !session.running || store.tab != .desk || store.writingID != nil
                             )
                         ) { tick in
                             Label(
@@ -561,7 +536,7 @@ extension BookShelf {
                             ForEach(books) { book in
                                 HStack(spacing: 3) {
                                     Button {
-                                        opened = book
+                                        store.resume(book)
                                     } label: {
                                         HStack(spacing: 15) {
                                             NotebookMark(book: book)
@@ -614,7 +589,7 @@ extension BookShelf {
     fileprivate var continueWriting: some View {
         let last = store.recent
         return Button {
-            if let last { opened = last } else { newBook() }
+            if let last { store.resume(last) } else { newBook() }
         } label: {
             HStack(spacing: 18) {
                 if let last {
@@ -674,7 +649,7 @@ extension BookShelf {
                 if symbol == "timer", let session = store.library.journal.active {
                     TimelineView(
                         .animation(
-                            minimumInterval: 1, paused: !session.running || store.tab != .desk || opened != nil)
+                            minimumInterval: 1, paused: !session.running || store.tab != .desk || store.writingID != nil)
                     ) { tick in
                         Text(clockText(session.effective(tick.date))).monospacedDigit()
                     }
@@ -712,7 +687,7 @@ private struct Contours: Shape {
     }
 }
 
-private struct NotebookMark: View {
+struct NotebookMark: View {
     @EnvironmentObject var store: Store
     let book: Book
     var height: CGFloat = 68

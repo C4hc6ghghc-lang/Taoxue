@@ -114,6 +114,44 @@ struct Book: Codable, Identifiable {
     var workspace: Workspace?
     var readingPoint: ReadingPoint?
 }
+extension Book {
+    var displayTitle: String {
+        let suffix = " · 批注"
+        return source != nil && name.hasSuffix(suffix) ? String(name.dropLast(suffix.count)) : name
+    }
+    var kindTitle: String {
+        if source != nil { return "资料批注" }
+        if pages.first?.paper.exam != nil { return "答题卡" }
+        return draft ? "草稿纸" : "笔记本"
+    }
+    var positionLabel: String { "\(kindTitle)  ·  第 \(current + 1) / \(pages.count) 页" }
+    func matches(_ query: String) -> Bool {
+        let terms = query.split(whereSeparator: { $0.isWhitespace })
+        if terms.isEmpty { return true }
+        let school = pages.first?.paper.school
+        let fields = [name, kindTitle, subject?.rawValue ?? "", school?.rawValue ?? "", school?.english ?? ""]
+        return terms.allSatisfy { token in
+            fields.contains { $0.localizedStandardContains(String(token)) }
+        }
+    }
+}
+
+struct BookSelection {
+    var recent: [Book]
+    var others: [Book]
+    var searching: Bool
+
+    init(_ shelf: Library, excluding current: UUID? = nil, query: String = "") {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        searching = !term.isEmpty
+        recent = searching ? [] : shelf.recentBooks.filter { $0.id != current }
+        let omit = Set(recent.map(\.id))
+        others = shelf.books.filter {
+            !$0.archived && $0.id != current && !omit.contains($0.id) && (term.isEmpty || $0.matches(term))
+        }
+    }
+}
+
 struct Material: Codable, Identifiable {
     var id = UUID()
     var name: String, file: String
@@ -151,6 +189,15 @@ struct Library: Codable {
 }
 
 extension Library {
+    var recentBooks: [Book] {
+        var ids = preferences.recentlyOpened ?? []
+        if let id = preferences.recentBook { ids.insert(id, at: 0) }
+        var seen = Set<UUID>()
+        return ids.prefix(9).compactMap { id in
+            guard seen.insert(id).inserted else { return nil }
+            return books.first { $0.id == id && !$0.archived }
+        }
+    }
     func usesMaterial(_ id: UUID) -> Bool {
         books.contains { book in
             book.source == id || book.pages.contains { page in page.objects.contains { $0.reference == id } }
@@ -159,7 +206,8 @@ extension Library {
     mutating func deleteSelection(book: UUID? = nil, file: UUID? = nil) {
         if let book {
             books.removeAll { $0.id == book }
-            if preferences.recentBook == book { preferences.recentBook = nil }
+            preferences.recentlyOpened?.removeAll { $0 == book }
+            if preferences.recentBook == book { preferences.recentBook = recentBooks.first?.id }
             for i in books.indices { books[i].unlink(book) }
         }
         if let file, let index = files.firstIndex(where: { $0.id == file }) {

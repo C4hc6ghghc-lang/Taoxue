@@ -8,6 +8,8 @@ struct Editor: View {
     @Binding var book: Book
     @AppStorage(InterfaceStyle.key) var style = InterfaceStyle.simple
     @State var tray = EditorTray()
+    @State var switching = false
+    @State var nextDocument: UUID?
     @State var pageTrail = PageTrail()
     @State var catalogStart: PageVisit?
     @EnvironmentObject var store: Store
@@ -92,6 +94,9 @@ struct Editor: View {
             }.background(colors.page.ignoresSafeArea()).toolbar(.hidden, for: .navigationBar)
         }.themed(colors).readingTint(.whole)
             .environment(\.taoStyle, style)
+            .sheet(isPresented: $switching, onDismiss: finishSwitch) {
+                BookSwitcher(current: book.id) { nextDocument = $0 }
+            }
             .sheet(isPresented: $timer) { TimerPanel() }
             .sheet(isPresented: $appearance) { AppearanceSettings(palette: $store.library.preferences.look) }
             .sheet(isPresented: $settings, onDismiss: rememberPen) {
@@ -185,7 +190,7 @@ struct Editor: View {
             .onAppear(perform: enter)
             .onDisappear {
                 for slot in DeskSlot.allCases { linkFor(slot).board?.cancelCleanup() }
-                checkpoint()
+                if store.writingID == book.id { checkpoint() }
             }
     }
 
@@ -237,7 +242,7 @@ struct Editor: View {
         tools.pencilOnly = tablet && pencilOnlyOnPad
         desk = book.layout(in: store.library, defaultLeft: !documentFirst)
         ready = true
-        store.library.preferences.recentBook = book.id
+        store.library.preferences.noteOpening(book.id)
         store.use(book.name, kind: .book)
         #if DEBUG && targetEnvironment(simulator)
             runEditorChecks()

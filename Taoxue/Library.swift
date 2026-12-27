@@ -70,9 +70,18 @@ struct LibraryView: View {
                     + (store.library.usesMaterial(file.id) ? "其他笔记仍引用它，将保留必要的附件，最后一本关联笔记删除时释放。" : "将清除本地副本。"))
         }
         .sheet(isPresented: $help) { ImportHelp() }
-        .fullScreenCover(item: $standalone) { b in if let binding = store.book(b.id) { Editor(book: binding) } }
         .sheet(item: $editing) { f in MaterialForm(file: f) }
-        .sheet(item: $reader) { f in Reader(file: f, insert: insert) }
+        .sheet(item: $reader, onDismiss: {
+            if let pending = standalone {
+                standalone = nil
+                store.resume(pending)
+            }
+        }) { file in
+            Reader(file: file, insert: insert, startWriting: { book in
+                standalone = book
+                reader = nil
+            })
+        }
         .sheet(isPresented: $scanning) {
             Scanner { result in
                 scanning = false
@@ -352,7 +361,10 @@ struct LibraryView: View {
         preparing = true
         Task {
             defer { preparing = false }
-            do { standalone = try await store.notebook(for: file, page: nil) } catch {
+            do {
+                let book = try await store.notebook(for: file, page: nil)
+                store.resume(book)
+            } catch {
                 intake.errors = [error.localizedDescription]
             }
         }
@@ -399,7 +411,7 @@ struct Reader: View {
     @State private var finder = false
     @State private var zoom = 1.0
     @State private var marks: [Int] = []
-    @State private var writingBook: Book?
+    var startWriting: ((Book) -> Void)?
     @State private var prior: Int?
     @State private var seeking: Int?
     @State private var checkingDocument = true
@@ -453,8 +465,6 @@ struct Reader: View {
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in remember() }
             .sheet(isPresented: $finder) {
                 if let pdf { PageFinder(pdf: pdf, index: Binding(get: { index }, set: go), marks: marks) }
-            }
-            .fullScreenCover(item: $writingBook) { b in if let binding = store.book(b.id) { Editor(book: binding) }
             }
             .alert("无法开始批注", isPresented: Binding(get: { !problem.isEmpty }, set: { _ in problem = "" })) {
                 Button("知道了") {}
@@ -520,7 +530,10 @@ struct Reader: View {
                         loading = true
                         Task {
                             defer { loading = false }
-                            do { writingBook = try await store.notebook(for: file, page: index) } catch {
+                            do {
+                                let book = try await store.notebook(for: file, page: index)
+                                startWriting?(book)
+                            } catch {
                                 problem = error.localizedDescription
                             }
                         }

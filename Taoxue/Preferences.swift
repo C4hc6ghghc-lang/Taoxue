@@ -25,6 +25,15 @@ struct Preferences: Codable {
     var remind = false
     var appearance: Palette?
     var recentBook: UUID?
+    var recentlyOpened: [UUID]?
+    mutating func noteOpening(_ id: UUID) {
+        var trail = recentlyOpened ?? []
+        if let last = recentBook { trail.insert(last, at: 0) }
+        trail.insert(id, at: 0)
+        var seen = Set<UUID>()
+        recentlyOpened = Array(trail.filter { seen.insert($0).inserted }.prefix(8))
+        recentBook = id
+    }
 }
 
 struct Palette: Codable, Equatable {

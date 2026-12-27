@@ -968,3 +968,28 @@ do {
     }
     check(layouts == 2162, "常用按钮在 2162 种宽度与页码组合下的横向预算")
 }
+
+do {
+    var collection = Library()
+    var example = Book(name: "数学AB · 批注", draft: false, subject: .math, source: UUID())
+    example.pages[0].paper.school = .fd
+    let samples = (0..<10).map { Book(name: "练习\($0)") }
+    collection.books = [example, Book(name: "旧笔记", archived: true)] + samples
+    collection.preferences.recentBook = example.id
+    check(collection.recentBooks.map(\.id) == [example.id], "旧版单个续写入口无需迁移")
+    for book in samples { collection.preferences.noteOpening(book.id) }
+    collection.preferences.noteOpening(example.id)
+    collection.preferences.noteOpening(samples[9].id)
+    let loaded = try JSONDecoder().decode(Library.self, from: JSONEncoder().encode(collection))
+    let choices = BookSelection(loaded, excluding: example.id)
+    check(loaded.recentBooks.count == 8 && choices.recent.count == 7 && choices.recent.first?.id == samples[9].id
+        && choices.others.count == 3 && Set((choices.recent + choices.others).map(\.id)) == Set(samples.map(\.id)),
+        "切换本子按最近排序、去重并过滤当前和旧收藏")
+    let searched = BookSelection(loaded, query: " 复旦  数学 ab ")
+    check(searched.recent.isEmpty && searched.others.first?.displayTitle == "数学AB"
+        && searched.others.count == 1 && BookSelection(loaded, query: "草稿").others.count == 10,
+        "书桌按学科、校名、书名和种类跨栏组合查找")
+    collection.deleteSelection(book: samples[9].id)
+    check(collection.preferences.recentBook == example.id && !(collection.preferences.recentlyOpened ?? []).contains(samples[9].id),
+        "删除最近打开的本子退回上一本，清理失效入口")
+}

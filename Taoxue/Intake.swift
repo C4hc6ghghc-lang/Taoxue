@@ -87,8 +87,11 @@ import UniformTypeIdentifiers
                     system.dismiss(animated: true)
                     continue
                 }
-                let content = IncomingReceipt { [weak self] in self?.receipt?.dismiss(animated: true) }
-                    .environmentObject(store).environmentObject(self).themed(store.library.preferences.look)
+                let content = IncomingReceipt { [weak self, weak store] book in
+                    self?.receipt?.dismiss(animated: true) {
+                        if let book { store?.resume(book) }
+                    }
+                }.environmentObject(store).environmentObject(self).themed(store.library.preferences.look)
                     .environment(\.locale, Locale(identifier: "zh_CN")).preferredColorScheme(.light)
                 let controller = UIHostingController(rootView: content)
                 controller.modalPresentationStyle = .pageSheet

@@ -145,7 +145,10 @@ struct Home: View {
                 }
             }
         }
-        .alert("涛学", isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })) {
+        .fullScreenCover(isPresented: store.editorPresented) {
+            WritingSession()
+        }
+        .alert("涛学", isPresented: Binding(get: { store.writingID == nil && store.error != nil }, set: { if !$0 { store.error = nil } })) {
             Button("知道了") { store.error = nil }
         } message: {
             Text(store.error ?? "")
