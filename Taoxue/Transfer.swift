@@ -160,8 +160,7 @@ extension Store {
         guard loaded else { throw Failure.corrupt }
         let value = try await Task.detached { try Package.read(url, backup: backup) }.value
         if backup {
-            try Disk.save(value)
-            library = value
+            try install(value)
             notify()
         } else {
             library.files.insert(contentsOf: value.files, at: 0)

@@ -2,6 +2,13 @@ import PencilKit
 import SwiftUI
 import UIKit
 
+// Save feedback can refresh independently of the canvas hierarchy.
+@MainActor final class SaveFeedback: ObservableObject {
+    enum State: Equatable { case saved, writing, failed }
+    @Published private(set) var state: State = .saved
+    func mark(_ next: State) { if state != next { state = next } }
+}
+
 @MainActor final class Store: ObservableObject {
     @Published var library = Library() { didSet { schedule() } }
     @Published var tab = HomeArea.desk
@@ -19,35 +26,58 @@ import UIKit
     @Published var hearts = false
     private var task: Task<Void, Never>?
     private var lastEdit = Date.distantPast
+    @Published private(set) var starting = true
+    private var opening = false
     private var ready = false
+    private var inboxDuringLaunch = [ScopedInput]()
+    private var base: ShelfBase?
+    let saveFeedback = SaveFeedback()
     private var dirty = false
     private var pending: [UUID: (address: InkAddress, drawing: PKDrawing)] = [:]
     private var generation: UInt64 = 0
     private var dirtySince: Date?
     private var obsolete = Set<String>()
     private var saving = false
-    var exports = 0
+    var exports = 0 { didSet { if exports == 0 { retireFiles() } } }
     func stage(_ drawing: PKDrawing, at address: InkAddress) {
         pending[address.id] = (address, drawing)
         schedule()
     }
-    init() {
+    func start() async {
+        guard starting, !opening else { return }
+        opening = true
+        defer { opening = false }
         do {
-            library = try Disk.load()
+            let shelf = try await Task.detached(priority: .userInitiated) { try ShelfOpen.recover() }.value
+            library = shelf.value
+            base = shelf.base
             intake.prepareFolder()
             ready = true
-            try LocalFiles.recover(&library)
-            // Incomplete intake jobs have a separate recovery record. Keep unknown files intact.
-            let referenced = library.blobs
-            for file in try FileManager.default.contentsOfDirectory(atPath: Disk.root.path)
-            where
-                (file.hasSuffix(".ink") && UUID(uuidString: String(file.dropLast(4))) != nil
-                && !referenced.contains(file)) || (file.hasPrefix("checkpoint-") && file.hasSuffix(".part"))
-            {
-                try? FileManager.default.removeItem(at: Disk.url(file))
-            }
-        } catch { self.error = error.localizedDescription }
+            starting = false
+            let deferred = inboxDuringLaunch
+            inboxDuringLaunch = []
+            withExtendedLifetime(deferred) { for input in deferred { importCopy(input.url) } }
+        } catch {
+            starting = false
+            self.error = error.localizedDescription
+        }
     }
+
+    func openFromSystem(_ url: URL) {
+        if starting {
+            // The system may call onOpenURL before even the first scene task.
+            // Keep the scoped grant alive until Intake has made its own claim.
+            inboxDuringLaunch.append(ScopedInput(url))
+        } else {
+            importCopy(url)
+        }
+    }
+    func retryOpen() async {
+        guard !starting, !loaded else { return }
+        starting = true
+        await start()
+    }
+
     var loaded: Bool { ready }
     func attempt(_ action: () throws -> Void) {
         do { try action() } catch { self.error = error.localizedDescription }
@@ -55,6 +85,7 @@ import UIKit
     // One timer per edit burst. Checkpoint even during uninterrupted handwriting.
     private func schedule() {
         guard !saving, ready else { return }
+        if lastSaveOK { saveFeedback.mark(.writing) }
         dirty = true
         generation &+= 1
         lastEdit = Date()
@@ -74,6 +105,7 @@ import UIKit
             let revision = self.generation
             let drawings = self.pending
             let snapshot = self.library
+            let source = self.base
             do {
                 let batch = try await Task.detached(priority: .utility) {
                     try ShelfCheckpoint.prepare(
@@ -81,8 +113,9 @@ import UIKit
                         changes: drawings.values.map { entry in
                             InkUpdate(
                                 address: entry.address,
-                                bytes: entry.drawing.strokes.isEmpty ? nil : entry.drawing.dataRepresentation())
-                        })
+                                bytes: entry.drawing.strokes.isEmpty
+                                    ? nil : entry.drawing.dataRepresentation())
+                        }, from: source)
                 }.value
                 if Task.isCancelled {
                     batch.discard()
@@ -99,6 +132,7 @@ import UIKit
                 guard !Task.isCancelled else { return }
                 self.task = nil
                 self.lastSaveOK = false
+                self.saveFeedback.mark(.failed)
                 self.error = error.localizedDescription
             }
         }
@@ -114,9 +148,10 @@ import UIKit
                     address: entry.address,
                     bytes: entry.drawing.strokes.isEmpty ? nil : entry.drawing.dataRepresentation())
             }
-            try accept(ShelfCheckpoint.prepare(library, changes: changes))
+            try accept(ShelfCheckpoint.prepare(library, changes: changes, from: base))
         } catch {
             lastSaveOK = false
+            saveFeedback.mark(.failed)
             self.error = error.localizedDescription
         }
     }
@@ -124,18 +159,35 @@ import UIKit
         saving = true
         defer { saving = false }
         try batch.publish()
+        base = batch.base
         if !pending.isEmpty {
             library = batch.value
             pending.removeAll()
         }
         lastSaveOK = true
+        saveFeedback.mark(.saved)
         dirty = false
         dirtySince = nil
         obsolete.formUnion(batch.retired)
+        retireFiles()
+    }
+    private func retireFiles() {
         if exports == 0 && !obsolete.isEmpty {
             for name in obsolete { try? FileManager.default.removeItem(at: Disk.url(name)) }
             obsolete.removeAll()
         }
+    }
+    // Finish pending edits before replacing the shelf. In particular, drawings
+    // from the old session must not land in a restored page with the same UUID.
+    func install(_ value: Library) throws {
+        flush()
+        guard lastSaveOK else { throw Failure.corrupt }
+        let newBase = try Disk.save(value)
+        saving = true
+        defer { saving = false }
+        if let url = base?.url { try? FileManager.default.removeItem(at: url) }
+        base = newBase
+        library = value
     }
     func savePoint(_ point: ReadingPoint, book id: UUID) {
         guard let i = library.books.firstIndex(where: { $0.id == id }) else { return }
@@ -171,8 +223,7 @@ import UIKit
         next.deleteSelection(book: book, file: file)
         let removed = library.blobs.subtracting(next.blobs)
         do {
-            try Disk.save(next.validated())
-            library = next
+            try install(next.validated())
             if let file, file == intake.last {
                 intake.last = nil
                 intake.notice = ""
@@ -193,7 +244,9 @@ import UIKit
         return Binding(
             get: { self.library.books.first { $0.id == id } ?? fallback },
             set: { value in
-                if let i = self.library.books.firstIndex(where: { $0.id == id }) { self.library.books[i] = value }
+                if let i = self.library.books.firstIndex(where: { $0.id == id }) {
+                    self.library.books[i] = value
+                }
             })
     }
 }

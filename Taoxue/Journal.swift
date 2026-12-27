@@ -1,16 +1,16 @@
 import Foundation
 
 enum Usage: String, Codable { case book, file, newPage }
-struct ActivityLog: Codable {
+struct ActivityLog: Codable, Equatable {
     let when: Date, name: String, kind: Usage, count: Int
 }
-struct Span: Codable {
+struct Span: Codable, Equatable {
     var start: Date, end: Date
     func seconds(in range: DateInterval) -> TimeInterval {
         max(0, min(end, range.end).timeIntervalSince(max(start, range.start)))
     }
 }
-struct Study: Codable, Identifiable {
+struct Study: Codable, Equatable, Identifiable {
     var id = UUID()
     var subject: Subject
     var task: String

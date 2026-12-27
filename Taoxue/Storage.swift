@@ -21,13 +21,25 @@ struct Disk {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return folder.appendingPathComponent(name.replacingOccurrences(of: "/", with: "-"))
     }
-    static func load() throws -> Library {
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        guard FileManager.default.fileExists(atPath: index.path) else { return Library() }
-        return try JSONDecoder().decode(Library.self, from: Data(contentsOf: index)).validated()
+    static func open() throws -> ShelfOpen {
+        let fm = FileManager.default
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        guard fm.fileExists(atPath: index.path) else { return ShelfOpen(value: Library()) }
+        let decoder = JSONDecoder()
+        let image = try decoder.decode(ShelfImage.self, from: Data(contentsOf: index, options: .mappedIfSafe))
+        let base = ShelfBase(image)
+        var value = image.value
+        if let base, fm.fileExists(atPath: base.url.path) {
+            let changes = try decoder.decode(PageChanges.self, from: Data(contentsOf: base.url))
+            value = try changes.applying(to: base)
+        }
+        return ShelfOpen(value: try value.validated(), base: base)
     }
-    static func save(_ library: Library) throws {
-        try JSONEncoder().encode(library).write(to: index, options: .atomic)
+    static func load() throws -> Library { try open().value }
+    @discardableResult static func save(_ library: Library) throws -> ShelfBase? {
+        let image = ShelfImage(library)
+        try JSONEncoder().encode(image).write(to: index, options: .atomic)
+        return ShelfBase(image)
     }
     static func put(_ data: Data, _ ext: String) throws -> String {
         let name = UUID().uuidString + "." + ext
@@ -53,8 +65,8 @@ extension Library {
                 guard (190...3000).contains(p.paper.width), (190...3000).contains(p.paper.height),
                     (8...120).contains(p.paper.step),
                     p.paper.exam?.blocks.allSatisfy({
-                        $0.first >= 1 && $0.last >= $0.first && $0.last <= 300 && $0.top >= 0 && $0.height >= 1
-                            && $0.top + $0.height <= 1124
+                        $0.first >= 1 && $0.last >= $0.first && $0.last <= 300 && $0.top >= 0
+                            && $0.height >= 1 && $0.top + $0.height <= 1124
                     }) ?? true,
                     p.objects.allSatisfy({
                         (1...12000).contains($0.width) && (1...12000).contains($0.height)
@@ -81,7 +93,13 @@ struct ShelfCheckpoint {
     private let added: [String]
     let retired: Set<String>
 
-    static func prepare(_ original: Library, changes: [InkUpdate]) throws -> ShelfCheckpoint {
+    let base: ShelfBase?
+    let destination: URL
+    private let superseded: URL?
+
+    static func prepare(_ original: Library, changes: [InkUpdate], from base: ShelfBase? = nil) throws
+        -> ShelfCheckpoint
+    {
         var next = original
         var additions: [String] = []
         var old = Set<String>()
@@ -93,9 +111,26 @@ struct ShelfCheckpoint {
                 if let fresh { additions.append(fresh) }
                 if let name = change.address.assign(fresh, in: &next) { old.insert(name) }
             }
-            try JSONEncoder().encode(next).write(to: url, options: .withoutOverwriting)
+            let snapshot: Data
+            let target: URL
+            let active: ShelfBase?
+            if let base, let delta = PageChanges(next, from: base) {
+                snapshot = try JSONEncoder().encode(delta)
+                target = base.url
+                active = base
+                old.subtract(base.protected)
+            } else {
+                let image = ShelfImage(next)
+                snapshot = try JSONEncoder().encode(image)
+                target = Disk.index
+                active = ShelfBase(image)
+                if let base { old.formUnion(base.protected.filter { $0.hasSuffix(".ink") }) }
+            }
+            try snapshot.write(to: url, options: .withoutOverwriting)
             if !old.isEmpty { old.subtract(next.blobs) }
-            return ShelfCheckpoint(value: next, staging: url, added: additions, retired: old)
+            return ShelfCheckpoint(
+                value: next, staging: url, added: additions, retired: old, base: active, destination: target,
+                superseded: target == Disk.index ? base?.url : nil)
         } catch {
             try? FileManager.default.removeItem(at: url)
             for name in additions { try? FileManager.default.removeItem(at: Disk.url(name)) }
@@ -103,11 +138,12 @@ struct ShelfCheckpoint {
         }
     }
     func publish() throws {
-        guard rename(staging.path, Disk.index.path) == 0 else {
+        guard rename(staging.path, destination.path) == 0 else {
             let code = POSIXErrorCode(rawValue: errno) ?? .EIO
             discard()
             throw POSIXError(code)
         }
+        if let superseded { try? FileManager.default.removeItem(at: superseded) }
     }
     func discard() {
         try? FileManager.default.removeItem(at: staging)

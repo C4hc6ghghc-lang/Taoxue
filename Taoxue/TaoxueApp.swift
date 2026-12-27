@@ -89,7 +89,7 @@ struct Home: View {
     private var tabVisibility: Visibility { style == .simple ? .hidden : .automatic }
     @State private var clockReset = 0
     private var schedule: StudySchedule? {
-        phase == .active ? StudySchedule(store.library.journal) : nil
+        store.loaded && phase == .active ? StudySchedule(store.library.journal) : nil
     }
 
     private var pages: some View {
@@ -133,10 +133,16 @@ struct Home: View {
                         Celebration().allowsHitTesting(false)
                     }
                 }
+            } else if store.starting {
+                ProgressView("正在打开书桌…").frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ContentUnavailableView(
-                    "本地资料读取失败", systemImage: "externaldrive.badge.exclamationmark",
-                    description: Text("已保留原始文件。请检查可用存储空间或应用版本。"))
+                ContentUnavailableView {
+                    Label("本地资料读取失败", systemImage: "externaldrive.badge.exclamationmark")
+                } description: {
+                    Text("已保留原始文件。请检查可用存储空间或应用版本。")
+                } actions: {
+                    Button("重新打开") { Task { await store.retryOpen() } }
+                }
             }
         }
         .alert("涛学", isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })) {
@@ -144,7 +150,7 @@ struct Home: View {
         } message: {
             Text(store.error ?? "")
         }
-        .onOpenURL { url in store.importCopy(url) }
+        .onOpenURL { url in store.openFromSystem(url) }
         .alert(item: $store.received) { receipt in
             if let book = receipt.book {
                 return Alert(
@@ -166,6 +172,8 @@ struct Home: View {
             }
         }
         .task {
+            await store.start()
+            guard store.loaded else { return }
             intake.inspect(store)
             #if DEBUG && targetEnvironment(simulator)
                 let args = ProcessInfo.processInfo.arguments

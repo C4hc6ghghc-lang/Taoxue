@@ -767,3 +767,117 @@ do {
     }
     check(true, "淡彩切换后恢复自定义色和玻璃偏好")
 }
+
+// Finish the earlier extension-less file import in its original shelf.
+let pendingImport = try ShelfOpen.recover()
+check(pendingImport.value.files.contains { $0.file == noSuffixPDF.file }, "重启后接回无扩展名的资料")
+
+// Simulate a 1.9 installation whose first 2.0 write establishes a new base.
+// Test both sides of the publish point; a staged drawing must not become live early.
+do {
+    let old = try Disk.put(Data([1, 9]), "ink")
+    var pages = (0..<128).map { Leaf(title: "第\($0 + 1)页") }
+    pages[36].ink = old
+    pages[36].memo = PageMemo(text: "旧笔记", join: NoteJoin(pages[36].paper.size))
+    let book = Book(name: "续写测试", draft: false, pages: pages, current: 36)
+    let before = Library(books: [book], journal: journal)
+    try JSONEncoder().encode(before).write(to: Disk.index, options: .atomic)
+    let original = try Disk.open()
+    check(original.base == nil && original.value.books[0].pages == pages, "原样打开没有新版字段的 1.9 大本子")
+    let initial = try ShelfCheckpoint.prepare(before, changes: [], from: original.base)
+    try initial.publish()
+    let base = initial.base!
+    let full = try Data(contentsOf: Disk.index)
+    let page = PageAddress(book)
+    let key = InkAddress(page: page)
+    let note = InkAddress(page: page, note: pages[36].memo!.id)
+    let one = try ShelfCheckpoint.prepare(
+        before,
+        changes: [InkUpdate(address: key, bytes: Data([2])), InkUpdate(address: note, bytes: Data([11]))],
+        from: base)
+    check(try Disk.load().books[0].pages[36].ink == old && !one.retired.contains(old), "新索引发布前仍能读回之前的笔迹")
+    try one.publish()
+    var active = one.value
+    active.books[0].pages[35].title = "跨页解题"
+    active.books[0].pages[36].memo!.join?.left = true
+    active.books[0].current = 35
+    active.books[0].readingPoint = ReadingPoint(page: pages[35].id, zoom: 1.8, horizontal: 0.42, top: 0.32)
+    active.preferences.recentBook = book.id
+    active.journal.active?.task = "新任务"
+    let stale = try ShelfCheckpoint.prepare(
+        active, changes: [InkUpdate(address: key, bytes: Data([7]))], from: base)
+    let latest = try ShelfCheckpoint.prepare(
+        active, changes: [InkUpdate(address: key, bytes: Data([8]))], from: base)
+    try latest.publish()
+    stale.discard()
+    for file in latest.retired { try FileManager.default.removeItem(at: Disk.url(file)) }
+    let snapshot = try Data(contentsOf: base.url)
+    let reloaded = try Disk.open()
+    let current = reloaded.value.books[0]
+    check(try Data(contentsOf: Disk.index) == full && snapshot.count < full.count / 8, "连续修改只替换同一个小索引")
+    check(
+        current.pages == latest.value.books[0].pages && current.readingPoint == active.books[0].readingPoint
+            && current.current == 35 && reloaded.value.journal.history == before.journal.history
+            && reloaded.value.journal.active?.task == "新任务"
+            && reloaded.value.preferences.recentBook == book.id, "合并多次写入、翻页位置、接纸、计时和最近阅读")
+    let ink = current.pages[36].ink!
+    let noteInk = current.pages[36].memo!.ink!
+    let noteBytes = try Data(contentsOf: Disk.url(noteInk))
+    check(try Data(contentsOf: Disk.url(ink)) == Data([8]) && noteBytes == Data([11]), "较晚完成的旧写入未覆盖新版")
+    let archive = try Package.write(reloaded.value)
+    defer { try? FileManager.default.removeItem(at: archive.deletingLastPathComponent()) }
+    let restored = try Package.read(archive, backup: true)
+    check(
+        try Data(contentsOf: Disk.url(restored.books[0].pages[36].ink!)) == Data([8])
+            && restored.books[0].pages[35].title == "跨页解题", "增量保存后完整备份读到最新笔迹和页名")
+    try snapshot.prefix(23).write(to: base.url, options: .atomic)
+    do {
+        _ = try ShelfOpen.recover()
+        preconditionFailure("截断的增量记录不能被静默覆盖")
+    } catch { check(try Data(contentsOf: Disk.url(ink)) == Data([8]), "损坏时停止恢复和清理，保留原笔迹") }
+    try snapshot.write(to: base.url, options: .atomic)
+    let ignored = try ShelfCheckpoint.prepare(
+        active, changes: [InkUpdate(address: note, bytes: Data([91]))], from: base)
+    let orphan = Disk.url(ignored.value.books[0].pages[36].memo!.ink!)
+    let afterCrash = try ShelfOpen.recover()
+    check(
+        afterCrash.value.books[0].pages == current.pages
+            && !FileManager.default.fileExists(atPath: orphan.path)
+            && FileManager.default.fileExists(atPath: Disk.url(old).path), "模拟写入中断，只清理未发布的临时笔迹")
+    var wide = afterCrash.value
+    for j in 0..<65 { wide.books[0].pages[j].star = true }
+    let compact = try ShelfCheckpoint.prepare(wide, changes: [], from: afterCrash.base)
+    check(compact.destination == Disk.index && compact.base?.id != base.id, "累计超过 64 个改页后合并")
+    compact.discard()
+    var moved = afterCrash.value
+    moved.books[0].pages.swapAt(36, 8)
+    moved.journal.history.removeAll()
+    let second = try ShelfCheckpoint.prepare(
+        moved, changes: [InkUpdate(address: note, bytes: Data([92]))], from: afterCrash.base)
+    try second.publish()
+    // Simulate shutdown between the full rename and removal of an old sidecar.
+    try snapshot.write(to: base.url)
+    let restarted = try ShelfOpen.recover()
+    let changedNote = restarted.value.books[0].pages[8].memo!
+    check(
+        try Data(contentsOf: Disk.url(changedNote.ink!)) == Data([92])
+            && restarted.value.journal.history.isEmpty && restarted.value.books[0].pages[8].ink == ink
+            && !FileManager.default.fileExists(atPath: base.url.path), "重排后旧记录失效，迟到的笔迹仍按页面身份写入")
+    var noNote = restarted.value
+    noNote.books[0].pages[8].memo = nil
+    let deletion = try ShelfCheckpoint.prepare(
+        noNote, changes: [InkUpdate(address: note, bytes: Data([8]))], from: restarted.base)
+    try deletion.publish()
+    check(try Disk.load().books[0].pages[8].memo == nil, "删除后不会因旧回调恢复笔记")
+    let incomingURL = try Disk.temp("另一本.pdf")
+    defer { try? FileManager.default.removeItem(at: incomingURL.deletingLastPathComponent()) }
+    try Data("%PDF-1.5\n".utf8).write(to: incomingURL)
+    let incoming = try LocalFiles.stage(incomingURL) { _, _ in }
+    let combined = try ShelfOpen.recover()
+    check(
+        combined.value.files.first?.id == incoming.id && combined.value.books[0].pages[8].memo == nil
+            && combined.value.books[0].pages[8].ink == ink && combined.base?.id != restarted.base?.id,
+        "接回中断的资料导入时先合并所有已保存的页面")
+    let restoredCopies = try JSONDecoder().decode(Library.self, from: Data(contentsOf: Disk.index))
+    check(restoredCopies.books[0].pages == combined.value.books[0].pages, "完整索引仍兼容原 Library 格式")
+}
