@@ -321,7 +321,7 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
             detachMargin(i)
             return
         }
-        let sheet = note.sheet
+        let sheet = note.sheet(fitting: page.paper.size)
         if visibleMargins[i]?.backdrop.page.id != note.id { detachMargin(i) }
         let board: Board
         if let existing = visibleMargins[i] {

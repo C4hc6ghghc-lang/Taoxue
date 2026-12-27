@@ -993,3 +993,39 @@ do {
     check(collection.preferences.recentBook == example.id && !(collection.preferences.recentlyOpened ?? []).contains(samples[9].id),
         "删除最近打开的本子退回上一本，清理失效入口")
 }
+
+do {
+    var volume = Book(name: "长册", draft: false, pages: (1...1216).map { Leaf(title: "第\($0)页") })
+    volume.pages[155].objects = [Element(kind: .page, locked: true)]
+    volume.pages[156].objects = [Element(kind: .link, value: "函数最值")]
+    volume.pages[158].ink = "ink.pk"
+    volume.pages[158].memo = PageMemo(text: "导数变号")
+    volume.pages[158].star = true
+    volume.pages[160].memo = PageMemo(ink: "one.pk")
+    check(PageFilter.all.entries(of: volume, query: "１５６").map(\.index) == [155]
+        && PageFilter.all.entries(of: volume, query: "0").isEmpty
+        && PageFilter.all.entries(of: volume, query: "1217").isEmpty, "目录精确跳转全角页码，不误选 1156")
+    check(PageFilter.marked.entries(of: volume, query: "").map(\.index) == [156,158]
+        && PageFilter.marked.entries(of: volume, query: "最值").first?.index == 156,
+        "目录能查图钉文字，题目底页不算批注")
+    check(PageFilter.starred.entries(of: volume, query: "变号").first?.index == 158
+        && PageFilter.notes.entries(of: volume, query: "").map(\.index) == [158,160],
+        "目录筛选书签、文字与手写页笔记")
+}
+
+do {
+    let oldPage = CGSize(width: 760, height: 1100)
+    var join = NoteJoin(oldPage, width: .half, left: true, preserving: CGRect(x: 10, y: 10, width: 470, height: 800))
+    join.folded = true
+    let next = CGSize(width: 1090, height: 810)
+    let fitted = join.fitted(to: next)
+    check(fitted.folded && fitted.left && fitted.width == .half && fitted.sheetSize.width >= join.sheetSize.width
+        && fitted.sheetSize.height >= join.sheetSize.height && fitted.fitted(to: next) == fitted,
+        "调纸或重开接纸保留坐标、左右与折叠状态，同尺寸重复操作不放大")
+    check(abs(fitted.sheetSize.width / fitted.sheetSize.height - 0.5 * next.width / next.height) < 0.00001,
+        "接纸随内容页的宽高比变化，书写区域不被截去")
+    let file = UUID()
+    let live = Book(name: "批注", source: file)
+    let shelf = Library(books: [Book(name: "旧本", archived: true, source: file), live, Book(name: "批注2", source: file)])
+    check(shelf.annotationsByFile[file]?.id == live.id && shelf.annotationsByFile.count == 1, "资料架与打开批注选择同一本，忽略旧收藏和重复来源")
+}

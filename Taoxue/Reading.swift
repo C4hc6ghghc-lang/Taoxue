@@ -18,7 +18,9 @@ extension Store {
             return library.books[i]
         }
         let pages = try await Task.detached(priority: .userInitiated) { try file.makePages(nil) }.value
-        guard !pages.isEmpty else { throw Failure.format }
+        try Task.checkCancellation()
+        guard !pages.isEmpty, library.files.contains(where: { $0.id == file.id && $0.preview == file.preview })
+        else { throw Failure.format }
         if let existing = library.books.first(where: { $0.source == file.id && !$0.archived }) { return existing }
         let book = Book(
             name: file.name + " · 批注", draft: false, pages: pages,

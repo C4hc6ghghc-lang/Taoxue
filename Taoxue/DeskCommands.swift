@@ -281,16 +281,19 @@ extension Editor {
             }
             FittedActions(maximum: max(54, limit - 50)) {
                 GlassRow {
-                    InlineGrid(minimum: category == .layout ? 124 : (compact ? 110 : 116)) {
-                        switch category {
-                        case .page: pageCommands(target, width: width)
-                        case .layout: layoutCommands
-                        case .writing: writingCommands
-                        case .share: shareCommands(target)
-                        case .study: studyCommands
-                        }
-                    }.frame(
-                        maxWidth: expandedCommands || category == .layout ? 840 : (category == .study ? 642 : 506))
+                    if category == .layout {
+                        splitChoices(width: width)
+                    } else {
+                        InlineGrid(minimum: compact ? 110 : 116) {
+                            switch category {
+                            case .page: pageCommands(target, width: width)
+                            case .layout: EmptyView()
+                            case .writing: writingCommands
+                            case .share: shareCommands(target)
+                            case .study: studyCommands
+                            }
+                        }.frame(maxWidth: expandedCommands ? 840 : (category == .study ? 642 : 506))
+                    }
                 }.padding(.horizontal, 6).padding(.vertical, 7)
             }.id(category).scrollClipDisabled()
         }

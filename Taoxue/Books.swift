@@ -13,18 +13,22 @@ struct BookShelf: View {
     @State private var editing: Book?
     @State private var created: Book?
     @State private var draft = true
+    @State private var finding = false
+    @State private var search = ""
     @State private var subject: Subject?
     var books: [Book] {
-        store.library.books.filter {
+        if style == .simple && finding && !archived {
+            return store.library.books.filter { !$0.archived && $0.matches(search) }
+        }
+        return store.library.books.filter {
             $0.archived == archived && $0.draft == draft && (subject == nil || $0.subject == subject)
         }
     }
     var body: some View {
         NavigationStack {
-            ZStack {
-                if style == .simple { modernShelf } else { classicShelf }
-            }.background(colors.page.ignoresSafeArea()).navigationTitle("涛学")
-                .toolbar(style == .simple ? .hidden : .automatic, for: .navigationBar)
+            ZStack { if style == .simple { modernShelf } else { classicShelf } }.background(
+                colors.page.ignoresSafeArea()
+            ).navigationTitle("涛学").toolbar(style == .simple ? .hidden : .automatic, for: .navigationBar)
                 #if DEBUG && targetEnvironment(simulator)
                     .onAppear {
                         let args = ProcessInfo.processInfo.arguments
@@ -49,16 +53,14 @@ struct BookShelf: View {
                         subject = nil
                         created = book
                     }.presentationDetents([.large]).presentationSizingForExam()
-                }
-                .sheet(isPresented: $appearances) { AppearanceSettings(palette: $store.library.preferences.look) }
-                .sheet(isPresented: $timer) { TimerPanel() }
-                .toolbar {
+                }.sheet(isPresented: $appearances) {
+                    AppearanceSettings(palette: $store.library.preferences.look)
+                }.sheet(isPresented: $timer) { TimerPanel() }.toolbar {
                     if style == .classic {
                         Button("外观", systemImage: "paintpalette") { appearances = true }
                         Button("完整备份", systemImage: "externaldrive.badge.plus") { store.export(nil) }
                     }
-                }
-                .sheet(
+                }.sheet(
                     item: $editing,
                     onDismiss: {
                         if let created {
@@ -104,7 +106,9 @@ struct BookShelf: View {
                         Button(archived ? "返回书桌" : "旧版收藏") { archived.toggle() }
                     }
                 }.font(.subheadline)
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 146, maximum: 230), spacing: 20)], spacing: 26) {
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: 146, maximum: 230), spacing: 20)], spacing: 26
+                ) {
                     if !archived {
                         Button {
                             editing = Book(name: "", draft: draft, subject: subject)
@@ -118,10 +122,10 @@ struct BookShelf: View {
                                         colors: [colors.bar, colors.accent.opacity(0.065)],
                                         startPoint: .topLeading, endPoint: .bottomTrailing),
                                     in: RoundedRectangle(cornerRadius: 18)
-                                )
-                                .overlay(alignment: .topLeading) {
-                                    Image(systemName: draft ? "doc" : "book.closed")
-                                        .foregroundStyle(colors.accent.opacity(0.42)).padding(16)
+                                ).overlay(alignment: .topLeading) {
+                                    Image(systemName: draft ? "doc" : "book.closed").foregroundStyle(
+                                        colors.accent.opacity(0.42)
+                                    ).padding(16)
                                 }
                         }.buttonStyle(TaoButton(compact: true, radius: 18))
                     }
@@ -160,12 +164,15 @@ struct BookShelf: View {
                 } label: {
                     HStack(spacing: 15) {
                         ZStack {
-                            RoundedRectangle(cornerRadius: 12).fill(colors.accent).frame(width: 54, height: 65)
+                            RoundedRectangle(cornerRadius: 12).fill(colors.accent).frame(
+                                width: 54, height: 65)
                             if let school = book.pages[book.current].paper.school {
-                                Image(school.code + "Seal").resizable().scaledToFit().frame(width: 37, height: 37)
-                                    .padding(3).background(.white, in: Circle())
+                                Image(school.code + "Seal").resizable().scaledToFit().frame(
+                                    width: 37, height: 37
+                                ).padding(3).background(.white, in: Circle())
                             } else {
-                                Image(systemName: "book.closed").font(.title2).foregroundStyle(colors.contrast)
+                                Image(systemName: "book.closed").font(.title2).foregroundStyle(
+                                    colors.contrast)
                             }
                         }
                         VStack(alignment: .leading, spacing: 5) {
@@ -191,14 +198,13 @@ struct BookShelf: View {
                     if let session = store.library.journal.active {
                         TimelineView(
                             .animation(
-                                minimumInterval: 1, paused: !session.running || store.tab != .desk || store.writingID != nil
-                            )
+                                minimumInterval: 1,
+                                paused: !session.running || store.tab != .desk || store.writingID != nil)
                         ) { tick in
                             Label(
                                 clockText(session.effective(tick.date)),
                                 systemImage: session.running ? "timer" : "pause"
-                            )
-                            .monospacedDigit().frame(maxWidth: .infinity)
+                            ).monospacedDigit().frame(maxWidth: .infinity)
                         }
                     } else {
                         Label("计时", systemImage: "timer").frame(maxWidth: .infinity)
@@ -236,8 +242,7 @@ struct Cover: View {
             } else {
                 LinearGradient(
                     colors: book.draft
-                        ? [Color(white: 0.34), Color(white: 0.065)]
-                        : [colors.accent, Color(white: 0.22)],
+                        ? [Color(white: 0.34), Color(white: 0.065)] : [colors.accent, Color(white: 0.22)],
                     startPoint: .topLeading, endPoint: .bottomTrailing)
                 VStack(alignment: .leading, spacing: 12) {
                     Text(book.draft ? "DRAFT" : "NOTES").font(.caption2.weight(.bold)).tracking(2)
@@ -257,8 +262,7 @@ struct Cover: View {
             }
         }.frame(height: height).clipShape(RoundedRectangle(cornerRadius: 12)).shadow(
             color: .black.opacity(0.12), radius: 7, y: 5
-        )
-        .task(id: book.cover) {
+        ).task(id: book.cover) {
             portrait = nil
             guard let name = book.cover else { return }
             let image = await CoverCache.shared.load(name)
@@ -283,20 +287,22 @@ struct BookForm: View {
                     ForEach(Subject.allCases, id: \.self) { Text($0.rawValue).tag(Optional($0)) }
                 }.formChoices()
                 if !store.library.books.contains(where: { $0.id == book.id }) {
-                    Button("选择纸张与尺寸", systemImage: "doc") { choosingPaper = true }
-                        .sheet(isPresented: $choosingPaper) { PaperSheet(paper: $book.pages[0].paper) }
+                    Button("选择纸张与尺寸", systemImage: "doc") { choosingPaper = true }.sheet(
+                        isPresented: $choosingPaper
+                    ) { PaperSheet(paper: $book.pages[0].paper) }
                 }
                 if book.archived { Button("移回书桌") { book.archived = false } }
                 if store.book(book.id) != nil {
-                    Button("删除", role: .destructive) { deleting = true }
-                        .alert("删除《\(book.name)》？", isPresented: $deleting) {
-                            Button("取消", role: .cancel) {}
-                            Button("永久删除", role: .destructive) {
-                                if store.deleteSelection(book: book.id) { dismiss() }
-                            }
-                        } message: {
-                            Text("删除本册所有页面和笔迹，不影响其他笔记、独立草稿和资料库中的原件。此操作无法撤销。")
+                    Button("删除", role: .destructive) { deleting = true }.alert(
+                        "删除《\(book.name)》？", isPresented: $deleting
+                    ) {
+                        Button("取消", role: .cancel) {}
+                        Button("永久删除", role: .destructive) {
+                            if store.deleteSelection(book: book.id) { dismiss() }
                         }
+                    } message: {
+                        Text("删除本册所有页面和笔迹，不影响其他笔记、独立草稿和资料库中的原件。此操作无法撤销。")
+                    }
                 }
                 PhotosPicker(selection: $photo, matching: .images) { Label("选择封面", systemImage: "photo") }
                 if book.cover != nil { Cover(book: book) }
@@ -326,56 +332,77 @@ struct Contents: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) var dismiss
     @Binding var book: Book
-    @State var notesOnly = false
+    @Environment(\.palette) private var colors
+    @State private var scope: PageFilter
+    @State private var query = ""
     var openNote: ((PageAddress) -> Void)?
     @State private var pending: Leaf?
-    private var entries: [PageAddress] {
-        let value = book
-        return value.pages.indices.compactMap { index in
-            guard !notesOnly || value.pages[index].memo?.hasContent == true else { return nil }
-            return PageAddress(value, at: index)
-        }
+
+    init(book: Binding<Book>, notesOnly: Bool = false, openNote: ((PageAddress) -> Void)? = nil) {
+        self._book = book
+        self._scope = State(initialValue: notesOnly ? .notes : .all)
+        self.openNote = openNote
     }
+    private var notesOnly: Bool { scope == .notes }
+    private var unfiltered: Bool { scope == .all && query.isEmpty }
+
     var body: some View {
         NavigationStack {
-            let rows = entries
-            List {
-                if openNote != nil {
-                    Picker("筛选页面", selection: $notesOnly) {
-                        Text("全部页面").tag(false)
-                        Text("有笔记").tag(true)
-                    }.pickerStyle(.segmented).listRowBackground(Color.clear)
-                }
-                if rows.isEmpty {
-                    ContentUnavailableView(
-                        "还没有本页笔记", systemImage: "note.text",
-                        description: Text("阅读时点「本页笔记」，就能手写或打字。"))
-                }
-                ForEach(rows) { address in
-                    if let i = address.resolve(in: book) {
-                        row(book.pages[i], index: i, address: address)
-                            .swipeActions {
-                                if !notesOnly { Button("删除页面", role: .destructive) { pending = book.pages[i] } }
-                            }.moveDisabled(notesOnly)
+            let rows = scope.entries(of: book, query: query)
+            VStack(spacing: 0) {
+                Picker("筛选页面", selection: $scope) {
+                    ForEach(PageFilter.allCases, id: \.self) { choice in Text(choice.rawValue).tag(choice) }
+                }.pickerStyle(.segmented).padding(.horizontal, 16).padding(.vertical, 8)
+                ScrollViewReader { proxy in
+                    List {
+                        if rows.isEmpty {
+                            if !query.isEmpty {
+                                ContentUnavailableView.search(text: query)
+                            } else {
+                                ContentUnavailableView {
+                                    Label("还没有\(scope.rawValue)", systemImage: scope == .starred ? "bookmark" : "note.text")
+                                } description: {
+                                    Text(scope == .starred ? "点页面旁的书签，就能在这里找到它。" :
+                                        (notesOnly ? "阅读时点「本页笔记」，就能手写或打字。" : "在纸面写字、加图或插入文字后再来查看。"))
+                                }
+                            }
+                        }
+                        ForEach(rows) { address in
+                            if let i = address.resolve(in: book) {
+                                row(book.pages[i], index: i, address: address)
+                                    .swipeActions {
+                                        if unfiltered { Button("删除页面", role: .destructive) { pending = book.pages[i] } }
+                                    }.moveDisabled(!unfiltered)
+                            }
+                        }.onMove { from, to in
+                            guard unfiltered else { return }
+                            var changed = book
+                            let active = changed.pages[changed.current].id
+                            changed.pages.move(fromOffsets: from, toOffset: to)
+                            changed.current = changed.pages.firstIndex { $0.id == active } ?? 0
+                            book = changed
+                        }
                     }
-                }.onMove { from, to in
-                    guard !notesOnly else { return }
-                    var changed = book
-                    let active = changed.pages[changed.current].id
-                    changed.pages.move(fromOffsets: from, toOffset: to)
-                    changed.current = changed.pages.firstIndex { $0.id == active } ?? 0
-                    book = changed
+                    .listStyle(.plain).scrollDismissesKeyboard(.interactively)
+                    .task(id: scope) {
+                        guard query.isEmpty, let near = rows.first(where: { $0.index >= book.current }) ?? rows.last else { return }
+                        await Task.yield()
+                        if !Task.isCancelled { proxy.scrollTo(near.id, anchor: .center) }
+                    }
                 }
             }.sheet(item: $movePage) { source in
                 NavigationStack {
                     if let i = source.resolve(in: book) {
-                        List { destinations(book.pages[i]) }
-                            .navigationTitle("移入笔记本")
-                            .toolbar { Button("取消") { movePage = nil } }
+                        List { destinations(book.pages[i]) }.navigationTitle("移入笔记本").toolbar {
+                            Button("取消") { movePage = nil }
+                        }
                     }
                 }
-            }.navigationTitle("目录与书签").toolbar {
-                if !notesOnly { EditButton() }
+            }.navigationTitle("目录与书签").navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
+                prompt: "页码、标题、页笔记或图钉文字")
+            .toolbar {
+                if unfiltered { EditButton() }
                 Button("完成") { dismiss() }
             }.alert(
                 "删除此页？", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
@@ -390,8 +417,8 @@ struct Contents: View {
     }
     func row(_ p: Leaf, index i: Int, address: PageAddress) -> some View {
         HStack(spacing: 8) {
-            Button(String(i + 1)) { go(address, showMemo: notesOnly) }
-                .buttonStyle(TaoButton(selected: i == book.current))
+            Button(String(i + 1)) { go(address, showMemo: notesOnly) }.buttonStyle(
+                TaoButton(selected: i == book.current))
             VStack(alignment: .leading, spacing: 5) {
                 TextField(
                     "第 \(i+1) 页",
@@ -402,35 +429,32 @@ struct Contents: View {
                     Button {
                         go(address, showMemo: true)
                     } label: {
-                        Label(memo.summary, systemImage: "note.text")
-                            .font(.callout).lineLimit(2).multilineTextAlignment(.leading)
-                            .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
-                            .contentShape(Rectangle())
-                    }.buttonStyle(.plain).foregroundStyle(.secondary)
-                        .accessibilityLabel("打开第 \(i+1) 页的笔记，\(memo.summary)")
+                        Label(memo.summary, systemImage: "note.text").font(.callout).lineLimit(2)
+                            .multilineTextAlignment(.leading).frame(
+                                maxWidth: .infinity, minHeight: 36, alignment: .leading
+                            ).contentShape(Rectangle())
+                    }.buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel(
+                        "打开第 \(i+1) 页的笔记，\(memo.summary)")
                 }
             }
             Button {
                 if let j = address.resolve(in: book) { book.pages[j].star.toggle() }
             } label: {
                 Image(systemName: p.star ? "bookmark.fill" : "bookmark")
-            }
-            .buttonStyle(TaoButton()).accessibilityLabel(p.star ? "取消书签" : "加书签")
-            if book.draft && !notesOnly {
+            }.buttonStyle(TaoButton()).accessibilityLabel(p.star ? "取消书签" : "加书签")
+            if book.draft && unfiltered {
                 if style == .simple {
                     Button {
                         movePage = address
                     } label: {
                         Image(systemName: "book.closed")
-                    }
-                    .buttonStyle(TaoButton()).accessibilityLabel("移入笔记本")
+                    }.buttonStyle(TaoButton()).accessibilityLabel("移入笔记本")
                 } else {
                     Menu {
                         destinations(p)
                     } label: {
                         Image(systemName: "book.closed")
-                    }
-                    .accessibilityLabel("移入笔记本")
+                    }.accessibilityLabel("移入笔记本")
                 }
             }
         }
@@ -446,8 +470,7 @@ struct Contents: View {
             }
         }
         Button("转入新笔记本") {
-            store.library.books.append(
-                Book(name: book.name, draft: false, subject: book.subject, pages: [p]))
+            store.library.books.append(Book(name: book.name, draft: false, subject: book.subject, pages: [p]))
             remove(p)
             movePage = nil
         }
@@ -463,7 +486,8 @@ struct Contents: View {
         let current = value.pages[value.current].id
         value.pages.removeAll { $0.id == p.id }
         if value.pages.isEmpty { value.pages = [Leaf(paper: p.paper)] }
-        value.current = value.pages.firstIndex { $0.id == current } ?? min(value.current, value.pages.count - 1)
+        value.current =
+            value.pages.firstIndex { $0.id == current } ?? min(value.current, value.pages.count - 1)
         book = value
     }
 }
@@ -477,49 +501,67 @@ extension View {
 extension BookShelf {
     fileprivate var modernShelf: some View {
         GeometryReader { space in
-            let wide = space.size.width >= 648
+            let wide = space.size.width >= 708
+            let visible = books
+            let recent = store.library.recentBooks
             ScrollView {
                 VStack(alignment: .leading, spacing: wide ? 20 : 13) {
                     HStack(spacing: 9) {
                         VStack(alignment: .leading, spacing: 3) {
                             Text("书桌").font(.largeTitle.bold()).lineLimit(1)
-                            Text(Date.now, format: .dateTime.month().day().weekday(.wide))
-                                .font(.subheadline).foregroundStyle(colors.ink.opacity(0.62))
+                            Text(Date.now, format: .dateTime.month().day().weekday(.wide)).font(.subheadline)
+                                .foregroundStyle(colors.ink.opacity(0.62))
                         }
                         Spacer()
+                        if !archived {
+                            BarButton(
+                                finding ? "收起" : "查找", finding ? "xmark" : "magnifyingglass",
+                                selected: finding
+                            ) {
+                                search = ""
+                                finding.toggle()
+                            }.keyboardShortcut("f", modifiers: .command)
+                        }
                         BarButton("完整备份", "externaldrive.badge.plus") { store.export(nil) }
                         BarButton("外观", "paintpalette") { appearances = true }
                     }.padding(.top, wide ? 22 : 12)
-                    if !archived {
+                    if finding && !archived {
+                        StudySearch(text: $search, prompt: "书名、学科或学校", focusOnOpen: true)
+                        Text("全部本子  ·  \(visible.count)").font(.headline)
+                    } else if !archived {
                         if wide {
-                            HStack(spacing: 14) {
-                                continueWriting
-                                deskShortcuts(wide: true).frame(width: min(space.size.width * 0.31, 284))
+                            HStack(spacing: 16) {
+                                ShelfHero(book: recent.first, wide: true, draft: draft, create: newBook)
+                                deskShortcuts(wide: true).frame(width: min(space.size.width * 0.28, 267))
                             }
                         } else {
-                            continueWriting
+                            ShelfHero(book: recent.first, wide: false, draft: draft, create: newBook)
                             deskShortcuts(wide: false)
                         }
+                        if recent.count > 1 { MoreRecent(books: Array(recent.dropFirst())) }
                     }
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: wide ? 21 : 15) {
-                            sectionTab("草稿纸", value: true)
-                            sectionTab("笔记本", value: false)
-                            Spacer(minLength: 0)
-                            if !archived {
-                                Button("新建", systemImage: "plus") { newBook() }
-                                    .font(.subheadline.bold()).frame(minHeight: 44)
-                                    .buttonStyle(TaoButton(selected: true))
+                    if !finding {
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(spacing: wide ? 21 : 15) {
+                                sectionTab("草稿纸", value: true)
+                                sectionTab("笔记本", value: false)
+                                Spacer(minLength: 0)
+                                if !archived {
+                                    Button("新建", systemImage: "plus") { newBook() }.font(.subheadline.bold())
+                                        .frame(minHeight: 44).buttonStyle(TaoButton(selected: true))
+                                }
+                            }
+                            if !store.library.books.isEmpty {
+                                ChoiceStrip(
+                                    choices: [nil] + Subject.allCases.map(Optional.some), selection: $subject,
+                                    compact: !wide
+                                ) { $0?.rawValue ?? (wide ? "全部学科" : "全部") }
                             }
                         }
-                        if !store.library.books.isEmpty {
-                            ChoiceStrip(
-                                choices: [nil] + Subject.allCases.map(Optional.some),
-                                selection: $subject, compact: !wide
-                            ) { $0?.rawValue ?? (wide ? "全部学科" : "全部") }
-                        }
                     }
-                    if books.isEmpty {
+                    if visible.isEmpty && finding {
+                        ContentUnavailableView.search(text: search)
+                    } else if visible.isEmpty {
                         ContentUnavailableView {
                             Label(draft ? "还没有草稿纸" : "还没有笔记本", systemImage: draft ? "doc" : "book.closed")
                         } description: {
@@ -533,7 +575,7 @@ extension BookShelf {
                         }
                     } else {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 282), spacing: 26)], spacing: 0) {
-                            ForEach(books) { book in
+                            ForEach(visible) { book in
                                 HStack(spacing: 3) {
                                     Button {
                                         store.resume(book)
@@ -541,13 +583,17 @@ extension BookShelf {
                                         HStack(spacing: 15) {
                                             NotebookMark(book: book)
                                             VStack(alignment: .leading, spacing: 7) {
-                                                Text(book.name).font(.headline).lineLimit(2)
+                                                Text(book.displayTitle).font(.headline).lineLimit(2)
                                                     .multilineTextAlignment(.leading)
                                                 Text(
-                                                    (book.subject?.rawValue ?? (book.draft ? "草稿纸" : "笔记本"))
-                                                        + "  ·  \(book.pages.count) 页"
-                                                )
-                                                .font(.subheadline).foregroundStyle(colors.ink.opacity(0.6))
+                                                    (book.subject.map { $0.rawValue + "  ·  " } ?? "")
+                                                        + book.positionLabel
+                                                ).font(.footnote).foregroundStyle(colors.ink.opacity(0.63))
+                                                    .lineLimit(1).minimumScaleFactor(0.75)
+                                                if book.pages.count > 1 {
+                                                    PageProgress(index: book.current, count: book.pages.count)
+                                                        .frame(maxWidth: 150)
+                                                }
                                             }
                                             Spacer(minLength: 0)
                                         }.contentShape(Rectangle())
@@ -559,15 +605,18 @@ extension BookShelf {
                         }
                     }
                     if archived || store.library.books.contains(where: { $0.archived }) {
-                        Button(archived ? "返回书桌" : "旧版收藏", systemImage: archived ? "chevron.left" : "archivebox") {
+                        Button(
+                            archived ? "返回书桌" : "旧版收藏", systemImage: archived ? "chevron.left" : "archivebox"
+                        ) {
                             archived.toggle()
+                            finding = false
+                            search = ""
                             subject = nil
                         }.font(.subheadline)
                     }
-                }
-                .frame(maxWidth: 1060).padding(.horizontal, wide ? 32 : 19).padding(.bottom, 28)
-                .frame(maxWidth: .infinity)
-            }
+                }.frame(maxWidth: 1060).padding(.horizontal, wide ? 32 : 19).padding(.bottom, 28).frame(
+                    maxWidth: .infinity)
+            }.scrollDismissesKeyboard(.interactively)
         }
     }
 
@@ -577,58 +626,14 @@ extension BookShelf {
         Button {
             draft = value
         } label: {
-            Text(label).font(.title3.bold()).lineLimit(1).minimumScaleFactor(0.82)
-                .foregroundStyle(colors.ink.opacity(draft == value ? 1 : 0.50))
-                .frame(minHeight: 44)
-                .overlay(alignment: .bottomLeading) {
-                    if draft == value { Capsule().fill(colors.accent).frame(width: 29, height: 3) }
-                }
+            Text(label).font(.title3.bold()).lineLimit(1).minimumScaleFactor(0.82).foregroundStyle(
+                colors.ink.opacity(draft == value ? 1 : 0.50)
+            ).frame(minHeight: 44).overlay(alignment: .bottomLeading) {
+                if draft == value { Capsule().fill(colors.accent).frame(width: 29, height: 3) }
+            }
         }.buttonStyle(.plain).accessibilityAddTraits(draft == value ? .isSelected : [])
     }
 
-    fileprivate var continueWriting: some View {
-        let last = store.recent
-        return Button {
-            if let last { store.resume(last) } else { newBook() }
-        } label: {
-            HStack(spacing: 18) {
-                if let last {
-                    NotebookMark(book: last, height: 94)
-                        .rotationEffect(.degrees(-4))
-                        .shadow(color: .black.opacity(0.07), radius: 5, y: 3)
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(last == nil ? "开始书写" : "继续上次书写")
-                        .font(.subheadline.weight(.medium)).foregroundStyle(colors.ink.opacity(0.62))
-                    Text(last?.name.replacingOccurrences(of: " · 批注", with: "") ?? (draft ? "新建草稿纸" : "新建笔记本"))
-                        .font(.title3.bold()).foregroundStyle(colors.ink).lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                    if let last {
-                        HStack(spacing: 7) {
-                            Text("第 \(last.current+1) 页 / 共 \(last.pages.count) 页")
-                            if last.pages[last.current].memo?.hasContent == true {
-                                Image(systemName: "note.text").accessibilityLabel("有本页笔记")
-                            }
-                        }.font(.footnote.monospacedDigit()).foregroundStyle(colors.ink.opacity(0.65))
-                    }
-                }
-                Spacer(minLength: 0)
-                Image(systemName: last == nil ? "plus" : "arrow.up.right")
-                    .font(.system(size: 16, weight: .semibold)).frame(width: 38, height: 38)
-                    .foregroundStyle(colors.contrast).background(colors.accent, in: Circle())
-            }.padding(.horizontal, 21).frame(maxWidth: .infinity).frame(height: 144)
-                .background(alignment: .bottomTrailing) {
-                    Contours().stroke(colors.accent.opacity(0.105), lineWidth: 0.65)
-                        .mask(
-                            LinearGradient(
-                                colors: [.clear, .clear, .black], startPoint: .leading, endPoint: .trailing)
-                        )
-                        .allowsHitTesting(false)
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 21, style: .continuous))
-                .surfaceFinish(radius: 21, interactive: true).contentShape(Rectangle())
-        }.buttonStyle(.plain)
-    }
     fileprivate func deskShortcuts(wide: Bool) -> some View {
         let layout = wide ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
         return layout {
@@ -637,7 +642,7 @@ extension BookShelf {
             shortcut(store.library.journal.active == nil ? "计时" : "计时中", "timer", wide) { timer = true }
             Divider()
             shortcut("资料库", "books.vertical", wide) { store.tab = .library }
-        }.frame(height: wide ? 144 : 54).surfaceFinish(radius: 20)
+        }.frame(height: wide ? 178 : 54).surfaceFinish(radius: 20)
     }
 
     fileprivate func shortcut(_ title: String, _ symbol: String, _ wide: Bool, perform: @escaping () -> Void)
@@ -645,14 +650,13 @@ extension BookShelf {
     {
         Button(action: perform) {
             HStack(spacing: 6) {
-                Image(systemName: symbol).frame(width: 23)
+                Image(systemName: symbol).frame(width: 23).foregroundStyle(colors.symbol(symbol))
                 if symbol == "timer", let session = store.library.journal.active {
                     TimelineView(
                         .animation(
-                            minimumInterval: 1, paused: !session.running || store.tab != .desk || store.writingID != nil)
-                    ) { tick in
-                        Text(clockText(session.effective(tick.date))).monospacedDigit()
-                    }
+                            minimumInterval: 1,
+                            paused: !session.running || store.tab != .desk || store.writingID != nil)
+                    ) { tick in Text(clockText(session.effective(tick.date))).monospacedDigit() }
                 } else {
                     Text(title)
                 }
@@ -660,17 +664,16 @@ extension BookShelf {
                     Spacer()
                     Image(systemName: "chevron.right").font(.caption).opacity(0.45)
                 }
-            }.foregroundStyle(colors.icon)
-                .font(.subheadline.weight(.medium)).lineLimit(1).minimumScaleFactor(0.72)
-                .padding(.horizontal, wide ? 18 : 2)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }.foregroundStyle(colors.icon).font(.subheadline.weight(.medium)).lineLimit(1).minimumScaleFactor(
+                0.72
+            ).padding(.horizontal, wide ? 18 : 2).frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityLabel(title)
     }
 }
 
 // Static engraved curves, independent of scroll position and the display refresh rate.
-private struct Contours: Shape {
+struct Contours: Shape {
     func path(in rect: CGRect) -> Path {
         var path = Path()
         let w = rect.width
@@ -714,11 +717,10 @@ struct NotebookMark: View {
                 }.foregroundStyle(ink).padding(.horizontal, 8).padding(.vertical, 11).padding(.leading, 3)
                 Rectangle().fill(ink).frame(width: 5).frame(maxWidth: .infinity, alignment: .leading)
             }
-        }
-        .frame(width: height * 0.735, height: height).clipShape(RoundedRectangle(cornerRadius: 5))
-        .overlay(RoundedRectangle(cornerRadius: 5).stroke(.black.opacity(0.08), lineWidth: 0.7))
-        .shadow(color: .black.opacity(0.11), radius: 3, y: 2).accessibilityHidden(true)
-        .task(id: book.cover) {
+        }.frame(width: height * 0.735, height: height).clipShape(RoundedRectangle(cornerRadius: 5)).overlay(
+            RoundedRectangle(cornerRadius: 5).stroke(.black.opacity(0.08), lineWidth: 0.7)
+        ).shadow(color: .black.opacity(0.11), radius: 3, y: 2).accessibilityHidden(true).task(id: book.cover)
+        {
             portrait = nil
             guard let name = book.cover else { return }
             let image = await CoverCache.shared.load(name)

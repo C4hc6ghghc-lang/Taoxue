@@ -338,6 +338,11 @@ struct Editor: View {
     }
     var attached: Bool { leaf.memo?.visibleJoin != nil }
     var changingMargin: Bool { marginControls == leaf.id && attached }
+    func onlyText(_ note: PageMemo?) -> Bool {
+        guard let note, !note.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        if let pending = store.pendingInk(note.id) { return pending.strokes.isEmpty }
+        return note.ink == nil
+    }
     func toggleNote() {
         if solo != nil && solo != .main { solo = nil }
         tray.close()
@@ -345,6 +350,8 @@ struct Editor: View {
             memo = nil
         } else if changingMargin {
             foldMargin()
+        } else if !attached && onlyText(leaf.memo) {
+            openDock(text: true)
         } else if style == .classic && !attached {
             openDock()
         } else {
@@ -365,16 +372,21 @@ struct Editor: View {
         let oldSize = note.sheet.paper.size
         let savedBox = note.ink == nil ? CGRect.null : CGRect(origin: .zero, size: oldSize)
         let ink = live?.ink.drawing.bounds ?? store.pendingInk(note.id)?.bounds ?? savedBox
-        if let old, old.valid, old.width == measure, !old.folded {
+        if let old, old.valid, old.width == measure {
+            note.join = old.fitted(to: page.paper.size)
             note.join?.left = side
+            note.join?.folded = false
         } else {
-            note.join = NoteJoin(page.paper.size, width: measure, left: side, preserving: ink)
+            let proposed = NoteJoin(page.paper.size, width: measure, left: side, preserving: ink)
+            guard proposed.valid else {
+                store.error = "当前笔迹超出这种接纸的可用范围，请选择更宽的接纸。"
+                return
+            }
+            note.join = proposed
         }
         if page.memo != note {
             book.pages[book.current].memo = note
             book.readingPoint = nil
-        } else {
-            link.board?.flow?.fitWidth()
         }
         memo = nil
         marginControls = page.id
@@ -404,13 +416,15 @@ struct Editor: View {
     func openSavedNote(_ address: PageAddress) {
         if address.bookID == book.id, let n = address.resolve(in: book) {
             book.current = n
-            if leaf.memo?.join != nil && style == .simple {
+            if onlyText(leaf.memo) && !attached {
+                openDock(text: true)
+            } else if leaf.memo?.join != nil && style == .simple {
                 joinMargin()
             } else {
                 openDock()
             }
         } else {
-            openText = false
+            openText = onlyText(store.memo(at: address))
             memo = address
         }
     }

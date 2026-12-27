@@ -7,6 +7,7 @@ import VisionKit
 
 struct LibraryView: View {
     @Environment(\.taoStyle) private var style
+    @AppStorage("library.presentation.v2") private var presentation = "auto"
     @State private var showImports = false
     @State private var expanded: UUID?
     @EnvironmentObject var store: Store
@@ -30,10 +31,13 @@ struct LibraryView: View {
     var insert: ((Citation) -> Void)?
     var sideReader: ((Material) -> Void)?
     var results: [Material] {
-        store.library.files.filter { f in
+        let terms = filter.split(whereSeparator: { $0.isWhitespace }).map { String($0) }
+        return store.library.files.filter { f in
             f.archived == archived && (category == nil || category == f.category)
-                && (filter.isEmpty
-                    || [f.name, f.category, f.tags].joined().localizedCaseInsensitiveContains(filter))
+                && terms.allSatisfy { word in
+                    f.name.localizedStandardContains(word) || f.category.localizedStandardContains(word)
+                        || f.tags.localizedStandardContains(word)
+                }
         }
     }
     var body: some View {
@@ -149,15 +153,25 @@ struct LibraryView: View {
         }
         if !intake.busy && !intake.available.isEmpty { pendingFiles }
         if !intake.notice.isEmpty && !intake.working {
-            HStack {
-                Label(intake.notice, systemImage: "checkmark.circle.fill").font(.subheadline).lineLimit(2)
-                if let item = store.file(intake.last) {
-                    Button("打开") { if let sideReader { sideReader(item) } else { reader = item } }.font(
-                        .caption)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack {
+                    Label(intake.notice, systemImage: "checkmark.circle.fill").font(.subheadline).lineLimit(2)
+                    Spacer(minLength: 3)
+                    Button { intake.notice = "" } label: {
+                        Image(systemName: "xmark").frame(width: 44, height: 44)
+                    }.buttonStyle(.plain).accessibilityLabel("关闭提示")
                 }
-                Spacer()
-                Button("知道了") { intake.notice = "" }.font(.caption)
-            }.padding(.horizontal)
+                if let item = store.file(intake.last) {
+                    HStack(spacing: 12) {
+                        if insert == nil && item.hasPages {
+                            Button("开始批注", systemImage: "pencil.tip") { annotate(item) }
+                                .disabled(preparing).buttonStyle(TaoButton(selected: true))
+                        }
+                        Button("打开原件", systemImage: "doc") { openMaterial(item) }
+                    }.font(.footnote.weight(.semibold)).padding(.bottom, 10)
+                }
+            }.padding(.horizontal, 13)
+            .background(colors.accent.opacity(0.055), in: RoundedRectangle(cornerRadius: 16))
         }
     }
     private var emptyState: some View {
@@ -299,20 +313,21 @@ struct LibraryView: View {
             }
         }.padding(.horizontal).padding(.vertical, 10)
     }
-    private func row(_ file: Material) -> some View {
+    private func openMaterial(_ file: Material) {
+        expanded = nil
+        store.use(file.name, kind: .file)
+        if let sideReader { sideReader(file) } else { reader = file }
+    }
+
+    private func row(_ file: Material, progress: Book? = nil) -> some View {
         let ext = Disk.url(file.file).pathExtension.uppercased()
         let details = [
             ext, file.pageCount.map { "\($0) 页" }, file.byteCount.map { LocalFiles.human($0) }, file.category,
             file.tags,
         ].compactMap { $0 }.filter { !$0.isEmpty }
-        let progress =
-            style == .simple && insert == nil
-            ? store.library.books.first { $0.source == file.id && !$0.archived } : nil
         return HStack(spacing: 9) {
             Button {
-                expanded = nil
-                store.use(file.name, kind: .file)
-                if let sideReader { sideReader(file) } else { reader = file }
+                openMaterial(file)
             } label: {
                 HStack(spacing: 10) {
                     FileCover(file: file, height: 76)
@@ -325,6 +340,9 @@ struct LibraryView: View {
                                 Image(systemName: "bookmark.fill").font(.system(size: 10))
                                 Text("上次批注到第 \(progress.current + 1) 页")
                             }.font(.caption.weight(.medium)).foregroundStyle(colors.ink.opacity(0.78)).lineLimit(1)
+                        }
+                        if let progress, progress.pages.count > 1 {
+                            PageProgress(index: progress.current, count: progress.pages.count).frame(maxWidth: 188)
                         }
                         if let warning = file.warning { Text(warning).font(.caption).foregroundStyle(.secondary) }
                     }.frame(maxWidth: .infinity, alignment: .leading)
@@ -724,6 +742,10 @@ extension LibraryView {
         GeometryReader { space in
             let wide = space.size.width >= 648
             let entries = results
+            let links = insert == nil ? store.library.annotationsByFile : [:]
+            let offered = insert == nil && space.size.width >= 331
+            let grid = offered && (presentation == "covers" || (presentation == "auto" && wide))
+            let columns = max(2, min(5, Int((space.size.width - (wide ? 48 : 16)) / 182)))
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 8) {
@@ -777,18 +799,7 @@ extension LibraryView {
                             }
                         }.padding(.bottom, 4)
                     }
-                    HStack {
-                        Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                        TextField("搜索资料和标签", text: $filter)
-                        if !filter.isEmpty {
-                            Button {
-                                filter = ""
-                            } label: {
-                                Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
-                            }.buttonStyle(.plain).accessibilityLabel("清除搜索")
-                        }
-                    }.padding(.horizontal, 13).frame(minHeight: 46)
-                        .background(colors.ink.opacity(0.05), in: RoundedRectangle(cornerRadius: 15))
+                    StudySearch(text: $filter, prompt: "搜索资料、文件夹和标签")
                     HStack(spacing: 1) {
                         importShortcut("粘贴导入", "doc.on.clipboard", wide) { intake.paste(store) }
                         Divider()
@@ -810,13 +821,21 @@ extension LibraryView {
                             Button("查看全部") { resetFilters() }.buttonStyle(.plain).font(.subheadline).frame(
                                 minHeight: 44)
                         }
-                    }.padding(.top, 6)
+                        if offered {
+                            BarButton(grid ? "列表" : "封面", grid ? "list.bullet" : "square.grid.2x2") {
+                                presentation = grid ? "list" : "covers"
+                                expanded = nil
+                            }
+                        }
+                    }.padding(.top, 2)
                     if entries.isEmpty {
                         emptyState
+                    } else if grid {
+                        coverRows(entries, links: links, columns: columns)
                     } else {
                         ForEach(entries) { file in
                             VStack(spacing: 8) {
-                                row(file)
+                                row(file, progress: links[file.id])
                                 if expanded == file.id {
                                     InlineGrid(minimum: 114) { fileCommands(file) }.padding(.bottom, 8)
                                 }
@@ -830,6 +849,35 @@ extension LibraryView {
             }.scrollDismissesKeyboard(.interactively)
                 .onChange(of: filter) { _, _ in expanded = nil }
                 .onChange(of: category) { _, _ in expanded = nil }
+        }
+    }
+
+    @ViewBuilder fileprivate func coverRows(_ entries: [Material], links: [UUID: Book], columns: Int) -> some View {
+        ForEach(MaterialRow.split(entries, columns: columns)) { group in
+            VStack(spacing: 10) {
+                HStack(alignment: .top, spacing: 12) {
+                    ForEach(group.items) { file in
+                        MaterialCard(
+                            file: file, progress: links[file.id], selected: expanded == file.id, blocked: preparing,
+                            read: { openMaterial(file) },
+                            write: { expanded = nil; annotate(file) },
+                            organize: {
+                                showImports = false
+                                expanded = expanded == file.id ? nil : file.id
+                            }
+                        ).frame(maxWidth: .infinity)
+                    }
+                    ForEach(0..<(columns - group.items.count), id: \.self) { _ in
+                        Color.clear.frame(maxWidth: .infinity).frame(height: 1)
+                    }
+                }
+                if let selected = group.items.first(where: { $0.id == expanded }) {
+                    if let warning = selected.warning {
+                        Text(warning).font(.footnote).foregroundStyle(.secondary)
+                    }
+                    InlineGrid(minimum: 114) { fileCommands(selected) }.padding(.bottom, 5)
+                }
+            }
         }
     }
 

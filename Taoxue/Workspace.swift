@@ -246,6 +246,16 @@ struct NoteJoin: Codable, Equatable {
         let fit: CGFloat = ink.isNull || ink.isInfinite ? 1 : max(1, ink.maxX / w, ink.maxY / h)
         sheetSize = CGSize(width: w * fit, height: h * fit)
     }
+    // Editing the underlying paper size must not squeeze the separate ink
+    // coordinate system. Keep the old extent and add only the missing space.
+    func fitted(to page: CGSize) -> Self {
+        guard valid else { return NoteJoin(page, width: width, left: left) }
+        let ratio = max(1, page.width * width.factor) / max(1, page.height)
+        guard abs(sheetSize.width / sheetSize.height - ratio) > 0.000001 else { return self }
+        var result = NoteJoin(page, width: width, left: left, preserving: CGRect(origin: .zero, size: sheetSize))
+        result.folded = folded
+        return result.valid ? result : self
+    }
     var valid: Bool {
         sheetSize.width.isFinite && sheetSize.height.isFinite && sheetSize.width > 0 && sheetSize.height > 0
             && max(sheetSize.width, sheetSize.height) <= 100000
@@ -285,6 +295,11 @@ struct PageMemo: Identifiable, Codable, Equatable {
     var summary: String {
         let caption = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return caption.isEmpty ? "手写笔记" : String(caption.prefix(60))
+    }
+    func sheet(fitting page: CGSize) -> Leaf {
+        var copy = self
+        copy.join = join?.fitted(to: page)
+        return copy.sheet
     }
     var sheet: Leaf {
         if let join, join.valid {
@@ -340,5 +355,46 @@ struct InkAddress: Equatable {
         let old = value.books[i].pages[j].ink
         value.books[i].pages[j].ink = name
         return old
+    }
+}
+
+// Restrict results to data the user can actually edit. Searching a large book
+// never asks PDFKit to unpack all pages or guesses what handwriting means.
+enum PageFilter: String, CaseIterable {
+    case all = "全部"
+    case starred = "书签"
+    case marked = "批注"
+    case notes = "页笔记"
+
+    func accepts(_ sheet: Leaf) -> Bool {
+        switch self {
+        case .all: return true
+        case .starred: return sheet.star
+        case .marked:
+            return sheet.ink != nil || sheet.objects.contains { $0.locked != true && $0.questionNumber == nil }
+        case .notes: return sheet.memo?.hasContent == true
+        }
+    }
+
+    func entries(of book: Book, query: String) -> [PageAddress] {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let numbers = term.compactMap(\.wholeNumberValue)
+        if !term.isEmpty, numbers.count == term.count, numbers.allSatisfy({ $0 <= 9 }),
+            let page = Int(numbers.map { String($0) }.joined()) {
+            guard page > 0 && page <= book.pages.count, accepts(book.pages[page - 1]) else { return [] }
+            return [PageAddress(book, at: page - 1)]
+        }
+        return book.pages.indices.compactMap { index in
+            let sheet = book.pages[index]
+            guard accepts(sheet) else { return nil }
+            if !term.isEmpty {
+                guard sheet.title.localizedStandardContains(term)
+                    || sheet.memo?.text.localizedStandardContains(term) == true
+                    || sheet.objects.contains(where: { item in
+                        (item.kind == .text || item.kind == .link) && item.value.localizedStandardContains(term)
+                    }) else { return nil }
+            }
+            return PageAddress(book, at: index)
+        }
     }
 }

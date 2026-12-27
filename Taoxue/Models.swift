@@ -189,6 +189,16 @@ struct Library: Codable {
 }
 
 extension Library {
+    // Same first-active-book precedence as Store.notebook, without scanning
+    // the shelf again for every visible item in a large collection.
+    var annotationsByFile: [UUID: Book] {
+        var index = [UUID: Book]()
+        for book in books where !book.archived {
+            guard let source = book.source, index[source] == nil else { continue }
+            index[source] = book
+        }
+        return index
+    }
     var recentBooks: [Book] {
         var ids = preferences.recentlyOpened ?? []
         if let id = preferences.recentBook { ids.insert(id, at: 0) }

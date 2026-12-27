@@ -39,7 +39,7 @@ struct DraftPicker: View {
     var choices: [Book] {
         store.library.books.filter {
             $0.draft && !$0.archived && $0.id != source.id && $0.id != excluded
-                && (query.isEmpty || $0.name.localizedCaseInsensitiveContains(query))
+                && $0.matches(query)
         }
     }
     private var proposed: Book {
@@ -85,9 +85,7 @@ struct DraftPicker: View {
                             attach(value, false, left)
                         } label: {
                             HStack(spacing: 12) {
-                                Image(systemName: value.paperSymbol).font(.title3)
-                                    .frame(width: 37, height: 46)
-                                    .background(colors.ink.opacity(0.055), in: RoundedRectangle(cornerRadius: 7))
+                                SheetPreview(sheet: value.pages[value.current], height: 53)
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(value.name).font(.body.weight(.medium)).lineLimit(2)
                                     Text(
@@ -159,6 +157,16 @@ struct DeskDivider: View {
                     origin = nil
                 }
             )
+            .overlay {
+                if origin != nil {
+                    Text("\(Int((geometry.fraction(slot) * 100).rounded()))%")
+                        .font(.footnote.monospacedDigit().bold()).fixedSize()
+                        .padding(.horizontal, 11).padding(.vertical, 6)
+                        .foregroundStyle(colors.contrast).background(colors.accent, in: Capsule())
+                        .offset(x: upright ? 0 : 67, y: upright ? -54 : 0)
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                }
+            }
             .onTapGesture(count: 2) {
                 var result = geometry.layout
                 result.resetWidths(dual: geometry.double)
@@ -248,6 +256,9 @@ extension Editor {
             return
         }
         var next = desk
+        if request.beside && !next.open {
+            next.reveal(request.slot.other, beside: false)
+        }
         next.put(request.slot, onLeft: left)
         next.attach(draft.id, to: request.slot, beside: request.beside)
         library = false
