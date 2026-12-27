@@ -6,10 +6,6 @@ struct PenPanel: View {
     let apply: (Int) -> Void
     let finish: () -> Void
     @Environment(\.palette) private var palette
-    private let inks: [(String, Int)] = [
-        ("黑色", 0x111111), ("红色", 0xD5263C), ("蓝色", 0x1257D5), ("绿色", 0x08875A),
-        ("橙色", 0xE4740A), ("紫色", 0x803BD6), ("粉色", 0xDB347F), ("棕色", 0x895035),
-    ]
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -24,11 +20,13 @@ struct PenPanel: View {
                         }
                     }
                     if tools.mode != .eraser {
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 8) {
-                            ForEach(inks, id: \.1) { name, rgb in
+                        TestPaper(tools: tools)
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 72), spacing: 8)], spacing: 8) {
+                            ForEach(InkColor.choices(tools.mode)) { color in
+                                let name = color.name
+                                let rgb = color.rgb
                                 Button {
                                     apply(rgb)
-                                    finish()
                                 } label: {
                                     HStack(spacing: 4) {
                                         Circle().fill(Color(uiColor: UIColor(rgb: rgb))).frame(
@@ -62,7 +60,7 @@ struct PenPanel: View {
                         Label("手指和手机能识别的触控笔都可以写。", systemImage: "hand.draw")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
-                }.padding(20)
+                }.padding(18)
             }.background(palette.page).navigationTitle("笔的设置").navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
@@ -72,6 +70,6 @@ struct PenPanel: View {
                         }
                     }
                 }
-        }.presentationDetents([.height(560), .large]).presentationDragIndicator(.visible)
+        }.presentationDetents([.height(670), .large]).presentationDragIndicator(.visible)
     }
 }

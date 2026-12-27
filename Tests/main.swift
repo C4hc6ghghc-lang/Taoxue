@@ -932,3 +932,39 @@ do {
     check(trail.count == 11 && trail.previous(in: primary)?.index == 22 && trail.previous(in: secondary) == nil,
           "返回记录限量，跳过已删页，教材和草稿互不串页")
 }
+
+do {
+    var pens = PenRack.restore(Data("broken".utf8), color:0x123456, width:4.5)
+    check(pens[.pen] == PenSetting(color:0x123456,width:4.5) && pens[.highlight].width == 16,
+        "沿用原有钢笔设置，荧光笔独立")
+    pens.remember(.gel, color:0x17636F,width:1.5)
+    pens.remember(.eraser,color:0,width:25)
+    pens.remember(.move,color:0,width:35)
+    pens.remember(.highlight,color:0xFABB44,width:27)
+    let copy = PenRack.restore(try JSONEncoder().encode(pens),color:0,width:1)
+    check(copy == pens && copy.last == .highlight && copy.regular == .gel && copy[.eraser].width == 25
+        && copy[.gel].width == 1.5 && copy[.pen].color == 0x123456,
+        "笔型来回切换与重启后，各自颜色和粗细保持独立")
+    var tray = EditorTray()
+    tray.toggleInk(on: .first)
+    tray.show(.page, on: .main)
+    check(!tray.quickInk && tray.target == .main, "换栏和分页工具不会挤在调色条里")
+    tray.toggleInk(on:.main)
+    tray.focusChanged(to:.second)
+    check(tray == EditorTray(), "换到第二张草稿时收起笔色条")
+    var layouts = 0
+    for size in 320...1400 {
+        for long in [true,false] {
+            let plan = ToolLayout(width:CGFloat(size),longCount:long)
+            let pager = 135 + (long ? 20 : 0) + (plan.arrows ? 88 : 0) + Int(plan.title ? plan.titleWidth : 0)
+            let tools = 264 + (plan.marker ? 44 : 0) + (plan.media ? 88 : 0) + (plan.redo ? 44 : 0)
+            let doc = (size >= 410 ? 54 : 44) + 88 + (plan.split ? 44 : 0) + (plan.library ? 44 : 0)
+            let row = plan.single
+                ? pager + tools + doc + 44 + 50 + 9 + (plan.library ? 9 : 0)
+                : max(pager + doc + 12,tools + 44 + 6) + (size < 380 ? 6 : 16)
+            precondition(row <= size, "toolbar \(row) exceeds \(size)")
+            layouts += 1
+        }
+    }
+    check(layouts == 2162, "常用按钮在 2162 种宽度与页码组合下的横向预算")
+}

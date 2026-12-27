@@ -3,31 +3,6 @@ import PencilKit
 import SwiftUI
 import UIKit
 
-enum Instrument: String, CaseIterable {
-    case pen = "钢笔"
-    case gel = "中性笔"
-    case pencil = "铅笔"
-    case highlight = "荧光笔"
-    case eraser = "橡皮擦"
-    case lasso = "套索"
-    case size = "缩放笔迹"
-    case select = "移对象"
-    case move = "移动纸张"
-    var canWrite: Bool { [.pen, .gel, .pencil, .highlight].contains(self) }
-    var symbol: String {
-        switch self {
-        case .pen: "pencil.tip"
-        case .gel: "pencil.line"
-        case .pencil: "pencil"
-        case .highlight: "highlighter"
-        case .eraser: "eraser"
-        case .lasso: "lasso"
-        case .size: "rectangle.dashed"
-        case .select: "cursorarrow"
-        case .move: "hand.draw"
-        }
-    }
-}
 struct Tools: Equatable {
     var mode = Instrument.pen
     var tidy = false

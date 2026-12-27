@@ -52,8 +52,8 @@ struct Editor: View {
     @State var sparks: CGPoint?
     @State var tools = Tools()
     @State var lastWriter = Instrument.pen
-    @State var eraserWidth = 12.0
-    @State var penWidth = 3.0
+    @State var pens = PenRack()
+    @AppStorage("ink.rack.v20") private var savedPens = Data()
     @State private var ready = false
     @AppStorage("ink.color") var savedColor = 0x111111
     @AppStorage("ink.width") private var savedWidth = 3.0
@@ -94,7 +94,7 @@ struct Editor: View {
             .environment(\.taoStyle, style)
             .sheet(isPresented: $timer) { TimerPanel() }
             .sheet(isPresented: $appearance) { AppearanceSettings(palette: $store.library.preferences.look) }
-            .sheet(isPresented: $settings) {
+            .sheet(isPresented: $settings, onDismiss: rememberPen) {
                 PenPanel(tools: $tools, apply: setColor, finish: { settings = false })
             }
             .sheet(item: $draftRequest) { request in
@@ -154,8 +154,6 @@ struct Editor: View {
             }
             .onChange(of: photo) { _, item in if let item { receivePhoto(item) } }
             .onChange(of: tools.tidy) { _, v in tidy = v }
-            .onChange(of: tools.color) { _, v in savedColor = v }
-            .onChange(of: tools.width) { _, v in if tools.mode.canWrite { savedWidth = v } }
             .onChange(of: tools.pencilOnly) { _, v in if tablet { pencilOnlyOnPad = v } }
             .onChange(of: leaf.id) { _, next in
                 if let memo, memo.bookID == book.id && memo.id != next { self.memo = nil }
@@ -177,6 +175,7 @@ struct Editor: View {
                 tray.focusChanged(to: slot)
                 if slot != .main { marginControls = nil }
             }
+            .onChange(of: tray.quickInk) { _, active in if active { marginControls = nil } }
             .onChange(of: tray.category) { _, category in
                 expandedCommands = false
                 if category != nil { marginControls = nil }
@@ -197,6 +196,7 @@ struct Editor: View {
                 editorBar(width: box.size.width, height: box.size.height)
                     .frame(height: full ? 0 : nil).clipped().opacity(full ? 0 : 1)
                     .allowsHitTesting(!full).accessibilityHidden(full)
+                SaveWarning(feedback: store.saveFeedback) { store.flush() }
                 if !full { Divider() }
                 GeometryReader { area in
                     let dock = memo != nil && style == .simple
@@ -228,9 +228,12 @@ struct Editor: View {
     func enter() {
         guard !ready else { return }
         tools.tidy = tidy
-        tools.color = savedColor
-        tools.width = savedWidth.clamped(0.5...40)
-        penWidth = tools.width
+        let recovered = PenRack.restore(savedPens, color: savedColor, width: savedWidth)
+        pens = recovered
+        lastWriter = recovered.last
+        tools.mode = recovered.last
+        tools.color = recovered[recovered.last].color
+        tools.width = recovered[recovered.last].width
         tools.pencilOnly = tablet && pencilOnlyOnPad
         desk = book.layout(in: store.library, defaultLeft: !documentFirst)
         ready = true
@@ -241,6 +244,7 @@ struct Editor: View {
         #endif
     }
     func checkpoint() {
+        rememberPen()
         recordPositions()
         if book.workspace != desk && (desk.first != nil || desk.second != nil) { book.remember(desk) }
         store.flush()
@@ -405,11 +409,34 @@ struct Editor: View {
             memo = address
         }
     }
+    func openPenSettings() {
+        tray.close()
+        if !tools.mode.canWrite && tools.mode != .eraser { choose(lastWriter) }
+        settings = true
+    }
     func setColor(_ rgb: Int) {
         if !tools.mode.canWrite { choose(lastWriter) }
         tools.color = rgb
-        savedColor = rgb
-        activeLink.board?.installInk(tools)
+        if !settings { rememberPen() }
+        activeLink.writingBoard?.installInk(tools)
+    }
+    func setWidth(_ width: Double) {
+        tools.width = width
+        rememberPen()
+        activeLink.writingBoard?.installInk(tools)
+    }
+    func rememberPen() {
+        guard ready, tools.mode.canWrite || tools.mode == .eraser else { return }
+        var next = pens
+        next.remember(tools.mode, color: tools.color, width: tools.width)
+        guard next != pens || savedPens.isEmpty else { return }
+        pens = next
+        if let data = try? JSONEncoder().encode(next) { savedPens = data }
+        // Keep the two original defaults meaningful for the previous pen panel.
+        if tools.mode == .pen {
+            savedColor = tools.color
+            savedWidth = tools.width
+        }
     }
     func choose(_ mode: Instrument) {
         tray.close()
@@ -420,9 +447,14 @@ struct Editor: View {
             owner.board?.finishText()
             if mode != .select && owner.selected != nil { owner.selected = nil }
         }
-        if tools.mode == .eraser { eraserWidth = tools.width } else { penWidth = tools.width }
-        tools.width = mode == .eraser ? eraserWidth : penWidth
+        rememberPen()
+        if mode.canWrite || mode == .eraser {
+            let selection = pens[mode]
+            if mode.canWrite { tools.color = selection.color }
+            tools.width = selection.width
+        }
         tools.mode = mode
+        if mode.canWrite { rememberPen() }
     }
 
     @ViewBuilder var pane: some View {

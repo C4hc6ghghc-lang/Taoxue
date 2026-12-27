@@ -160,7 +160,7 @@ extension Editor {
             if selected && mode == .move {
                 activeLink.board?.fitPaper()
             } else if selected && (mode.canWrite || mode == .eraser) {
-                settings = true
+                openPenSettings()
             } else {
                 choose(mode)
             }
@@ -212,7 +212,7 @@ extension Editor {
                 Button(mode.rawValue, systemImage: mode.symbol) { choose(mode) }
             }
         }
-        Button("调整笔色与粗细", systemImage: "paintpalette") { settings = true }
+        Button("调整笔色与粗细", systemImage: "paintpalette") { openPenSettings() }
     }
     @ViewBuilder func moreActions(width: CGFloat) -> some View {
         let target = activeBook.wrappedValue

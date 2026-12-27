@@ -43,7 +43,15 @@ enum EditorCategory: String, CaseIterable, Identifiable {
 struct EditorTray: Equatable {
     private(set) var category: EditorCategory?
     private(set) var target: DeskSlot?
+    private(set) var quickInk = false
+    mutating func toggleInk(on slot: DeskSlot) {
+        if quickInk && slot == target { close(); return }
+        category = nil
+        target = slot
+        quickInk = true
+    }
     mutating func show(_ category: EditorCategory, on slot: DeskSlot) {
+        quickInk = false
         self.category = category
         target = slot
     }
@@ -58,7 +66,7 @@ enum LayoutRules {
     static func useRail(width: CGFloat, height: CGFloat) -> Bool { width >= 760 && height >= 460 }
 
     static func trayHeight(total: CGFloat, width: CGFloat) -> CGFloat {
-        let bar: CGFloat = width >= 804 ? 60 : 109
+        let bar: CGFloat = ToolLayout(width: width, longCount: false).single ? 60 : 109
         return min(244, max(108, (total - bar) * 0.46))
     }
 
@@ -208,4 +216,100 @@ struct PreviewBudget: Equatable {
         }
         return maximum
     }
+}
+
+enum Instrument: String, CaseIterable, Codable {
+    case pen = "钢笔"
+    case gel = "中性笔"
+    case pencil = "铅笔"
+    case highlight = "荧光笔"
+    case eraser = "橡皮擦"
+    case lasso = "套索"
+    case size = "缩放笔迹"
+    case select = "移对象"
+    case move = "移动纸张"
+    var canWrite: Bool { [.pen, .gel, .pencil, .highlight].contains(self) }
+    var symbol: String {
+        switch self {
+        case .pen: "pencil.tip"
+        case .gel: "pencil.line"
+        case .pencil: "pencil"
+        case .highlight: "highlighter"
+        case .eraser: "eraser"
+        case .lasso: "lasso"
+        case .size: "rectangle.dashed"
+        case .select: "cursorarrow"
+        case .move: "hand.draw"
+        }
+    }
+}
+
+struct PenSetting: Equatable, Codable {
+    var color: Int
+    var width: Double
+    func bounded(for mode: Instrument) -> PenSetting {
+        let low: Double = mode == .eraser ? 8 : 0.5
+        return PenSetting(color: min(0xFFFFFF, max(0, color)), width: width.isFinite ? min(40, max(low,width)) : 3)
+    }
+}
+
+// Only the writing instruments carry ink. Selection, pan and eraser changes
+// must never copy marker width/color onto a pen when returning to it.
+struct PenRack: Codable, Equatable {
+    private var values = [String: PenSetting]()
+    private(set) var last = Instrument.pen
+    private(set) var regular = Instrument.pen
+    init(color: Int = 0x111111, width: Double = 3) {
+        let existing = PenSetting(color: color, width: width).bounded(for: .pen)
+        values[Instrument.pen.rawValue] = existing
+        values[Instrument.gel.rawValue] = existing
+        values[Instrument.pencil.rawValue] = PenSetting(color: existing.color, width: 4)
+    }
+    subscript(_ mode: Instrument) -> PenSetting {
+        var fallback: PenSetting
+        switch mode {
+        case .highlight: fallback = PenSetting(color: 0xFFCF30, width: 16)
+        case .eraser: fallback = PenSetting(color: 0, width: 12)
+        default: fallback = PenSetting(color: 0x111111, width: 3)
+        }
+        return (values[mode.rawValue] ?? fallback).bounded(for: mode)
+    }
+    mutating func remember(_ mode: Instrument, color: Int, width: Double) {
+        if mode.canWrite {
+            last = mode
+            if mode != .highlight { regular = mode }
+        } else if mode != .eraser { return }
+        values[mode.rawValue] = PenSetting(color: mode == .eraser ? 0 : color, width: width).bounded(for: mode)
+    }
+    static func widths(for mode: Instrument) -> [Double] {
+        switch mode {
+        case .highlight: [8, 16, 28]
+        case .eraser: [8, 14, 26]
+        case .pencil: [2, 4, 8]
+        default: [1.5, 3, 5]
+        }
+    }
+    static func restore(_ data: Data, color: Int, width: Double) -> PenRack {
+        guard let decoded = try? JSONDecoder().decode(PenRack.self, from: data),
+            decoded.last.canWrite && decoded.regular.canWrite && decoded.regular != .highlight
+        else { return PenRack(color: color, width: width) }
+        return decoded
+    }
+}
+
+// Reserve actual hit widths before adding optional actions. This keeps the bar
+// in one row on a narrow iPad pane without clipping controls on an iPhone.
+struct ToolLayout {
+    let width: CGFloat
+    let longCount: Bool
+    private var minimum: CGFloat { 650 + (longCount ? 20 : 0) }
+    var single: Bool { width >= minimum }
+    var split: Bool { single ? width >= minimum + 44 : width >= (longCount ? 375 : 355) }
+    var redo: Bool { single ? width >= minimum + 88 : width >= 390 }
+    var marker: Bool { single ? width >= minimum + 132 : width >= 440 }
+    var library: Bool { single ? width >= minimum + 194 : width >= (longCount ? 470 : 450) }
+    var arrows: Bool { single ? width >= minimum + 286 : width >= 560 }
+    var title: Bool { single && width >= minimum + 410 }
+    var media: Bool { single ? width >= minimum + 524 : width >= 553 }
+    var titleWidth: CGFloat { media ? 108 : min(166, max(98,width - minimum - 322)) }
 }
