@@ -78,7 +78,9 @@ struct Editor: View {
     }
     var selected: Element? { activeLeaf.objects.first { $0.id == activeLink.selected } }
 
-    var body: some View {
+    // Keep each group opaque so adding a new sheet does not change the
+    // constraint graph for scroll layout, document routing and ink editing.
+    private var editorSurface: some View {
         NavigationStack {
             GeometryReader { workspace in
                 let paneSize = max(286, min(workspace.size.width - 340, workspace.size.width * paneWidth))
@@ -96,6 +98,10 @@ struct Editor: View {
             }.background(colors.page.ignoresSafeArea()).toolbar(.hidden, for: .navigationBar)
         }.themed(colors).readingTint(.whole)
             .environment(\.taoStyle, style)
+    }
+
+    private var sessionPanels: some View {
+        editorSurface
             .sheet(item: $pdfRequest, onDismiss: deliverPDF) { request in
                 PDFOptions(request: request) { pdfDelivery = $0 }
             }
@@ -104,6 +110,10 @@ struct Editor: View {
             }
             .sheet(isPresented: $timer) { TimerPanel() }
             .sheet(isPresented: $appearance) { AppearanceSettings(palette: $store.library.preferences.look) }
+    }
+
+    private var writingPanels: some View {
+        sessionPanels
             .sheet(isPresented: $settings, onDismiss: rememberPen) {
                 PenPanel(tools: $tools, apply: setColor, finish: { settings = false })
             }
@@ -117,6 +127,10 @@ struct Editor: View {
                     PaperSheet(paper: binding.pages[i].paper)
                 }
             }
+    }
+
+    private var pagePanels: some View {
+        writingPanels
             .sheet(item: $directory, onDismiss: rememberCatalogJump) { slot in
                 if let binding = bindingFor(slot) {
                     Contents(book: binding, notesOnly: notesOnly) { address in openSavedNote(address) }
@@ -139,12 +153,20 @@ struct Editor: View {
                     }
                 }
             }
+    }
+
+    private var sourcePanels: some View {
+        pagePanels
             .sheet(item: $opened) { destination in
                 Reader(file: destination.file, insert: insert, startPage: destination.page)
             }
             .sheet(isPresented: Binding(get: { library && !useSidebar }, set: { library = $0 })) {
                 LibraryView(insert: insert)
             }
+    }
+
+    private var editingAlerts: some View {
+        sourcePanels
             .overlay {
                 if preparing {
                     ProgressView("正在整理页面…").padding().background(
@@ -162,6 +184,10 @@ struct Editor: View {
             } message: { _ in
                 Text("仅清空这页的批注和添加的内容。保留原始底页、题图、书签和本页笔记。")
             }
+    }
+
+    private var pageEvents: some View {
+        editingAlerts
             .onChange(of: photo) { _, item in if let item { receivePhoto(item) } }
             .onChange(of: tools.tidy) { _, v in tidy = v }
             .onChange(of: tools.pencilOnly) { _, v in if tablet { pencilOnlyOnPad = v } }
@@ -173,6 +199,10 @@ struct Editor: View {
                 noteSpace = NoteSpace()
                 if memo != nil { tray.close() }
             }
+    }
+
+    private var toolbarEvents: some View {
+        pageEvents
             .onChange(of: style) { _, _ in
                 quietWriting = false
                 marginControls = nil
@@ -191,6 +221,10 @@ struct Editor: View {
                 if category != nil { marginControls = nil }
             }
             .onChange(of: quietWriting) { _, quiet in if quiet { marginControls = nil } }
+    }
+
+    var body: some View {
+        toolbarEvents
             .onChange(of: phase) { _, now in if now != .active { checkpoint() } }
             .onAppear(perform: enter)
             .onDisappear {
