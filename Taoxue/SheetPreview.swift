@@ -58,7 +58,8 @@ struct SheetPreview: View {
     @State private var rendered: Leaf?
 
     var body: some View {
-        let ratio = pageRatio ?? min(1.05, max(0.60, sheet.paper.width / sheet.paper.height))
+        let natural = sheet.paper.width / max(1, sheet.paper.height)
+        let ratio: CGFloat = pageRatio ?? CGFloat(natural.clamped(0.60...1.05))
         let card = RoundedRectangle(cornerRadius: height < 65 ? 3 : 5, style: .continuous)
         ZStack {
             card.fill(Color(uiColor: UIColor(rgb: sheet.paper.base)))
