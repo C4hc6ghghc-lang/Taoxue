@@ -9,7 +9,7 @@
         func verifyLegacyNotebook() {
             guard let book = library.books.first, let page = book.pages.first, let ink = page.ink,
                 let file = library.files.first, let link = page.objects.first
-            else { fatalError("1.8 data missing") }
+            else { fatalError("1.9 data missing") }
             precondition(book.name == "数学笔记" && link.reference == file.id && link.page == 1)
             precondition(PDFDocument(url: Disk.url(file.preview))?.pageCount == 2)
             let drawing = try! PKDrawing(data: Data(contentsOf: Disk.url(ink)))
@@ -17,7 +17,8 @@
             precondition(library.preferences.recentBook == book.id)
             guard let note = page.memo, let noteInk = note.ink else { fatalError("Legacy memo missing") }
             let legacy = try! PKDrawing(data: Data(contentsOf: Disk.url(noteInk)))
-            precondition(note.text == "旧版随记" && note.join == nil && legacy.strokes.count == 2)
+            precondition(note.text == "旧版随记" && note.join?.width == .whole
+                && note.join?.left == true && note.join?.folded == true && legacy.strokes.count == 2)
             resume(book)
         }
         func verifyIntakeAndExport() async {

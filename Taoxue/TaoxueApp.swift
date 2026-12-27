@@ -200,6 +200,10 @@ struct Home: View {
                     store.book(book.id)!.wrappedValue = book
                     store.resume(book)
                 }
+                if args.contains("-switchTest") {
+                    let volume = store.library.books.first(where: { $0.pages.count == 1216 })!
+                    store.resume(volume)
+                }
                 if args.contains("-checkShare") { await store.checkShare() }
                 if args.contains("-checkPicker") { await store.checkPicker() }
                 if args.contains("-checkLibrary") { await store.verifyIntakeAndExport() }

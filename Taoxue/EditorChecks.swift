@@ -4,7 +4,7 @@
     import SwiftUI
 
     extension Store {
-        // Only used by the simulator after the 1.8 upgrade check. Keep the old PDF untouched.
+        // Only used by the simulator after the 1.9 upgrade check. Keep the old PDF untouched.
         func studyFixture() -> Material {
             let size = CGRect(x: 0, y: 0, width: 530, height: 740)
             let data = UIGraphicsPDFRenderer(bounds: size).pdfData { context in
@@ -112,6 +112,9 @@
                     await testSpread()
                 }
             }
+            if commands.contains("-switchTest") {
+                Task { @MainActor in await verifySessionRouting() }
+            }
             if commands.contains("-checkEditor") {
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(600))
@@ -171,6 +174,19 @@
             tray.show(.writing, on: .main)
             await settle(480)
             snapshot("tools")
+            choose(.pen)
+            setColor(0x1257D5)
+            setWidth(2.5)
+            choose(.gel)
+            setColor(0xA35713)
+            setWidth(4)
+            choose(.eraser)
+            choose(.pen)
+            precondition(tools.color == 0x1257D5 && abs(tools.width - 2.5) < 0.01)
+            tray.toggleInk(on: .main)
+            await settle()
+            precondition(tray.quickInk && pens[.gel].color == 0xA35713 && pens[.gel].width == 4)
+            snapshot("ink")
             activate(.first)
             await settle(330)
             precondition(tray.target == nil, "changing document must dismiss the previous tools")
@@ -331,6 +347,11 @@
             await settle(400)
             precondition(!side.isHidden && side.ink.zoomScale > 0)
             snapshot("zoom")
+            let zoom = flow.zoomScale
+            toggleNote()
+            await settle(350)
+            precondition(abs(flow.zoomScale - zoom) < 0.01, "opening margin settings reset zoom")
+            marginControls = nil
             flow.fitWidth()
             checkpoint()
             let disk = try! Disk.load().books.first(where: { $0.id == book.id })!.pages[pos]
@@ -383,6 +404,15 @@
             precondition((link.board?.backdrop.detailCount ?? 0) > 0, "PDF detail is missing")
             await settle(350)
             snapshot("textbook")
+            let origin = flow.point()!
+            jump(.main, by: 315)
+            await settle(420)
+            precondition(book.current == 470 && returnTarget(.main, in: book)?.index == 155)
+            snapshot("return")
+            returnTarget(.main, in: book)!.action()
+            await settle(430)
+            precondition(book.current == 155 && abs(flow.point()!.zoom - origin.zoom) < 0.05, "return did not restore zoom")
+            precondition(abs(flow.point()!.horizontal - origin.horizontal) < 0.06, "return moved the question")
             flow.fitWidth()
             flow.jump(155)
             await settle()
@@ -534,6 +564,10 @@
                 source.workspace?.both == true && source.workspace?.first == original.id
                     && source.workspace?.second == second.id, "layout disk")
             precondition(source.pages[156].memo == nil && source.pages[155].memo?.text.contains("变号") == true)
+            let onTablet = tablet
+            try! await Task.detached {
+                try StudyChecks.pdf(source, in: persisted, saveExamples: onTablet)
+            }.value
             let example = Material(name: "移除样本", file: try! Disk.put(Data("demo".utf8), "txt"))
             store.library.files.append(example)
             precondition(store.deleteSelection(file: example.id))

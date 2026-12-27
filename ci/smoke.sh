@@ -33,16 +33,16 @@ xcodebuild -quiet -project Taoxue.xcodeproj -scheme Taoxue -configuration Debug 
   ONLY_ACTIVE_ARCH=NO ARCHS="$(uname -m)" build
 app="$tmp/DD/Build/Products/Debug-iphonesimulator/Taoxue.app"
 bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
-# Install a genuine 1.8 simulator build first. Only the DEBUG smoke harness
-# seeds two PencilKit strokes and a page memo before the normal 1.8 save path runs.
-legacy=530a1d64e6de24692e3f4f0cdeed5a549e5a2d8c
+# Install a genuine 1.9 simulator build first. Only the DEBUG smoke harness
+# seeds two PencilKit strokes and a page memo before the normal 1.9 save path runs.
+legacy=a992ca2f5212cd5814013e42eac153d393d29fb0
 mkdir -p "$tmp/old"
 git archive "$legacy" Taoxue Taoxue.xcodeproj | tar -xf - -C "$tmp/old"
-sed -i '' 's/if wide { board.openPin(pin) }/board.replace(original); let legacyID = UUID(); store.saveMemoText("旧版随记", id: legacyID, at: PageAddress(book)); store.stageMemo(original, id: legacyID, at: PageAddress(book)); store.flush()/' "$tmp/old/Taoxue/SimulatorChecks.swift"
+sed -i '' 's/if wide { board.openPin(pin) }/board.replace(original); let legacyID = UUID(); store.saveMemoText("旧版随记", id: legacyID, at: PageAddress(book)); store.stageMemo(original, id: legacyID, at: PageAddress(book)); var joined = NoteJoin(leaf.paper.size, width: .whole, left: true); joined.folded = true; book.pages[0].memo?.join = joined; store.flush()/' "$tmp/old/Taoxue/SimulatorChecks.swift"
 sed -i '' 's/PaperProbe.capture(in: board.window!, version: "new")/PaperProbe.capture(in: board.window!, version: "old")/' "$tmp/old/Taoxue/SimulatorChecks.swift"
 xcodebuild -quiet -project "$tmp/old/Taoxue.xcodeproj" -scheme Taoxue -configuration Debug \
   -destination 'generic/platform=iOS Simulator' -derivedDataPath "$tmp/oldDD" \
-  ONLY_ACTIVE_ARCH=NO ARCHS="$(uname -m)" CURRENT_PROJECT_VERSION=17 build
+  ONLY_ACTIVE_ARCH=NO ARCHS="$(uname -m)" CURRENT_PROJECT_VERSION=18 build
 old="$tmp/oldDD/Build/Products/Debug-iphonesimulator/Taoxue.app"
 test "$bundle" = "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$old/Info.plist")"
 run_screen() {
@@ -52,7 +52,7 @@ run_screen() {
   pid=${launch##* }
   root=$(xcrun simctl get_app_container "$device" "$bundle" data)
   if [[ "$marker" != "-" ]]; then
-    for i in {1..72}; do
+    for i in {1..110}; do
       if ! kill -0 "$pid" 2>/dev/null; then
         tail -40 "$tmp/launch.log" || true
         for image in "$root"/tmp/workspace-*.png; do
@@ -66,7 +66,7 @@ run_screen() {
     test -f "$root/tmp/$marker"
     rm -f "$root/tmp/$marker"
   fi
-  sleep 4
+  if [[ "$marker" = "-" ]]; then sleep 3; elif [[ "$output" != "-" ]]; then sleep 1; fi
   kill -0 "$pid"
   if [[ "$output" != "-" ]]; then
     xcrun simctl io "$device" screenshot "$out/$label$output.png"
@@ -84,7 +84,7 @@ while read -r device label model; do
   run_screen editor-verified -editor -checkEditor -verifyUpgrade
   root=$(xcrun simctl get_app_container "$device" "$bundle" data)
   cp "$root/tmp/clarity-new.png" "$out/$label-clarity-new.png"
-  echo "Upgrade OK: 1.8 to 1.9, PDF, pin, current book, PencilKit strokes ($model)"
+  echo "Upgrade OK: 1.9 to 2.0, PDF, pin, current book, PencilKit strokes and folded margin ($model)"
   run_screen - ""
   run_screen - -layout -showLayout
   run_screen intake-verified -library -checkLibrary
@@ -109,9 +109,18 @@ while read -r device label model; do
     fi
   done
   test -s "$out/$label-workspace-note.png"
-  for part in half left double zoom text study tint more note-tall note-full solo quiet detail textbook; do
+  for part in ink return half left double zoom text study tint more note-tall note-full solo quiet detail textbook; do
     test -s "$out/$label-workspace-$part.png"
   done
+  if [[ "$label" == "iPad" ]]; then
+    for kind in spread wide clean; do
+      cp "$root/tmp/practice-$kind.pdf" "$out/"
+    done
+  fi
+  echo "Print output OK: selected span, optional folded ink, left/right attachments, long typed text, unchanged source ($model)"
+  run_screen switch-verified -switch -switchTest
+  run_screen - -recent
+  echo "Switch OK: return location, saved pens, active canvas and independent handwriting after reopening ($model)"
   echo "Joined note OK: old memo, half right, whole left, double, pinch scale, independent history, fold, restore, desk, tint ($model)"
   echo "Paper OK: native ink zoom, bounded tiles, pan registration, restore split and full page note history ($model)"
   test -s "$out/$label-workspace-paired.png"
