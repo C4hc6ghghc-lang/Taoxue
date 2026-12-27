@@ -1,3 +1,59 @@
+# 涛学 1.9（18）验证
+
+[安装指引](README.md)　·　[五页上手图解](docs/1.9/TX19-guide.pdf)　·　[构建与检查日志](https://github.com/C4hc6ghghc-lang/Taoxue/actions/runs/52030091148)　·　[源码 a992ca2](https://github.com/C4hc6ghghc-lang/Taoxue/commit/a992ca2f5212cd5814013e42eac153d393d29fb0)
+
+## 页边笔记
+
+这两张图使用同一份示例数学讲义。左图为默认黑白界面，右图开启淡彩、换到左边接纸并同时打开书桌草稿。点图片可查看大图。
+
+| 标准半张 | 同时开草稿 |
+| --- | --- |
+| [![右边半张](docs/1.9/iPad-workspace-half.png)](docs/1.9/iPad-workspace-half.png) | [![混合书写](docs/1.9/iPad-workspace-study.png)](docs/1.9/iPad-workspace-study.png) |
+
+## 模拟器截图
+
+以下为实际应用的调试版，教材、笔迹和笔记为合成样本。iPad 编辑器使用横屏尺寸，未验证实体设备旋转。
+
+| 功能 | iPad Air 11 英寸 M3 | iPhone 17 |
+| --- | --- |
+| 接右边 · 半张 | [查看](docs/1.9/iPad-workspace-half.png) | [查看](docs/1.9/iPhone-17-workspace-half.png) |
+| 接左边 · 一张 | [查看](docs/1.9/iPad-workspace-left.png) | [查看](docs/1.9/iPhone-17-workspace-left.png) |
+| 接右边 · 两张 | [查看](docs/1.9/iPad-workspace-double.png) | [查看](docs/1.9/iPhone-17-workspace-double.png) |
+| 放大接纸 | [查看](docs/1.9/iPad-workspace-zoom.png) | [查看](docs/1.9/iPhone-17-workspace-zoom.png) |
+| 切换到文字 | [查看](docs/1.9/iPad-workspace-text.png) | [查看](docs/1.9/iPhone-17-workspace-text.png) |
+| 接纸与书桌草稿 | [查看](docs/1.9/iPad-workspace-study.png) | [查看](docs/1.9/iPhone-17-workspace-study.png) |
+| 淡彩 · 常用工具 | [查看](docs/1.9/iPad-workspace-tint.png) | [查看](docs/1.9/iPhone-17-workspace-tint.png) |
+| 淡彩 · 更多操作 | [查看](docs/1.9/iPad-workspace-more.png) | [查看](docs/1.9/iPhone-17-workspace-more.png) |
+| 书桌 | [查看](docs/1.9/iPad.png) | [查看](docs/1.9/iPhone-17.png) |
+| 界面布局 | [查看](docs/1.9/iPad-layout.png) | [查看](docs/1.9/iPhone-17-layout.png) |
+| 资料库 | [查看](docs/1.9/iPad-library.png) | [查看](docs/1.9/iPhone-17-library.png) |
+| 整理资料 | [查看](docs/1.9/iPad-actions.png) | [查看](docs/1.9/iPhone-17-actions.png) |
+| 放大教材 | [查看](docs/1.9/iPad-workspace-textbook.png) | [查看](docs/1.9/iPhone-17-workspace-textbook.png) |
+| 教材与草稿 | [查看](docs/1.9/iPad-workspace-paired.png) | [查看](docs/1.9/iPhone-17-workspace-paired.png) |
+| 单独放大 | [查看](docs/1.9/iPad-workspace-solo.png) | [查看](docs/1.9/iPhone-17-workspace-solo.png) |
+| 精简工具栏 | [查看](docs/1.9/iPad-workspace-quiet.png) | [查看](docs/1.9/iPhone-17-workspace-quiet.png) |
+| 放大草稿 | [查看](docs/1.9/iPad-workspace-detail.png) | [查看](docs/1.9/iPhone-17-workspace-detail.png) |
+| 分栏设置 | [查看](docs/1.9/iPad-workspace-commands.png) | [查看](docs/1.9/iPhone-17-workspace-commands.png) |
+| 书写设置 | [查看](docs/1.9/iPad-workspace-tools.png) | [查看](docs/1.9/iPhone-17-workspace-tools.png) |
+| 页面设置 | [查看](docs/1.9/iPad-workspace-page.png) | [查看](docs/1.9/iPhone-17-workspace-page.png) |
+| 两侧同时写 | [查看](docs/1.9/iPad-workspace-triple.png) | 仅宽屏 iPad |
+| 本页笔记 | [查看](docs/1.9/iPad-workspace-note.png) | [查看](docs/1.9/iPhone-17-workspace-note.png) |
+| 拖高笔记 | [查看](docs/1.9/iPad-workspace-note-tall.png) | [查看](docs/1.9/iPhone-17-workspace-note-tall.png) |
+| 笔记全屏 | [查看](docs/1.9/iPad-workspace-note-full.png) | [查看](docs/1.9/iPhone-17-workspace-note-full.png) |
+| 经典布局 | [查看](docs/1.9/iPad-workspace-classic.png) | [查看](docs/1.9/iPhone-17-workspace-classic.png) |
+
+## 检查范围
+
+- 在两款模拟器先运行 1.8（17）调试版，写入两条 PencilKit 笔迹、PDF、图钉以及带文字和两条笔迹的旧版页笔记。覆盖安装 1.9 调试版，确认旧笔记、两份手写数据和最近使用的本子可以读取。
+- 由两页自制数学材料交替组成 1,216 页批注本。将第 156 页的本页笔记接到原页，依次测试右半张、左一张、右两张、放大、切到第 157 页、返回、收起重开、切回下方文字和另开书桌草稿。检查接纸尺寸、左右顺序、页数、原始纸张、图文对象和笔迹数量。资料与接纸使用两个撤销记录。测试由代码在模拟器驱动界面状态和实际视图，未模拟手指拖动及每一次点击。
+- 在简约界面测试默认黑白和晴海淡彩，运行时切换到经典布局并切回。检查精简工具栏、单栏放大还原、下方笔记高度与全屏切换、重做和撤销。文字放在下方笔记中，页边接纸显示手写。普通批注 PDF 和打印延续原版排版，接纸存在可编辑资料和完整备份中。
+- 本地和 Xcode 运行 <code>bash ci/core.sh</code>，共 111 项检查。含 96 个左右接纸组合，1,260 组大纸视窗和倍率测试，存储、旧版解码、可编辑分享和备份恢复。
+- <code>bash ci/core.sh --stress</code> 检查 72 轮替换、移动及恢复，288 次模拟内容读回，无遗留临时文件。<code>bash ci/core.sh --calendar</code> 在四个时区比对 4,380 组时长。
+- 导入约 315.2 MB 的合成 PDF（主要大小来自附件），检查重复收取、重新读取、批注输出及 A4 纸张尺寸。未连接真实网盘。
+- Xcode 26.3 生成未签名 arm64 真机包。核对 1.8 与 1.9 包的 36 项应用配置，仅版本和构建号不同，应用标识仍为 <code>com.taoxue.study</code>。TX19.ipa 使用普通 ZIP 存储模式，内容与 Actions 构建逐文件一致，已通过 unzip、MiniZip 和 libarchive。另从私有分支下载，解压后逐字节一致。
+- TX19.ipa 为 22,104,411 字节。SHA-256 为 <code>b76c26bc4e4ea987a1ed39521c0701e802bfa61552783d26e320a29fa715ba0b</code>。
+- 真机签名、平替笔的跟手程度、长时间使用的温度和耗电量需要真机验证，模拟器结果不能保证这些表现。
+
 # 涛学 1.8（17）验证
 
 [安装指引](README.md)　·　[五页上手图解](docs/1.8/TX18-guide.pdf)　·　[构建与检查日志](https://github.com/C4hc6ghghc-lang/Taoxue/actions/runs/51965825639)　·　[源码 530a1d6](https://github.com/C4hc6ghghc-lang/Taoxue/commit/530a1d64e6de24692e3f4f0cdeed5a549e5a2d8c)
