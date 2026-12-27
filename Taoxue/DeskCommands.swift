@@ -248,21 +248,10 @@ extension Editor {
                     .lineLimit(1).truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading)
                     SaveLabel(feedback: store.saveFeedback)
                 }
-                HStack(spacing: 0) {
-                    ForEach(EditorCategory.allCases) { option in
-                        Button {
-                            expandedCommands = false
-                            tray.show(option, on: active)
-                        } label: {
-                            Text(option.rawValue).font(.subheadline.weight(.medium))
-                                .lineLimit(1).minimumScaleFactor(0.72)
-                                .frame(maxWidth: .infinity, minHeight: 34)
-                                .background(option == category ? colors.accent : .clear, in: Capsule())
-                                .foregroundStyle(option == category ? colors.contrast : colors.ink)
-                                .frame(height: 40).contentShape(Rectangle())
-                        }.buttonStyle(.plain).accessibilityAddTraits(option == category ? .isSelected : [])
-                    }
-                }.padding(.horizontal, 3).frame(maxWidth: 355).surfaceFinish(radius: 20)
+                TrayPicker(selected:category) { option in
+                    expandedCommands = false
+                    tray.show(option, on: active)
+                }
                 if width >= 780 { Spacer(minLength: 0) }
                 if category == .page || category == .writing || category == .share {
                     Button {
@@ -541,5 +530,56 @@ private struct NoteChoice: ButtonStyle {
             .contentShape(Rectangle())
             .opacity(configuration.isPressed ? 0.68 : 1)
             .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// Tap, or slide across the labels and release. Only the highlight moves
+/// during tracking, so a taller command grid cannot shift the user's target.
+private struct TrayPicker: View {
+    let selected: EditorCategory
+    let pick: (EditorCategory) -> Void
+    @Namespace private var highlight
+    @Environment(\.palette) private var colors
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    @GestureState private var tracking: EditorCategory?
+    private var shown: EditorCategory { tracking ?? selected }
+    var body: some View {
+        GeometryReader { size in
+            HStack(spacing:0) {
+                ForEach(EditorCategory.allCases) { option in
+                    Button {
+                        if selected != option { pick(option) }
+                    } label: {
+                        Text(option.rawValue).font(.subheadline.weight(.semibold))
+                            .lineLimit(1).minimumScaleFactor(0.72)
+                            .foregroundStyle(option == shown ? colors.contrast : colors.ink)
+                            .frame(maxWidth:.infinity,minHeight:34)
+                            .background {
+                                if option == shown {
+                                    Capsule().fill(colors.accent.gradient)
+                                        .matchedGeometryEffect(id:"tray",in:highlight)
+                                }
+                            }
+                            .frame(height:44).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityAddTraits(option == selected ? .isSelected : [])
+                }
+            }
+            .animation(reduce ? nil : .snappy(duration:0.20), value:shown)
+            .contentShape(Rectangle())
+            .simultaneousGesture(DragGesture(minimumDistance: 7)
+                .updating($tracking) { drag, value, _ in
+                    value = choice(drag, width:size.size.width)
+                }.onEnded { drag in
+                    if let value = choice(drag,width:size.size.width), value != selected { pick(value) }
+                })
+        }.frame(height:44).padding(.horizontal,4).frame(maxWidth:355).surfaceFinish(radius:22)
+    }
+
+    private func choice(_ drag:DragGesture.Value,width:CGFloat) -> EditorCategory? {
+        guard abs(drag.translation.width)>abs(drag.translation.height),
+            drag.location.y >= -14, drag.location.y<=58, width > 1 else {return nil}
+        let all = EditorCategory.allCases
+        let part = min(1,max(0,drag.location.x / width))
+        return all[min(all.count-1, Int(part * CGFloat(all.count)))]
     }
 }

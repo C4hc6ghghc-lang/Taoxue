@@ -41,18 +41,26 @@ enum Output: String, CaseIterable {
         default: rawValue.uppercased()
         }
     }
-    func make(_ book: Book, in library: Library) throws -> [URL] {
-        if self == .taoxue { return [try Package.write(library, book: book)] }
+    func make(_ book: Book, in library: Library, report: Package.Report = { _, _ in }) throws -> [URL] {
+        if self == .taoxue { return [try Package.write(library, book: book, report: report)] }
         if self == .pdf {
             guard !book.pages.isEmpty else { throw Failure.format }
-            return [try StudyPDF.write(book, in: library, plan: PDFPlan(indices: 0...(book.pages.count - 1)))]
+            return [try StudyPDF.write(book, in: library, plan: PDFPlan(indices: 0...(book.pages.count - 1))) {
+                try report(Int64($0), Int64(book.pages.count))
+            }]
         }
-        let url = try Disk.temp(book.name + "." + rawValue)
+        let perPage = self == .png || self == .jpg
+        let title = String(book.displayTitle.prefix(42))
+        let url = try Disk.temp(title + (perPage ? "-1." : ".") + rawValue)
+        var generated = [url]
+        var complete = false
+        defer { if !complete { Disk.cleanupTemporary(generated) } }
         let sources = Render.SourcePages()
         switch self {
         case .txt:
-            let text = book.pages.map { page in
-                ([page.title] + [page.memo?.text].compactMap { $0 }
+            let text = try book.pages.enumerated().map { index, page -> String in
+                try report(Int64(index), Int64(book.pages.count))
+                return ([page.title] + [page.memo?.text].compactMap { $0 }
                     + page.objects.compactMap { e in
                         if e.kind == .link { return e.pinTitle(library.allFiles.first { $0.id == e.reference }) }
                         return e.kind == .text ? e.value : nil
@@ -61,7 +69,7 @@ enum Output: String, CaseIterable {
             try text.write(to: url, atomically: true, encoding: .utf8)
         default:
             let doc = self == .docx ? try WordWriter(url) : nil
-            var pages = [URL]()
+            try report(0, Int64(book.pages.count))
             for (i, p) in book.pages.enumerated() {
                 try autoreleasepool {
                     let format = UIGraphicsImageRendererFormat()
@@ -79,56 +87,83 @@ enum Output: String, CaseIterable {
                     if let doc {
                         try doc.image(data, size: p.paper.size)
                     } else {
-                        let dest = try Disk.temp("\(book.name)-\(i+1).\(rawValue)")
+                        let dest = i == 0 ? url : try Disk.temp("\(title)-\(i+1).\(rawValue)")
+                        if i != 0 { generated.append(dest) }
                         try data.write(to: dest)
-                        pages.append(dest)
                     }
                 }
+                try report(Int64(i + 1), Int64(book.pages.count))
             }
-            if let doc { try doc.finish() } else { return pages }
+            if let doc { try doc.finish() }
         }
-        return [url]
+        try report(Int64(book.pages.count), Int64(book.pages.count))
+        complete = true
+        return generated
     }
 }
 extension Store {
     func export(_ book: Book?, format: Output = .taoxue, album: Bool = false, printNow: Bool = false) {
         flush()
-        guard error == nil else { return }
+        guard lastSaveOK, error == nil else { return }
         let snapshot = library
         let latest = snapshot.books.first { $0.id == book?.id }
         guard book == nil || latest != nil else {
             error = "这本笔记已不在书桌上。"
             return
         }
-        exports += 1
-        Task {
-            defer { exports -= 1 }
-            do {
-                let urls = try await Task.detached(priority: .userInitiated) {
-                    if let latest { return try format.make(latest, in: snapshot) }
-                    return [try Package.write(snapshot)]
-                }.value
-                if printNow, let url = urls.first {
-                    printDocument(url, temporary: true)
-                } else if album {
-                    defer { Disk.cleanupTemporary(urls) }
-                    try await PHPhotoLibrary.shared().performChanges {
-                        for url in urls { PHAssetChangeRequest.creationRequestForAssetFromImage(atFileURL: url) }
-                    }
-                } else {
-                    presentShare(urls, temporary: true)
-                }
-            } catch { self.error = error.localizedDescription }
+        let title = latest == nil ? "正在备份全部资料" : "正在导出" + format.title
+        prepareFiles(title, mode: format == .taoxue ? .bytes : .pages, album: album, printNow: printNow) { report in
+            if let latest { return try format.make(latest, in: snapshot, report: report) }
+            return [try Package.write(snapshot, report: report)]
         }
     }
     func sendMaterial(_ file: Material) {
         guard loaded, let item = self.file(file.id) else { return }
+        prepareFiles("正在准备资料", mode: .bytes) { report in
+            [try Package.write(Library(), material: item, report: report)]
+        }
+    }
+
+    // Only one active share can be presented. Source files stay pinned until
+    // the snapshot is copied. The resulting independent files belong to the
+    // activity controller or to the Photos transaction.
+    private func prepareFiles(
+        _ title: String, mode: FileActivity.Mode, album: Bool = false, printNow: Bool = false,
+        produce: @escaping @Sendable (Package.Report) throws -> [URL]
+    ) {
+        guard fileActivity == nil else {
+            error = "正在处理另一份文件，请等它完成或点取消。"
+            return
+        }
+        let job = FileActivity(title, mode: mode)
+        let report = job.reporter()
+        fileActivity = job
+        exports += 1
         Task {
+            defer {
+                exports -= 1
+                fileActivity = nil
+            }
             do {
-                let url = try await Task.detached(priority: .userInitiated) {
-                    try Package.write(Library(), material: item)
+                let urls = try await Task.detached(priority: .userInitiated) {
+                    try produce(report)
                 }.value
-                presentShare([url], temporary: true)
+                var handedOff = false
+                defer { if !handedOff { Disk.cleanupTemporary(urls) } }
+                try job.seal()
+                if printNow, let url = urls.first {
+                    handedOff = true
+                    printDocument(url, temporary: true)
+                } else if album {
+                    try await PHPhotoLibrary.shared().performChanges {
+                        for url in urls { PHAssetChangeRequest.creationRequestForAssetFromImage(atFileURL: url) }
+                    }
+                } else {
+                    handedOff = true
+                    presentShare(urls, temporary: true)
+                }
+            } catch is CancellationError {
+                // A cancelled snapshot never reaches the system share sheet.
             } catch { self.error = error.localizedDescription }
         }
     }
@@ -151,20 +186,66 @@ extension Store {
             intake.showReceipt(store: self)
         }
     }
-    func receive(_ url: URL, backup: Bool) async throws {
-        guard loaded else { throw Failure.corrupt }
-        let value = try await Task.detached { try Package.read(url, backup: backup) }.value
-        if backup {
-            try install(value)
-            notify()
-        } else {
-            library.files.insert(contentsOf: value.files, at: 0)
-            library.books.insert(contentsOf: value.books, at: 0)
+    func receiveBook(_ url: URL, report: @escaping @Sendable (Int64, Int64) throws -> Void) async throws -> TransferReceipt {
+        guard loaded, fileActivity?.mode != .restore else { throw Failure.corrupt }
+        let value = try await Task.detached(priority: .userInitiated) {
+            try ProviderAccess.read(url) { try Package.read($0, backup: false, report: report) }
+        }.value
+        library.files.insert(contentsOf: value.files, at: 0)
+        library.books.insert(contentsOf: value.books, at: 0)
+        flush()
+        guard lastSaveOK else { throw FileIssue.unsaved }
+        let receipt = TransferReceipt(book: value.books.first, material: value.files.first)
+        received = receipt
+        return receipt
+    }
+
+    enum FileIssue: String, LocalizedError {
+        case busy = "请等待当前的资料读写完成，退出书写页后再恢复。"
+        case changed = "恢复期间本机有新内容，已保留当前资料，请确认后重试。"
+        case unsaved = "未能保存到本机，请检查可用空间后重试。"
+        var errorDescription: String? { rawValue }
+    }
+
+    func restoreLibrary(from source: ScopedInput) async throws {
+        guard loaded, writingID == nil, exports == 0, fileActivity == nil, !intake.busy else {
+            throw FileIssue.busy
         }
         flush()
-        if !backup && error == nil {
-            received = TransferReceipt(book: value.books.first, material: value.files.first)
+        guard lastSaveOK else { throw FileIssue.unsaved }
+        let start = revision
+        let job = FileActivity("正在校验并恢复备份", mode: .restore)
+        let report = job.reporter()
+        let progress = job.progress
+        fileActivity = job
+        defer {
+            fileActivity = nil
+            deliverDeferredFiles()
         }
+        let value = try await Task.detached(priority: .userInitiated) {
+            try withExtendedLifetime(source) {
+                try ProviderAccess.read(source.url, cancelling: progress) {
+                    try Package.read($0, backup: true, report: report)
+                }
+            }
+        }.value
+        // Package.read always assigns fresh storage names, including on a
+        // full restore. Only these new files are ours to remove on failure.
+        do {
+            try job.seal()
+            guard revision == start, writingID == nil, !intake.busy, exports == 0 else {
+                throw FileIssue.changed
+            }
+            try install(value)
+        } catch {
+            for name in value.blobs { try? FileManager.default.removeItem(at: Disk.url(name)) }
+            throw error
+        }
+        notify()
+        intake.last = nil
+        intake.errors = []
+        intake.notice = "已恢复 \(value.books.count) 本笔记与草稿、\(value.files.count) 份资料"
+        intake.inspect(self)
     }
 }
 
@@ -172,7 +253,9 @@ struct TransferReceipt: Identifiable {
     let id = UUID()
     let book: Book?
     let material: Material?
+    var existing = false
     var message: String {
+        if existing { return "「\(book?.name ?? material?.name ?? "文件")」已收取过，可以接着使用。" }
         if let book { return "《" + book.name + "》已加入书桌，原笔记不变。" }
         if let material { return "《" + material.name + "》已加入资料库" + (material.archived ? "的旧版收藏。" : "。") }
         return "已保存副本。"

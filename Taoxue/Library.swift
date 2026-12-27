@@ -26,7 +26,7 @@ struct LibraryView: View {
     @State private var deleting: Material?
     @State private var editing: Material?
     @State private var reader: Material?
-    @State private var restore: URL?
+    @State private var restore: ScopedInput?
     @State private var filter = ""
     var insert: ((Citation) -> Void)?
     var sideReader: ((Material) -> Void)?
@@ -105,18 +105,24 @@ struct LibraryView: View {
         .fileImporter(isPresented: $restoring, allowedContentTypes: [.data]) { result in
             if case let .success(url) = result { chooseBackup(url) }
         }
-        .alert("用备份替换全部本地数据？", isPresented: Binding(get: { restore != nil }, set: { if !$0 { restore = nil } })) {
+        .alert("用备份替换全部本地数据？", isPresented: Binding(
+            get: { restore != nil }, set: { if !$0 { restore = nil } }), presenting: restore
+        ) { source in
             Button("取消", role: .cancel) {}
             Button("恢复", role: .destructive) {
-                guard let url = restore else { return }
                 Task {
-                    do { try await store.receive(url, backup: true) } catch {
+                    do {
+                        try await store.restoreLibrary(from: source)
+                        resetFilters()
+                    } catch is CancellationError {
+                        intake.notice = "已取消恢复，本机内容未替换。"
+                    } catch {
                         store.error = error.localizedDescription
                     }
                 }
             }
-        } message: {
-            Text("将替换笔记、资料、计时和设置。请先导出当前备份。")
+        } message: { source in
+            Text("「\(source.url.lastPathComponent)」将替换笔记、资料、计时和设置。请先导出当前备份。")
         }
         .onChange(of: photo) { _, item in
             Task {
@@ -249,15 +255,9 @@ struct LibraryView: View {
             intake.errors = ["请从独立资料库选择 .taobackup 备份。"]
             return
         }
-        Task {
-            let access = url.startAccessingSecurityScopedResource()
-            defer { if access { url.stopAccessingSecurityScopedResource() } }
-            do {
-                let local = try Disk.temp("导入.taobackup")
-                try await Task.detached { try FileManager.default.copyItem(at: url, to: local) }.value
-                restore = local
-            } catch { intake.errors = [error.localizedDescription] }
-        }
+        // Hold the grant only. Asking for confirmation must not make a
+        // second multi-GB copy or wait for a file provider to download it.
+        restore = ScopedInput(url)
     }
     private var header: some View {
         VStack(spacing: 12) {

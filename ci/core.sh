@@ -5,6 +5,11 @@ dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 swiftc -parse Taoxue/*.swift
 sources=(Taoxue/{ShelfIndex,PageOutput,QuartzText,TextMatch,Journal,Preferences,Word,Storage,Models,Archive,Mesh,PetMotion,Handwriting,Interaction,Workspace,Interface,Stationery,LocalFiles}.swift)
+if [[ "${1:-}" == "--replay" ]]; then
+  swiftc -O -D CORE_TEST "${sources[@]}" Tests/ShelfReplay/main.swift -o "$dir/replay"
+  "$dir/replay"
+  exit 0
+fi
 if [[ "${1:-}" == "--perf" ]]; then
   swiftc -O -D CORE_TEST "${sources[@]}" Tests/ShelfPerformance/main.swift -o "$dir/perf"
   "$dir/perf"

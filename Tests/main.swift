@@ -64,6 +64,50 @@ check(
     "备份保留设置、计时与笔记身份")
 let payload = try Data(contentsOf: Disk.url(restored.files[0].file))
 check(payload == data, "分块读写大文件")
+do {
+    var checksum = CRC32()
+    for chunk in ["", "123", "45", "", "6789"] { checksum.update(Data(chunk.utf8)) }
+    check(checksum.value == 0xCBF43926, "新旧备份使用相同的分块 CRC-32")
+    var done = [Int64]()
+    let measured = try Package.write(library) { n, total in
+        precondition(n <= total)
+        done.append(n)
+    }
+    defer { Disk.cleanupTemporary([measured]) }
+    let length = try measured.resourceValues(forKeys:[.fileSizeKey]).fileSize!
+    check(done.count >= 6 && done == done.sorted() && done.last == Int64(length), "备份进度与实际字节数一致")
+    let fm = FileManager.default
+    let folder = measured.deletingLastPathComponent().deletingLastPathComponent()
+    func entries(_ root: URL) throws -> Set<String> {
+        try Set(fm.contentsOfDirectory(atPath: root.path))
+    }
+    let before = try entries(Disk.root)
+    let files = try entries(folder)
+    do {
+        _ = try Package.read(measured, backup:true) { n, total in
+            if n > 1_000_000 && n < total { throw CancellationError() }
+        }
+        preconditionFailure()
+    } catch is CancellationError {
+        check(try entries(Disk.root) == before,"取消恢复后删除本次分块，原件保留")
+    }
+    do {
+        _ = try Package.write(library) { n, total in
+            if n > 1_000_000 && n < total { throw CancellationError() }
+        }
+        preconditionFailure()
+    } catch is CancellationError {
+        check(try entries(folder) == files,"取消导出后移除临时大文件")
+    }
+    do {
+        _ = try Package.read(measured, backup:true) { n,total in
+            if n == total { throw CancellationError() }
+        }
+        preconditionFailure()
+    } catch is CancellationError {
+        check(try entries(Disk.root) == before,"最后一块写完时取消也不会替换原数据")
+    }
+}
 let note = try Package.write(library, book: b)
 defer { try? FileManager.default.removeItem(at: note.deletingLastPathComponent()) }
 let copy = try Package.read(note, backup: false)
@@ -1150,6 +1194,15 @@ do {
         && other.correction(from:original) == nil && incomplete.correction(from:original) == nil,
         "原有文字正确、字体不同或缺少字形证据时保留默认输出")
     check(QuartzFont(name:name,glyphs:[33:3],unicode:Data("/CMapType 2 def\n1 beginbfchar\n<21><oops>\nendbfchar\n".utf8)) == nil, "不使用损坏的字符映射")
+    var withPunctuation = QuartzFont(name:name,glyphs:[33:11,34:22,35:33],unicode:table)!
+    let reshuffled = QuartzFont(name:name,glyphs:[33:22,34:33,35:11],unicode:table)!
+    check(reshuffled.correction(from:withPunctuation) == nil, "不猜测缺失的中文标点")
+    withPunctuation.supplement(code:35,text:0xFF0C)
+    let punctuation = reshuffled.correction(from:withPunctuation)!
+    let result = QuartzFont(name:name,glyphs:reshuffled.glyphs,unicode:punctuation)!
+    check(result.values == [33:"7531",34:"FF0C",35:"4ECE"], "按单字 ActualText 补足标点并重排正文")
+    withPunctuation.supplement(code:35,text:0xFF1F)
+    check(reshuffled.correction(from:withPunctuation) == nil, "冲突的标点来源不写入导出文件")
     let codes = Dictionary(uniqueKeysWithValues: (0...255).map { ($0,"4E00") })
     let all = QuartzFont(name:name,glyphs:[0:22],unicode:QuartzFont.cmap(codes))
     check(all?.values == codes, "完整 256 字符映射按 PDF 规范分组")

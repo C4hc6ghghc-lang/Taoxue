@@ -29,71 +29,111 @@ struct StudySearch: View {
     }
 }
 
-struct ShelfHero: View {
+/// The whole card accepts a tap, while native horizontal paging selects a
+/// different notebook without loading an editor or changing its reading point.
+struct RecentDesk: View {
+    let books: [Book]
+    let wide: Bool
+    let draft: Bool
+    let create: () -> Void
+    @State private var selection: UUID?
+    @Environment(\.palette) private var colors
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 27, style: .continuous)
+        Group {
+            if books.count <= 1 {
+                ShelfHero(book: books.first, wide: wide, draft: draft, current: true, create: create)
+            } else {
+                ScrollView(.horizontal) {
+                    LazyHStack(spacing: 0) {
+                        ForEach(books) { book in
+                            ShelfHero(
+                                book: book, wide: wide, draft: draft,
+                                current: (selection ?? books.first?.id) == book.id, create: create
+                            ).containerRelativeFrame(.horizontal).scrollTransition(
+                                .interactive, axis: .horizontal
+                            ) { card, phase in
+                                card.opacity(reduce || phase.isIdentity ? 1 : 0.30).scaleEffect(
+                                    reduce || phase.isIdentity ? 1 : 0.95)
+                            }.id(book.id)
+                        }
+                    }.scrollTargetLayout()
+                }.scrollTargetBehavior(.paging).scrollIndicators(.hidden).scrollPosition(id: $selection)
+                    .overlay(alignment: .bottomLeading) { position }.onChange(
+                        of: books.first?.id, initial: true
+                    ) { _, first in selection = first }
+            }
+        }.frame(height: wide ? 194 : 170).background { Horizon(palette: colors) }.clipShape(shape).overlay {
+            shape.strokeBorder(.white.opacity(0.47), lineWidth: 1).allowsHitTesting(false)
+        }.shadow(color: colors.ink.opacity(0.075), radius: 12, y: 6)
+    }
+
+    private var position: some View {
+        HStack(spacing: 4) {
+            ForEach(books) { item in
+                let picked = item.id == (selection ?? books.first?.id)
+                Capsule().fill(colors.accent.opacity(picked ? 0.9 : 0.20)).frame(
+                    width: picked ? 16 : 5, height: 5)
+            }
+        }.animation(reduce ? nil : .snappy(duration: 0.24), value: selection).padding(
+            .leading, wide ? 26 : 20
+        ).padding(.bottom, 15).allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
+private struct ShelfHero: View {
     @EnvironmentObject private var store: Store
     @Environment(\.palette) private var colors
     let book: Book?
     let wide: Bool
     let draft: Bool
+    let current: Bool
     let create: () -> Void
-
     var body: some View {
         Button {
             if let book { store.resume(book) } else { create() }
         } label: {
-            HStack(spacing: wide ? 24 : 15) {
-                preview
-                VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: wide ? 34 : 15) {
+                VStack(alignment: .leading, spacing: 9) {
                     HStack(spacing: 6) {
                         Image(systemName: book == nil ? "pencil.tip" : "clock")
                         Text(book == nil ? "开始书写" : "接着写")
-                    }.font(.subheadline.weight(.medium)).foregroundStyle(colors.accent)
+                        Image(systemName: "chevron.right").font(.caption2.bold())
+                    }.font(.subheadline.weight(.semibold)).foregroundStyle(colors.accent)
                     Text(book?.displayTitle ?? (draft ? "新建草稿纸" : "新建笔记本")).font(
-                        wide ? .title2.bold() : .title3.bold()
-                    ).foregroundStyle(colors.ink).lineLimit(2).minimumScaleFactor(0.82).truncationMode(
-                        .middle)
+                        wide ? .title.bold() : .title2.bold()
+                    ).lineLimit(2).minimumScaleFactor(0.72).truncationMode(.middle)
                     if let book {
                         let page = book.pages[book.current]
-                        HStack(spacing: 5) {
+                        HStack(spacing: 6) {
                             Text("第 \(String(book.current + 1)) / \(String(book.pages.count)) 页")
                             if page.star { Image(systemName: "bookmark.fill").accessibilityLabel("有书签") }
                             if page.memo?.hasContent == true {
                                 Image(systemName: "note.text").accessibilityLabel("有本页笔记")
                             }
-                        }.font(.footnote.monospacedDigit()).foregroundStyle(colors.ink.opacity(0.7))
-                            .lineLimit(1).minimumScaleFactor(0.8)
+                        }.font(.subheadline.monospacedDigit()).foregroundStyle(colors.ink.opacity(0.72))
+                            .lineLimit(1).minimumScaleFactor(0.73)
                         if book.pages.count > 1 {
-                            PageProgress(index: book.current, count: book.pages.count).frame(maxWidth: 212)
+                            PageProgress(index: book.current, count: book.pages.count).frame(
+                                maxWidth: wide ? 174 : 105)
                         }
                     } else {
-                        Text("选择纸张和尺寸").font(.footnote).foregroundStyle(colors.ink.opacity(0.66))
+                        Text("选择纸张和尺寸").font(.footnote).foregroundStyle(colors.ink.opacity(0.68))
                     }
-                }.multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: book == nil ? "plus" : "arrow.up.right").font(
-                    .system(size: 16, weight: .semibold)
-                ).frame(width: 38, height: 38).foregroundStyle(colors.contrast).background(
-                    colors.accent, in: Circle())
-            }.padding(.horizontal, wide ? 24 : 16).padding(.vertical, 16).frame(
-                maxWidth: .infinity, minHeight: wide ? 178 : 148
-            ).background {
-                ZStack {
-                    LinearGradient(
-                        colors: [colors.accent.opacity(colors.tone == nil ? 0.055 : 0.115), .clear],
-                        startPoint: .topLeading, endPoint: .bottomTrailing)
-                    Contours().stroke(colors.accent.opacity(0.135), lineWidth: 0.55).mask(
-                        LinearGradient(
-                            colors: [.clear, .clear, .black], startPoint: .leading, endPoint: .trailing))
-                }.allowsHitTesting(false)
-            }.clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous)).surfaceFinish(
-                radius: 24, interactive: true
+                }.foregroundStyle(colors.ink).padding(.bottom, 10).multilineTextAlignment(.leading).frame(
+                    maxWidth: .infinity, alignment: .leading)
+                preview
+            }.padding(.leading, wide ? 26 : 20).padding(.trailing, wide ? 38 : 27).frame(
+                maxWidth: .infinity, maxHeight: .infinity
             ).contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityIdentifier("desk.resume")
+        }.buttonStyle(ShelfPress()).accessibilityIdentifier("desk.resume").accessibilityHint(
+            "轻点打开，左右滑动可切换最近的本子")
     }
-
     private var preview: some View {
-        let height: CGFloat = wide ? 124 : 93
+        let height: CGFloat = wide ? 126 : 100
         return ZStack {
-            if let book, store.writingID == nil, store.tab == .desk {
+            if let book, current, store.writingID == nil, store.tab == .desk {
                 SheetPreview(sheet: book.pages[book.current], height: height)
             } else if let book {
                 NotebookMark(book: book, height: height)
@@ -102,9 +142,20 @@ struct ShelfHero: View {
             }
         }.background {
             RoundedRectangle(cornerRadius: 5).fill(.white).shadow(
-                color: .black.opacity(0.13), radius: 4, y: 2
-            ).rotationEffect(.degrees(8)).offset(x: 1, y: 1)
-        }.rotationEffect(.degrees(-5)).accessibilityHidden(true)
+                color: .black.opacity(0.12), radius: 4, y: 2
+            ).rotationEffect(.degrees(-11)).offset(x: -6, y: 0)
+        }.rotationEffect(.degrees(6)).shadow(color: colors.ink.opacity(0.22), radius: 10, y: 8).frame(
+            width: wide ? 121 : 92
+        ).accessibilityHidden(true)
+    }
+}
+
+struct ShelfPress: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.scaleEffect(!reduce && configuration.isPressed ? 0.975 : 1).opacity(
+            configuration.isPressed ? 0.82 : 1
+        ).animation(reduce ? nil : .snappy(duration: 0.22), value: configuration.isPressed)
     }
 }
 

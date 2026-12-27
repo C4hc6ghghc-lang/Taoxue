@@ -145,6 +145,7 @@ struct Home: View {
                 }
             }
         }
+        .modifier(TransferLayer(store: store))
         .fullScreenCover(isPresented: store.editorPresented) {
             WritingSession()
         }
@@ -154,18 +155,7 @@ struct Home: View {
             Text(store.error ?? "")
         }
         .onOpenURL { url in store.openFromSystem(url) }
-        .alert(item: $store.received) { receipt in
-            if let book = receipt.book {
-                return Alert(
-                    title: Text("已收到笔记"), message: Text(receipt.message),
-                    primaryButton: .default(Text("打开笔记")) { store.resume(book) },
-                    secondaryButton: .cancel(Text("稍后")))
-            }
-            return Alert(
-                title: Text("已收到资料"), message: Text(receipt.message),
-                primaryButton: .default(Text("去资料库")) { store.tab = .library },
-                secondaryButton: .cancel(Text("稍后")))
-        }
+        .modifier(ReceiveAlert(store: store, writing: false))
         .onChange(of: phase) { _, new in
             if new == .active {
                 store.tick()
@@ -204,6 +194,10 @@ struct Home: View {
                     let volume = store.library.books.first(where: { $0.pages.count == 1216 })!
                     store.resume(volume)
                 }
+                if args.contains("-deskSea") { store.library.preferences.look.tone = .sea }
+                if args.contains("-deskPine") { store.library.preferences.look.tone = .pine }
+                if args.contains("-deskIris") { store.library.preferences.look.tone = .iris }
+                if args.contains("-auditBackup") { try! await store.exerciseBackup() }
                 if args.contains("-checkShare") { await store.checkShare() }
                 if args.contains("-checkPicker") { await store.checkPicker() }
                 if args.contains("-checkLibrary") { await store.verifyIntakeAndExport() }

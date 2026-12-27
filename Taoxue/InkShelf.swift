@@ -39,7 +39,7 @@ struct QuickInkShelf: View {
             ForEach(available) { item in
                 let selected = item.rgb == tools.color
                 Button { apply(item.rgb) } label: {
-                    Circle().fill(item.value).frame(width: 22, height: 22)
+                    Circle().fill(item.value.gradient).frame(width: 23, height: 23)
                         .overlay(Circle().stroke(.black.opacity(0.10),lineWidth:0.7))
                         .padding(4).overlay(Circle().stroke(selected ? item.value : .clear,lineWidth:2))
                         .frame(width: width < 360 ? 36 : 42, height:44).contentShape(Rectangle())

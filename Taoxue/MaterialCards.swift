@@ -29,8 +29,8 @@ struct MaterialCard: View {
                             LinearGradient(
                                 colors: [colors.ink.opacity(0.025), colors.ink.opacity(0.075)],
                                 startPoint: .top, endPoint: .bottom))
-                        FileCover(file: file, height: 126).shadow(
-                            color: colors.ink.opacity(0.08), radius: 5, y: 4)
+                        ShelfVolume(file: file, marked: progress != nil).scaleEffect(selected ? 1.04 : 1)
+                            .offset(y: selected ? -3 : 0)
                         if file.warning != nil {
                             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.orange)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
@@ -51,7 +51,7 @@ struct MaterialCard: View {
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading).multilineTextAlignment(.leading)
                     .contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityLabel("读原件，\(file.name)，\(file.fileDetails)")
+            }.buttonStyle(ShelfPress()).accessibilityLabel("读原件，\(file.name)，\(file.fileDetails)")
             HStack(spacing: 3) {
                 if file.hasPages {
                     Button(action: write) {
@@ -92,5 +92,29 @@ struct MaterialRow: Identifiable {
         stride(from: 0, to: entries.count, by: columns).map { start in
             MaterialRow(items: Array(entries[start..<min(start + columns, entries.count)]))
         }
+    }
+}
+
+private struct ShelfVolume: View {
+    let file: Material
+    let marked: Bool
+    @Environment(\.palette) private var colors
+    var body: some View {
+        let edge = RoundedRectangle(cornerRadius: 4, style: .continuous)
+        ZStack(alignment: .topTrailing) {
+            edge.fill(.white).frame(width: 93, height: 126).overlay {
+                edge.strokeBorder(colors.ink.opacity(0.09), lineWidth: 0.6)
+            }.offset(x: 3, y: 3)
+            FileCover(file: file, height: 126).overlay(alignment: .leading) {
+                LinearGradient(
+                    colors: [.black.opacity(0.12), .white.opacity(0.30), .black.opacity(0.06), .clear],
+                    startPoint: .leading, endPoint: .trailing
+                ).frame(width: 6)
+            }.clipShape(edge)
+            if marked {
+                Image(systemName: "bookmark.fill").font(.system(size: 17)).foregroundStyle(colors.accent)
+                    .shadow(color: .black.opacity(0.15), radius: 1, y: 1).offset(x: -9, y: -3)
+            }
+        }.shadow(color: colors.ink.opacity(0.15), radius: 6, x: 1, y: 5).accessibilityHidden(true)
     }
 }

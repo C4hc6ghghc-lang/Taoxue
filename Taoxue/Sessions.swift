@@ -22,13 +22,14 @@ struct WritingSession: View {
             } else {
                 ProgressView()
             }
-        }.interactiveDismissDisabled().alert(
-            "涛学", isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })
-        ) {
-            Button("知道了") { store.error = nil }
-        } message: {
-            Text(store.error ?? "")
-        }
+        }.modifier(TransferLayer(store: store)).modifier(ReceiveAlert(store: store, writing: true))
+            .interactiveDismissDisabled().alert(
+                "涛学", isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })
+            ) {
+                Button("知道了") { store.error = nil }
+            } message: {
+                Text(store.error ?? "")
+            }
     }
 }
 
@@ -109,6 +110,31 @@ struct BookSwitcher: View {
                 }.buttonStyle(.plain)
                 Divider()
             }
+        }
+    }
+}
+
+// Present on the visible surface, including when a share wakes the editor.
+struct ReceiveAlert: ViewModifier {
+    @ObservedObject var store: Store
+    let writing: Bool
+    func body(content: Content) -> some View {
+        let activeReceipt = Binding<TransferReceipt?>(
+            get: { (store.writingID != nil) == writing ? store.received : nil },
+            set: { replacement in if (store.writingID != nil) == writing { store.received = replacement } })
+        return content.alert(item: activeReceipt) { receipt in
+            if let book = receipt.book {
+                return Alert(
+                    title: Text("已收到笔记"), message: Text(receipt.message),
+                    primaryButton: .default(Text("打开笔记")) { store.resume(book) },
+                    secondaryButton: .cancel(Text("稍后")))
+            }
+            return Alert(
+                title: Text("已收到资料"), message: Text(receipt.message),
+                primaryButton: .default(Text("去资料库")) {
+                    if writing { store.editorPresented.wrappedValue = false }
+                    if store.writingID == nil { store.tab = .library }
+                }, secondaryButton: .cancel(Text("稍后")))
         }
     }
 }

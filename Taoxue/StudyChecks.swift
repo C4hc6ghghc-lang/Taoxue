@@ -87,8 +87,12 @@
                 for sample in [original, extras, wideDoc] {
                     let page = sample.page(at: i == 0 ? 0 : sample.pageCount - 1)!
                     let line = TextExcerpt.join(page.string ?? "")
+                    let searchable = line.precomposedStringWithCompatibilityMapping.filter {
+                        !$0.isWhitespace
+                    }
                     precondition(
-                        line.contains(titles[i]),
+                        searchable.contains(titles[i]) && searchable.contains("先找出导函数图像与横轴的交点,再分区间判断符号。")
+                            && searchable.contains("若导数在零点两侧不变号,结论有何不同?"),
                         "exported Chinese text no longer matches: \(line.prefix(130))")
                 }
             }
@@ -168,6 +172,49 @@
                 try! Data("OK".utf8).write(
                     to: FileManager.default.temporaryDirectory.appendingPathComponent("switch-verified"))
             }
+        }
+    }
+#endif
+
+#if DEBUG && targetEnvironment(simulator)
+    extension Store {
+        // Runs last, after all captures, in a disposable simulator only.
+        @MainActor func exerciseBackup() async throws {
+            flush()
+            let original = library
+            let bytes = original.files.compactMap(\.byteCount).reduce(Int64(0), +)
+            precondition(bytes >= 315_200_000)
+            let job = FileActivity("正在备份全部资料", mode: .bytes)
+            let report = job.reporter()
+            fileActivity = job
+            let output = try await Task.detached { try Package.write(original, report: report) }.value
+            defer { Disk.cleanupTemporary([output]) }
+            precondition(job.progress.completedUnitCount == job.progress.totalUnitCount)
+            try job.seal()
+            fileActivity = nil
+            let before = original.books.count
+            let sample = Book(name: "跨设备笔记", pages: [Leaf(title: "导数与极值")])
+            let temp = try Package.write(Library(books: [sample]), book: sample)
+            defer { Disk.cleanupTemporary([temp]) }
+            let file = intake.inbox.appendingPathComponent("跨设备笔记.taoxue")
+            try FileManager.default.createDirectory(at: intake.inbox, withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: temp, to: file)
+            defer { try? FileManager.default.removeItem(at: file) }
+            await intake.collect([file], store: self)
+            precondition(library.books.count == before + 1 && library.books.first?.name == sample.name)
+            received = nil
+            await intake.collect([intake.folder], store: self)
+            precondition(library.books.count == before + 1)
+            try await restoreLibrary(from: ScopedInput(output))
+            precondition(library.books.map(\.id) == original.books.map(\.id))
+            let restored = try Disk.load()
+            let large = restored.files.first { ($0.byteCount ?? 0) >= 315_200_000 }!
+            precondition(PDFDocument(url: Disk.url(large.preview))?.pageCount == 2)
+            let volume = restored.books.first { $0.pages.count == 1216 }!
+            precondition(volume.pages[155].memo?.hasContent == true)
+            precondition(restored.files.map(\.id) == original.files.map(\.id))
+            try Data("OK".utf8).write(
+                to: FileManager.default.temporaryDirectory.appendingPathComponent("backup-verified"))
         }
     }
 #endif

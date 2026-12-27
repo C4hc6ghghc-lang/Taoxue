@@ -24,7 +24,7 @@ import UIKit
         })
     }
     func resume(_ book: Book) {
-        guard ready, library.books.contains(where: { $0.id == book.id }) else { return }
+        guard ready, fileActivity?.mode != .restore, library.books.contains(where: { $0.id == book.id }) else { return }
         if writingID != nil {
             flush()
             guard lastSaveOK else { return }
@@ -36,6 +36,8 @@ import UIKit
     let intake = Intake()
     private(set) var lastSaveOK = true
     @Published var received: TransferReceipt?
+    @Published var fileActivity: FileActivity?
+    var revision: UInt64 { generation }
     @Published var bubble = ""
     @Published var hearts = false
     private var task: Task<Void, Never>?
@@ -43,7 +45,7 @@ import UIKit
     @Published private(set) var starting = true
     private var opening = false
     private var ready = false
-    private var inboxDuringLaunch = [ScopedInput]()
+    private var deferredFiles = [ScopedInput]()
     private var base: ShelfBase?
     let saveFeedback = SaveFeedback()
     private var dirty = false
@@ -68,20 +70,24 @@ import UIKit
             intake.prepareFolder()
             ready = true
             starting = false
-            let deferred = inboxDuringLaunch
-            inboxDuringLaunch = []
-            withExtendedLifetime(deferred) { for input in deferred { importCopy(input.url) } }
+            deliverDeferredFiles()
         } catch {
             starting = false
             self.error = error.localizedDescription
         }
     }
 
+    func deliverDeferredFiles() {
+        guard ready, fileActivity?.mode != .restore else { return }
+        let batch = deferredFiles
+        deferredFiles.removeAll()
+        withExtendedLifetime(batch) { for input in batch { importCopy(input.url) } }
+    }
     func openFromSystem(_ url: URL) {
-        if starting {
-            // The system may call onOpenURL before even the first scene task.
-            // Keep the scoped grant alive until Intake has made its own claim.
-            inboxDuringLaunch.append(ScopedInput(url))
+        if starting || fileActivity?.mode == .restore {
+            // The incoming grant must outlive initial launch or a whole-library
+            // restore. Do not deliver a newly accepted file into the old index.
+            deferredFiles.append(ScopedInput(url))
         } else {
             importCopy(url)
         }

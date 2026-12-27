@@ -11,7 +11,7 @@ import UniformTypeIdentifiers
     @Published var last: UUID?
     @Published var working = false
     @Published private var waiting = Set<UUID>()
-    var busy: Bool { working || !waiting.isEmpty }
+    var busy: Bool { working || !waiting.isEmpty || !queue.isEmpty }
     @Published var available: [URL] = []
     private var discovery: Task<Void, Never>?
     private var delivery: Task<Void, Never>?
@@ -42,13 +42,22 @@ import UniformTypeIdentifiers
         if parent == inbox.standardizedFileURL.path { return "Inbox/" + url.lastPathComponent }
         return nil
     }
-    private func known(_ url: URL, stamps: [String: String], store: Store) -> Material? {
+    private func known(_ url: URL, stamps: [String: String], store: Store) -> TransferReceipt? {
         guard let key = localKey(url), let stamp = inboxStamp(url), let recorded = stamps[key],
-            recorded.hasPrefix(stamp + "|"), let id = UUID(uuidString: String(recorded.suffix(36))),
+            recorded.hasPrefix(stamp + "|"), let id = UUID(uuidString: String(recorded.suffix(36)))
+        else { return nil }
+        if recorded == stamp + "|note|" + id.uuidString {
+            guard let book = store.library.books.first(where: { $0.id == id && !$0.archived }) else {
+                return nil
+            }
+            return TransferReceipt(book: book, material: nil, existing: true)
+        }
+        // Preserve pre-2.0 material stamps in Documents and Documents/Inbox.
+        guard recorded == stamp + "|" + id.uuidString,
             let item = store.library.files.first(where: { $0.id == id }),
             FileManager.default.fileExists(atPath: Disk.url(item.file).path)
         else { return nil }
-        return item
+        return TransferReceipt(book: nil, material: item, existing: true)
     }
     private func isGuide(_ url: URL) -> Bool {
         localKey(url) == guide && (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) == guideContent.count
@@ -175,7 +184,10 @@ import UniformTypeIdentifiers
                     if isGuide(url) { continue }
                     let stamp = inboxStamp(url)
                     if let existing = known(url, stamps: stamps, store: store) {
-                        last = existing.id
+                        last = existing.material?.id
+                        if root == url && url.pathExtension.lowercased() == "taoxue" {
+                            store.received = existing
+                        }
                         skipped += 1
                         continue
                     }
@@ -188,8 +200,23 @@ import UniformTypeIdentifiers
                             continue
                         }
                         if ext == "taoxue" {
-                            try await store.receive(url, backup: false)
-                            if let item = store.received?.material { last = item.id }
+                            let receipt = try await store.receiveBook(url) { [weak self] done, total in
+                                guard total > 0, done == total || done % (8 << 20) < (1 << 20) else { return }
+                                Task { @MainActor in
+                                    guard let self, self.working else { return }
+                                    self.fraction = Double(done) / Double(total)
+                                }
+                            }
+                            last = receipt.material?.id
+                            if let stamp, let localName = localKey(url) {
+                                if let book = receipt.book {
+                                    stamps[localName] = stamp + "|note|" + book.id.uuidString
+                                } else if let item = receipt.material {
+                                    stamps[localName] = stamp + "|" + item.id.uuidString
+                                }
+                                UserDefaults.standard.set(stamps, forKey: key)
+                            }
+                            if input.temporary && root == url { try? FileManager.default.removeItem(at: root) }
                         } else {
                             let item = try await copy(url)
                             store.library.files.insert(item, at: 0)
@@ -237,35 +264,9 @@ import UniformTypeIdentifiers
             }
         }
         return try await Task.detached(priority: .userInitiated) {
-            // App-owned copies (including Documents/Inbox) do not need a
-            // round trip through File Provider or coordination with Files.
-            let home = NSHomeDirectory()
-            if url.path.hasPrefix(home + "/") || url.path.hasPrefix("/private" + home + "/") {
-                return try LocalFiles.stage(url, progress: report)
+            try ProviderAccess.read(url) { local in
+                try LocalFiles.stage(local, title: url.deletingPathExtension().lastPathComponent, progress: report)
             }
-            let coordinator = NSFileCoordinator(filePresenter: nil)
-            // Stop a provider which never grants a coordinated read. Once the
-            // stream starts it may take as long as needed for a large book.
-            let timeout = DispatchWorkItem { coordinator.cancel() }
-            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 45, execute: timeout)
-            defer { timeout.cancel() }
-            var issue: NSError?
-            var result: Result<Material, Error>?
-            coordinator.coordinate(readingItemAt: url, options: .withoutChanges, error: &issue) { local in
-                timeout.cancel()
-                result = Result {
-                    try LocalFiles.stage(
-                        local, title: url.deletingPathExtension().lastPathComponent, progress: report)
-                }
-            }
-            if let issue, result == nil {
-                if FileManager.default.isReadableFile(atPath: url.path) {
-                    return try LocalFiles.stage(url, progress: report)
-                }
-                throw issue
-            }
-            guard let result else { throw Failure.format }
-            return try result.get()
         }.value
     }
     func preview(_ item: Material, store: Store) async {

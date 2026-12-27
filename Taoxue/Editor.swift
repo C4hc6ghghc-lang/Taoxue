@@ -225,6 +225,7 @@ struct Editor: View {
 
     var body: some View {
         toolbarEvents
+            .onChange(of: store.received?.id) { _, id in if id != nil { checkpoint() } }
             .onChange(of: phase) { _, now in if now != .active { checkpoint() } }
             .onAppear(perform: enter)
             .onDisappear {

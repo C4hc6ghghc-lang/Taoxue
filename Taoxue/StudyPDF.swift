@@ -6,7 +6,7 @@ import UIKit
 /// only PencilKit ink and embedded photos need a bitmap. The print and share
 /// paths use the same layout so the selected range cannot diverge.
 enum StudyPDF {
-    static func write(_ book: Book, in library: Library, plan: PDFPlan, progress: (Int) -> Void = { _ in })
+    static func write(_ book: Book, in library: Library, plan: PDFPlan, progress: (Int) throws -> Void = { _ in })
         throws -> URL
     {
         guard book.pages.indices.contains(plan.indices.lowerBound),
@@ -51,7 +51,7 @@ enum StudyPDF {
                                 text, title: book.displayTitle, page: index + 1, to: context)
                         }
                     }
-                    progress(index - plan.indices.lowerBound + 1)
+                    try progress(index - plan.indices.lowerBound + 1)
                 } catch {
                     issue = error
                     break

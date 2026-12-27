@@ -196,3 +196,37 @@ struct IncomingReceipt: View {
         }
     }
 }
+
+// File providers may vend a materialized URL different from the one the user
+// selected. Hold the coordination for the entire read, including validation.
+enum ProviderAccess {
+    static func read<T>(_ url: URL, cancelling progress: Progress? = nil, _ action: (URL) throws -> T) throws -> T {
+        if progress?.isCancelled == true { throw CancellationError() }
+        let home = NSHomeDirectory()
+        if url.path.hasPrefix(home + "/") || url.path.hasPrefix("/private" + home + "/") {
+            return try action(url)
+        }
+        let coordinator = NSFileCoordinator(filePresenter: nil)
+        progress?.cancellationHandler = { coordinator.cancel() }
+        // Limit only the wait for a provider, not the duration of the copy.
+        let timeout = DispatchWorkItem { coordinator.cancel() }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 45, execute: timeout)
+        defer {
+            timeout.cancel()
+            progress?.cancellationHandler = nil
+        }
+        var issue: NSError?
+        var result: Result<T, Error>?
+        coordinator.coordinate(readingItemAt: url, options: .withoutChanges, error: &issue) { local in
+            timeout.cancel()
+            result = Result { try action(local) }
+        }
+        if let result { return try result.get() }
+        if progress?.isCancelled == true { throw CancellationError() }
+        if let issue {
+            if FileManager.default.isReadableFile(atPath: url.path) { return try action(url) }
+            throw issue
+        }
+        throw Failure.format
+    }
+}

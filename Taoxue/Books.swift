@@ -13,6 +13,8 @@ struct BookShelf: View {
     @State private var editing: Book?
     @State private var created: Book?
     @State private var draft = true
+    @Namespace private var tabs
+    @Environment(\.accessibilityReduceMotion) private var still
     @State private var finding = false
     @State private var search = ""
     @State private var subject: Subject?
@@ -574,11 +576,11 @@ extension BookShelf {
                     } else if !archived {
                         if wide {
                             HStack(spacing: 16) {
-                                ShelfHero(book: recent.first, wide: true, draft: draft, create: newBook)
+                                RecentDesk(books: recent, wide: true, draft: draft, create: newBook)
                                 deskShortcuts(wide: true).frame(width: min(space.size.width * 0.28, 267))
                             }
                         } else {
-                            ShelfHero(book: recent.first, wide: false, draft: draft, create: newBook)
+                            RecentDesk(books: recent, wide: false, draft: draft, create: newBook)
                             deskShortcuts(wide: false)
                         }
                         if recent.count > 1 { MoreRecent(books: Array(recent.dropFirst())) }
@@ -672,9 +674,9 @@ extension BookShelf {
             Text(label).font(.title3.bold()).lineLimit(1).minimumScaleFactor(0.82).foregroundStyle(
                 colors.ink.opacity(draft == value ? 1 : 0.50)
             ).frame(minHeight: 44).overlay(alignment: .bottomLeading) {
-                if draft == value { Capsule().fill(colors.accent).frame(width: 29, height: 3) }
+                if draft == value { Capsule().fill(colors.accent).frame(width: 29, height: 3).matchedGeometryEffect(id: "active", in: tabs) }
             }
-        }.buttonStyle(.plain).accessibilityAddTraits(draft == value ? .isSelected : [])
+        }.buttonStyle(.plain).animation(still ? nil : .snappy(duration: 0.24), value: draft).accessibilityAddTraits(draft == value ? .isSelected : [])
     }
 
     fileprivate func deskShortcuts(wide: Bool) -> some View {
@@ -685,7 +687,7 @@ extension BookShelf {
             shortcut(store.library.journal.active == nil ? "计时" : "计时中", "timer", wide) { timer = true }
             Divider()
             shortcut("资料库", "books.vertical", wide) { store.tab = .library }
-        }.frame(height: wide ? 178 : 54).surfaceFinish(radius: 20)
+        }.frame(height: wide ? 194 : 54).surfaceFinish(radius: 20)
     }
 
     fileprivate func shortcut(_ title: String, _ symbol: String, _ wide: Bool, perform: @escaping () -> Void)
@@ -712,24 +714,6 @@ extension BookShelf {
             ).padding(.horizontal, wide ? 18 : 2).frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityLabel(title)
-    }
-}
-
-// Static engraved curves, independent of scroll position and the display refresh rate.
-struct Contours: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        let w = rect.width
-        let h = rect.height
-        for line in 0..<25 {
-            let t = CGFloat(line) / 24
-            path.move(to: CGPoint(x: w * 0.25, y: h * (1.16 - 0.52 * t)))
-            path.addCurve(
-                to: CGPoint(x: w * 1.06, y: h * (0.68 - 0.75 * t)),
-                control1: CGPoint(x: w * 0.77, y: h * (1.42 - t * 1.65)),
-                control2: CGPoint(x: w * 0.86, y: h * (0.18 + 1.38 * t)))
-        }
-        return path
     }
 }
 

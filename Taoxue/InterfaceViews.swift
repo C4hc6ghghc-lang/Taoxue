@@ -106,6 +106,8 @@ struct InterfaceChooser: View {
 }
 
 struct HomeNavigation: View {
+    @Environment(\.accessibilityReduceMotion) private var still
+    @Namespace private var navigation
     @Environment(\.palette) private var colors
     @Binding var selection: HomeArea
     var count: Int
@@ -135,15 +137,21 @@ struct HomeNavigation: View {
                     }
                     .foregroundStyle(selected ? colors.accent : colors.symbol(area.symbol).opacity(0.78))
                     .frame(maxWidth: .infinity).frame(minHeight: vertical ? 60 : 49)
-                    .background(
-                        selected ? colors.accent.opacity(0.095) : .clear, in: RoundedRectangle(cornerRadius: 17)
-                    )
+                    .background {
+                        if selected {
+                            RoundedRectangle(cornerRadius: 17, style: .continuous)
+                                .fill(colors.accent.opacity(0.10))
+                                .overlay { RoundedRectangle(cornerRadius:17).strokeBorder(colors.bar.opacity(0.70)) }
+                                .matchedGeometryEffect(id: "nav", in: navigation)
+                        }
+                    }
                     .contentShape(Rectangle())
                 }.buttonStyle(.plain)
                     .accessibilityIdentifier("home." + String(area.rawValue))
                     .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
+        .animation(still ? nil : .snappy(duration: 0.29), value: selection)
         .padding(5).surfaceFinish(radius: 22)
         .frame(maxWidth: vertical ? 72 : 400)
     }

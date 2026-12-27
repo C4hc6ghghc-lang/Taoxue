@@ -8,6 +8,24 @@ struct QuartzFont {
     let name: String
     let glyphs: [Int: Int]
     let values: [Int: String]
+    // Quartz can omit punctuation from the map and store it in /ActualText
+    // around the single glyph on the original page. Keep that evidence apart
+    // from the copied code map used to identify the source font.
+    private(set) var actual = [Int: String]()
+    private var ambiguous = Set<Int>()
+    var hasGaps: Bool { glyphs.keys.contains { values[$0] == nil } }
+    mutating func supplement(code: Int, text: UInt16) {
+        guard values[code] == nil, glyphs[code] != nil, !ambiguous.contains(code), text >= 0x20,
+            !(0xD800...0xDFFF).contains(text), text < 0xFFFD
+        else { return }
+        let value = String(format: "%04X", Int(text))
+        if let known = actual[code], known != value {
+            actual[code] = nil
+            ambiguous.insert(code)
+        } else {
+            actual[code] = value
+        }
+    }
     var face: String { String(name.dropFirst(7)) }
 
     init?(name: String, glyphs: [Int: Int], unicode: Data) {
@@ -49,13 +67,14 @@ struct QuartzFont {
     // A patch is allowed only if the *existing* code map belongs to the same
     // source and every glyph resolves unambiguously. New text is left alone.
     func correction(from source: QuartzFont) -> Data? {
-        guard face == source.face, glyphs != source.glyphs,
+        guard face == source.face, glyphs != source.glyphs || !source.actual.isEmpty,
             values.allSatisfy({ source.values[$0.key] == $0.value })
         else { return nil }
         var original = [Int: String]()
+        var seen = Set<Int>()
         for (code, gid) in source.glyphs {
-            guard let utf = source.values[code], original[gid] == nil else { return nil }
-            original[gid] = utf
+            guard seen.insert(gid).inserted else { return nil }
+            original[gid] = source.values[code] ?? source.actual[code]
         }
         var codes = [Int: String]()
         for (index, gid) in glyphs {

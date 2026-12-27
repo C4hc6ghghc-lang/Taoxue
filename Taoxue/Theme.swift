@@ -151,6 +151,11 @@ struct AppearanceSettings: View {
 
 private struct ColorChoice: View {
     @Binding var palette: Palette
+    private func sample(_ tone: PaperTone) -> Palette {
+        var p = palette
+        p.tone = tone
+        return p.presented
+    }
     var body: some View {
         Section {
             Toggle(
@@ -168,13 +173,15 @@ private struct ColorChoice: View {
                             palette.tone = tone
                         } label: {
                             VStack(spacing: 7) {
-                                Circle().fill(accent.gradient).frame(width: 30, height: 30)
-                                    .overlay {
+                                Horizon(palette: sample(tone)).frame(height: 52)
+                                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                                    .overlay(alignment: .topLeading) {
                                         if picked {
-                                            Image(systemName: "checkmark").font(.caption.bold()).foregroundStyle(
-                                                .white)
+                                            Image(systemName: "checkmark.circle.fill")
+                                                .symbolRenderingMode(.palette).foregroundStyle(.white,accent)
+                                                .font(.headline).padding(5)
                                         }
-                                    }
+                                    }.padding(.horizontal, 5)
                                 Text(tone.rawValue).font(.subheadline.weight(.medium))
                             }
                             .foregroundStyle(accent)
