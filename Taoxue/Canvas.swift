@@ -53,9 +53,11 @@ struct Tools: Equatable {
     var trackPet = false
     var drawing = false { didSet { if trackPet && oldValue != drawing { objectWillChange.send() } } }
     var center: CGPoint { board?.centerOnPage ?? .zero }
-    func resizeInk(_ factor: CGFloat) { board?.resizeInk(factor) }
+    var writingBoard: Board? { board?.flow?.editingBoard ?? board }
+    func resizeInk(_ factor: CGFloat) { writingBoard?.resizeInk(factor) }
 }
 final class Backing: UIView {
+    var doubleMargin = false { didSet { if doubleMargin != oldValue { invalidateTiles() } } }
     var isPreview = false
     var page = Leaf()
     var files: [Material] = []
@@ -218,6 +220,17 @@ final class Backing: UIView {
     fileprivate func paint(_ c: CGContext, screen: CGFloat?, tile: PaperTile? = nil) {
         c.interpolationQuality = .high
         Render.paper(page.paper, c, screen: screen)
+        if doubleMargin {
+            c.saveGState()
+            let x = page.paper.size.width / 2
+            c.setStrokeColor(UIColor(rgb: page.paper.line).withAlphaComponent(0.55).cgColor)
+            c.setLineWidth(1.25)
+            c.setLineDash(phase: 0, lengths: [6, 4])
+            c.move(to: CGPoint(x: x, y: 0))
+            c.addLine(to: CGPoint(x: x, y: page.paper.size.height))
+            c.strokePath()
+            c.restoreGState()
+        }
         let clip = c.boundingBoxOfClipPath
         for object in page.objects where object.id != omit {
             let e = transient?.id == object.id ? (transient ?? object) : object

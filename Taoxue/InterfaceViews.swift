@@ -133,7 +133,7 @@ struct HomeNavigation: View {
                         Text(area.title).font(.caption.weight(selected ? .semibold : .regular))
                             .lineLimit(1).minimumScaleFactor(0.72)
                     }
-                    .foregroundStyle(selected ? colors.accent : colors.icon.opacity(0.70))
+                    .foregroundStyle(selected ? colors.accent : colors.symbol(area.symbol).opacity(0.78))
                     .frame(maxWidth: .infinity).frame(minHeight: vertical ? 60 : 49)
                     .background(
                         selected ? colors.accent.opacity(0.095) : .clear, in: RoundedRectangle(cornerRadius: 17)
@@ -166,12 +166,13 @@ struct BarButton: View {
         Button(action: perform) {
             VStack(spacing: 3) {
                 Image(systemName: symbol).font(.system(size: 17, weight: .medium)).frame(height: 20)
+                    .foregroundStyle(selected ? colors.contrast : colors.symbol(symbol))
                 Text(title).font(.system(size: 11, weight: .medium))
                     .lineLimit(1).minimumScaleFactor(0.75)
             }
             .foregroundStyle(selected ? colors.contrast : colors.icon)
             .padding(.horizontal, 4).frame(minWidth: 44, minHeight: 44)
-            .background(selected ? colors.accent : .clear, in: RoundedRectangle(cornerRadius: 13))
+            .modifier(GlassChoice(selected: selected, radius: 13))
             .contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityLabel(title)
             .accessibilityAddTraits(selected ? .isSelected : [])
@@ -186,10 +187,8 @@ struct InlineButton: ButtonStyle {
             .font(.subheadline.weight(.medium)).lineLimit(2).minimumScaleFactor(0.78)
             .foregroundStyle(configuration.role == .destructive ? Color.red : colors.icon)
             .padding(.horizontal, 4).frame(maxWidth: .infinity, minHeight: 44)
-            .background(
-                colors.ink.opacity(configuration.isPressed ? 0.14 : 0.045),
-                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-            )
+            .surfaceFinish(radius: 17, interactive: true)
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .contentShape(Rectangle()).opacity(enabled ? 1 : 0.38)
     }
 }

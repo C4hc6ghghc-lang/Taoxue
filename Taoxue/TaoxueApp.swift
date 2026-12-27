@@ -127,7 +127,7 @@ struct Home: View {
                                 navigation(false).padding(.horizontal, 14).padding(.vertical, 4)
                             }
                         }
-                    }.background(store.library.preferences.look.page.ignoresSafeArea())
+                    }.background(store.library.preferences.look.presented.page.ignoresSafeArea())
                 }.overlay {
                     if store.hearts && store.tab != .focus {
                         Celebration().allowsHitTesting(false)

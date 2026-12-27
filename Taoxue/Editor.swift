@@ -23,6 +23,9 @@ struct Editor: View {
     @State var draftRequest: DraftRequest?
     @State var memo: PageAddress?
     @State var noteSpace = NoteSpace()
+    @State var marginControls: UUID?
+    @State var openText = false
+    @State var expandedCommands = false
     @AppStorage("memo.dock.fraction") var noteFraction = 0.45
     @State var quietWriting = false
     @State var solo: DeskSlot?
@@ -104,7 +107,7 @@ struct Editor: View {
             }
             .sheet(item: $directory) { slot in
                 if let binding = bindingFor(slot) {
-                    Contents(book: binding, notesOnly: notesOnly) { address in memo = address }
+                    Contents(book: binding, notesOnly: notesOnly) { address in openSavedNote(address) }
                 }
             }
             .sheet(item: $typing) { item in
@@ -154,6 +157,7 @@ struct Editor: View {
             .onChange(of: tools.pencilOnly) { _, v in if tablet { pencilOnlyOnPad = v } }
             .onChange(of: leaf.id) { _, next in
                 if let memo, memo.bookID == book.id && memo.id != next { self.memo = nil }
+                if marginControls != next { marginControls = nil }
             }
             .onChange(of: memo?.id) { _, _ in
                 noteSpace = NoteSpace()
@@ -161,12 +165,21 @@ struct Editor: View {
             }
             .onChange(of: style) { _, _ in
                 quietWriting = false
+                marginControls = nil
                 solo = nil
                 tray.close()
                 startWidth = nil
                 checkpoint()
             }
-            .onChange(of: active) { _, slot in tray.focusChanged(to: slot) }
+            .onChange(of: active) { _, slot in
+                tray.focusChanged(to: slot)
+                if slot != .main { marginControls = nil }
+            }
+            .onChange(of: tray.category) { _, category in
+                expandedCommands = false
+                if category != nil { marginControls = nil }
+            }
+            .onChange(of: quietWriting) { _, quiet in if quiet { marginControls = nil } }
             .onChange(of: phase) { _, now in if now != .active { checkpoint() } }
             .onAppear(perform: enter)
             .onDisappear {
@@ -198,7 +211,8 @@ struct Editor: View {
                             let available = dock ? CGSize(width: area.size.width, height: reserved) : area.size
                             PageNotePanel(
                                 address: memo, initialTools: tools, available: available,
-                                totalHeight: area.size.height, space: $noteSpace, savedFraction: $noteFraction
+                                totalHeight: area.size.height, space: $noteSpace, savedFraction: $noteFraction,
+                                startText: openText, attach: memo.bookID == book.id ? { joinMargin() } : nil
                             ) {
                                 self.memo = nil
                             }.id(memo.id)
@@ -254,7 +268,11 @@ struct Editor: View {
         let owner = linkFor(slot)
         owner.board?.finishText()
         owner.selected = nil
-        if let flow = owner.board?.flow { flow.jump(target) } else { binding.wrappedValue.current = target }
+        if let flow = owner.board?.flow, !flow.singlePage {
+            flow.jump(target)
+        } else {
+            binding.wrappedValue.current = target
+        }
     }
     func editSheet(_ slot: DeskSlot) {
         activate(slot)
@@ -282,15 +300,82 @@ struct Editor: View {
         holder.wrappedValue.pages[index] = holder.wrappedValue.pages[index].cleared
         store.flush()
     }
+    var attached: Bool { leaf.memo?.visibleJoin != nil }
+    var changingMargin: Bool { marginControls == leaf.id && attached }
     func toggleNote() {
         if solo != nil && solo != .main { solo = nil }
         tray.close()
-        let target = PageAddress(book)
-        if memo?.id == target.id {
+        if memo != nil {
             memo = nil
+        } else if changingMargin {
+            foldMargin()
+        } else if style == .classic && !attached {
+            openDock()
         } else {
-            recordPositions()
-            memo = target
+            joinMargin()
+        }
+    }
+    func joinMargin(_ width: MarginWidth? = nil, left: Bool? = nil) {
+        tray.close()
+        activate(.main)
+        if solo != nil && solo != .main { solo = nil }
+        link.board?.finishText()
+        let page = leaf
+        var note = page.memo ?? PageMemo()
+        let old = note.join
+        let measure = width ?? old?.width ?? .half
+        let side = left ?? old?.left ?? false
+        let live = link.board?.flow?.visibleMargins.values.first(where: { $0.backdrop.page.id == note.id })
+        let oldSize = note.sheet.paper.size
+        let savedBox = note.ink == nil ? CGRect.null : CGRect(origin: .zero, size: oldSize)
+        let ink = live?.ink.drawing.bounds ?? store.pendingInk(note.id)?.bounds ?? savedBox
+        if let old, old.valid, old.width == measure, !old.folded {
+            note.join?.left = side
+        } else {
+            note.join = NoteJoin(page.paper.size, width: measure, left: side, preserving: ink)
+        }
+        if page.memo != note {
+            book.pages[book.current].memo = note
+            book.readingPoint = nil
+        } else {
+            link.board?.flow?.fitWidth()
+        }
+        memo = nil
+        marginControls = page.id
+        if !tools.mode.canWrite && tools.mode != .eraser { choose(lastWriter) }
+    }
+    func foldMargin() {
+        marginControls = nil
+        guard attached else { return }
+        let address = PageAddress(book)
+        link.board?.flow?.visibleMargins.values.forEach { $0.cancelCleanup() }
+        book.pages[book.current].memo?.join?.folded = true
+        book.readingPoint = nil
+        store.flush()
+        if let note = store.memo(at: address), !note.hasContent, store.lastSaveOK,
+            store.pendingInk(note.id) == nil
+        {
+            book.pages[book.current].memo = nil
+        }
+    }
+    func openDock(text: Bool = false) {
+        foldMargin()
+        tray.close()
+        recordPositions()
+        openText = text
+        memo = PageAddress(book)
+    }
+    func openSavedNote(_ address: PageAddress) {
+        if address.bookID == book.id, let n = address.resolve(in: book) {
+            book.current = n
+            if leaf.memo?.join != nil && style == .simple {
+                joinMargin()
+            } else {
+                openDock()
+            }
+        } else {
+            openText = false
+            memo = address
         }
     }
     func setColor(_ rgb: Int) {

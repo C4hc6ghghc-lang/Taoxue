@@ -28,9 +28,9 @@ struct WritingPane: View {
             open: open, edit: edit, failure: { store.error = $0.localizedDescription },
             activated: activate, pending: store.pendingInk(leaf.id))
         Group {
-            if continuous {
+            if continuous || leaf.memo?.visibleJoin != nil {
                 FlowCanvas(
-                    host: host, book: value, store: store,
+                    host: host, book: value, singlePage: !continuous, store: store,
                     select: { n in
                         guard value.pages.indices.contains(n), value.current != n else { return }
                         value.current = n

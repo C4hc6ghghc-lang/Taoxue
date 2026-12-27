@@ -10,6 +10,7 @@ extension Editor {
             } else {
                 classicBar(width: width)
             }
+            marginBar(width: width)
         }
         .photosPicker(isPresented: $photoPicker, selection: $photo, matching: .images)
     }
@@ -62,7 +63,7 @@ extension Editor {
         let modern = style == .simple
         return VStack(spacing: 2) {
             Image(systemName: symbol).font(.system(size: modern ? 17 : 16, weight: .medium)).frame(height: 19)
-                .foregroundStyle(selected ? colors.contrast : colors.icon)
+                .foregroundStyle(selected ? colors.contrast : colors.symbol(symbol))
                 .overlay(alignment: .topTrailing) {
                     if marked {
                         Circle().fill(selected ? colors.contrast : colors.accent)
@@ -76,7 +77,7 @@ extension Editor {
         }
         .frame(width: title.count >= 4 ? 54 : 44, height: 44)
         .contentShape(RoundedRectangle(cornerRadius: 15))
-        .background(selected ? colors.accent : Color.clear, in: RoundedRectangle(cornerRadius: modern ? 13 : 15))
+        .modifier(GlassChoice(selected: selected, radius: modern ? 13 : 15))
     }
     func action(
         _ title: String, _ symbol: String, selected: Bool = false, marked: Bool = false,
@@ -87,7 +88,7 @@ extension Editor {
     }
     func undo(_ redo: Bool = false) {
         tray.close()
-        activeLink.board?.undoInk(redo: redo)
+        activeLink.writingBoard?.undoInk(redo: redo)
     }
     @ViewBuilder var undoButtons: some View {
         action("撤销", "arrow.uturn.backward") { undo() }
@@ -123,7 +124,7 @@ extension Editor {
         shelf {
             action(
                 width >= 410 ? "本页笔记" : "笔记", currentHasMemo ? "note.text" : "square.and.pencil",
-                selected: memo?.id == leaf.id, marked: currentHasMemo
+                selected: memo?.id == leaf.id || changingMargin, marked: currentHasMemo || attached
             ) { toggleNote() }
             .accessibilityLabel(currentHasMemo ? "打开本页已有笔记" : "本页笔记")
             .contextMenu {

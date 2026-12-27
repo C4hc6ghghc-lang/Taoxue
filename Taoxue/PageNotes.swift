@@ -1,5 +1,6 @@
 import PencilKit
 import SwiftUI
+import UIKit
 
 extension Store {
     func memo(at address: PageAddress) -> PageMemo? {
@@ -58,10 +59,12 @@ struct PageNotePanel: View {
     @Binding var space: NoteSpace
     @Binding var savedFraction: Double
     let close: () -> Void
+    let attach: (() -> Void)?
 
     init(
         address: PageAddress, initialTools: Tools, available: CGSize, totalHeight: CGFloat,
-        space: Binding<NoteSpace>, savedFraction: Binding<Double>, close: @escaping () -> Void
+        space: Binding<NoteSpace>, savedFraction: Binding<Double>, startText: Bool, attach: (() -> Void)?,
+        close: @escaping () -> Void
     ) {
         self.totalHeight = totalHeight
         self._space = space
@@ -69,6 +72,8 @@ struct PageNotePanel: View {
         self.address = address
         self.available = available
         self.close = close
+        self.attach = attach
+        self._mode = State(initialValue: startText ? .text : .both)
         var chosen = initialTools
         if !chosen.mode.canWrite || chosen.mode == .highlight {
             chosen.mode = .pen
@@ -161,7 +166,6 @@ struct PageNotePanel: View {
 
     private enum Mode: String, Hashable { case text, both, ink }
     @State private var mode: Mode = .both
-    @State private var startRatio: CGFloat?
     private var expandButton: some View {
         Button {
             typing = false
@@ -177,29 +181,52 @@ struct PageNotePanel: View {
             }.frame(width: 44, height: 44).contentShape(Rectangle())
         }.accessibilityLabel(space.full ? "还原笔记大小" : "全屏笔记")
     }
+    private func nudge(_ delta: CGFloat) {
+        guard totalHeight > 0 else { return }
+        savedFraction = Double(
+            NoteSpace.changed(
+                start: available.height / totalHeight,
+                translation: delta, available: totalHeight))
+    }
+
     private var resizeHandle: some View {
-        Capsule().fill(colors.ink.opacity(startRatio == nil ? 0.27 : 0.72))
-            .frame(width: 54, height: 5)
-            .frame(maxWidth: .infinity).frame(height: 24).contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 2, coordinateSpace: .global)
-                    .onChanged { value in
-                        let ratio = startRatio ?? available.height / max(1, totalHeight)
-                        if startRatio == nil { startRatio = ratio }
-                        space.dragFraction = NoteSpace.changed(
-                            start: ratio, translation: value.translation.height, available: totalHeight)
-                    }.onEnded { _ in
-                        if let ratio = space.dragFraction { savedFraction = Double(ratio) }
-                        space.dragFraction = nil
-                        startRatio = nil
+        HStack(spacing: 0) {
+            if let attach {
+                Button {
+                    typing = false
+                    link.board?.cancelCleanup()
+                    store.flush()
+                    if store.lastSaveOK {
+                        closed = true
+                        attach()
                     }
-            )
-            .onTapGesture(count: 2) { savedFraction = 0.45 }
-            .accessibilityLabel("调整笔记高度，双击恢复默认")
-            .accessibilityValue("\(Int(available.height * 100 / max(1,totalHeight)))%")
-            .accessibilityAdjustableAction { step in
-                savedFraction = min(0.86, max(0.18, savedFraction + (step == .increment ? 0.08 : -0.08)))
+                } label: {
+                    Label("接纸", systemImage: "rectangle.split.2x1")
+                        .font(.footnote.weight(.medium)).frame(width: 76, height: 44)
+                }.accessibilityHint("把这份笔记接在教材旁边")
             }
+            NoteGrip(height: available.height, total: totalHeight, space: $space, fraction: $savedFraction)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .overlay {
+                    Capsule().fill(colors.ink.opacity(space.dragFraction == nil ? 0.3 : 0.72))
+                        .frame(width: 60, height: 6).allowsHitTesting(false)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("调整笔记高度，双击恢复默认")
+                .accessibilityValue("\(Int(available.height * 100 / max(1,totalHeight)))%")
+                .accessibilityAdjustableAction { step in nudge(step == .increment ? -64 : 64) }
+                .accessibilityAction { savedFraction = 0.45 }
+            Button {
+                nudge(-72)
+            } label: {
+                Image(systemName: "chevron.up").frame(width: 44, height: 44)
+            }.accessibilityLabel("加高笔记")
+            Button {
+                nudge(72)
+            } label: {
+                Image(systemName: "chevron.down").frame(width: 44, height: 44)
+            }.accessibilityLabel("缩小笔记")
+        }.buttonStyle(.plain).foregroundStyle(colors.icon).frame(height: 44)
     }
     private func switcher(wide: Bool) -> some View {
         let selection = Binding<Mode>(
@@ -249,7 +276,7 @@ struct PageNotePanel: View {
                 Button("收起") { finishNote() }
                     .font(.subheadline.weight(.semibold)).frame(minWidth: 44, minHeight: 44)
             }.buttonStyle(.plain).padding(.horizontal, wide ? 14 : 7)
-            if !roomy && showInk && available.height >= 172 { actions }
+            if !roomy && showInk && available.height >= 193 { actions }
             if !wide && showInk && available.height >= 282 && !note.text.isEmpty {
                 Button {
                     mode = .text
@@ -278,7 +305,7 @@ struct PageNotePanel: View {
             }
         }
         .frame(width: available.width, height: available.height, alignment: .top)
-        .background(colors.bar).clipped()
+        .background(colors.bar).clipped().zIndex(3)
         .onAppear {
             if !wide && !note.text.isEmpty && !hasInk { mode = .text }
         }
@@ -345,8 +372,8 @@ struct PageNotePanel: View {
                 Image(systemName: icon).font(.system(size: 15, weight: .medium)).frame(height: 19)
                 Text(title).font(.system(size: 10))
             }.frame(maxWidth: .infinity, minHeight: 42)
-                .foregroundStyle(active ? colors.contrast : colors.icon)
-                .background(active ? colors.accent : Color.clear, in: RoundedRectangle(cornerRadius: 12))
+                .foregroundStyle(active ? colors.contrast : colors.symbol(icon))
+                .modifier(GlassChoice(selected: active))
                 .contentShape(Rectangle())
         }.accessibilityAddTraits(active ? .isSelected : [])
     }
@@ -374,5 +401,56 @@ struct PageNotePanel: View {
             update: { _ in }, open: { _, _ in }, edit: { _ in },
             failure: { store.error = $0.localizedDescription },
             pending: store.pendingInk(value.id), revealNote: true)
+    }
+}
+
+// UIKit owns this hit target for the entire drag, even as the sheet moves.
+// Gesture translation is independent of the changing height of its parent.
+private struct NoteGrip: UIViewRepresentable {
+    let height: CGFloat
+    let total: CGFloat
+    @Binding var space: NoteSpace
+    @Binding var fraction: Double
+    func makeCoordinator() -> Handler { Handler(self) }
+    func makeUIView(context: Context) -> UIView {
+        let surface = UIView()
+        surface.backgroundColor = .clear
+        surface.accessibilityIdentifier = "memo.grip"
+        let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Handler.pan(_:)))
+        pan.maximumNumberOfTouches = 1
+        surface.addGestureRecognizer(pan)
+        let reset = UITapGestureRecognizer(target: context.coordinator, action: #selector(Handler.reset))
+        reset.numberOfTapsRequired = 2
+        surface.addGestureRecognizer(reset)
+        return surface
+    }
+    func updateUIView(_ uiView: UIView, context: Context) { context.coordinator.input = self }
+    @MainActor final class Handler: NSObject {
+        var input: NoteGrip
+        private var origin: CGFloat?
+        private var span: CGFloat = 1
+        init(_ input: NoteGrip) { self.input = input }
+        @objc func reset() {
+            origin = nil
+            input.space.dragFraction = nil
+            input.fraction = 0.45
+        }
+        @objc func pan(_ sender: UIPanGestureRecognizer) {
+            if sender.state == .began {
+                span = max(1, input.total)
+                origin = input.height / span
+            }
+            guard let origin else { return }
+            let y = sender.translation(in: sender.view).y
+            let value = NoteSpace.changed(start: origin, translation: y, available: span)
+            switch sender.state {
+            case .began, .changed: input.space.dragFraction = value
+            case .ended, .cancelled, .failed:
+                if sender.state == .ended { input.fraction = Double(value) }
+                input.space.dragFraction = nil
+                self.origin = nil
+            default: break
+            }
+        }
     }
 }

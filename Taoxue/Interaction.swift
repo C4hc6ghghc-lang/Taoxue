@@ -74,7 +74,8 @@ struct PageStrip {
     init(_ pages: [Leaf]) {
         tops.reserveCapacity(pages.count + 1)
         for p in pages {
-            tops.append((tops.last ?? 0) + 6 + 794 * CGFloat(p.paper.height / p.paper.width))
+            let top = tops.last ?? 0
+            tops.append(PageSpread(p, top: top).original.maxY)
         }
     }
     var height: CGFloat { tops.last ?? 0 }

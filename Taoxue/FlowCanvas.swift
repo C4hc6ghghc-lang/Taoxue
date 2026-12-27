@@ -36,7 +36,8 @@ import UIKit
 struct FlowCanvas: UIViewRepresentable {
     var host: CanvasHost
     var book: Book
-    var pages: [Leaf] { book.pages }
+    var singlePage = false
+    var pages: [Leaf] { singlePage ? [host.page] : book.pages }
     var store: Store
     var select: (Int) -> Void
     @Environment(\.palette) var palette
@@ -77,13 +78,16 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
             board.cancelCleanup()
             board.ink.delegate = nil
         }
+        for i in Array(visibleMargins.keys) { detachMargin(i) }
         model = nil
     }
     func apply(_ input: FlowCanvas) {
-        let i = input.host.index
+        let i = input.singlePage ? 0 : input.host.index
         guard input.pages.indices.contains(i) else { return }
         let old = model
-        if old == nil, let start = input.book.readingPoint, start.usable(for: input.host.page.id) {
+        if !input.singlePage, old == nil, let start = input.book.readingPoint,
+            start.usable(for: input.host.page.id)
+        {
             incoming = start
         }
         let changed =
@@ -94,7 +98,7 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
                 }
                 if shared { return false }
                 return zip(prior.pages, input.pages).contains { x, y in
-                    x.id != y.id || x.paper.size != y.paper.size
+                    x.id != y.id || x.paper.size != y.paper.size || x.memo?.visibleJoin != y.memo?.visibleJoin
                 }
             } ?? true
         model = input
@@ -104,8 +108,23 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
         if panGestureRecognizer.minimumNumberOfTouches != fingers {
             panGestureRecognizer.minimumNumberOfTouches = fingers
         }
-        if changed { strip = PageStrip(input.pages) }
+        if changed {
+            // Fitting an open, folded or resized margin must not send the reader to
+            // the beginning of a long document. Retain depth within this row.
+            if let old, old.pages.indices.contains(current), previousWidth > 0,
+                old.pages[current].id == input.pages[i].id,
+                old.pages[current].memo?.visibleJoin != input.pages[i].memo?.visibleJoin
+            {
+                let row = strip.frame(current)
+                let relative = (bounds.minY / max(0.001, zoomScale) - row.minY) / max(1, row.height)
+                incoming = ReadingPoint(
+                    page: input.pages[i].id, zoom: 1, horizontal: 0.5,
+                    top: Double(max(0, min(0.95, relative))))
+            }
+            strip = PageStrip(input.pages)
+        }
         if changed || current != i {
+            if current != i { writingMargin = nil }
             current = i
             needsJump = true
             rebuild()
@@ -135,7 +154,7 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
             top: Double((contentOffset.y / zoomScale - frame.minY) / frame.height))
     }
     func remember() {
-        if let model, let point = point() { model.store.savePoint(point, book: model.book.id) }
+        if let model, !model.singlePage, let point = point() { model.store.savePoint(point, book: model.book.id) }
     }
     func fitWidth() {
         let top = model?.book.draft == true ? strip.tops[current] : contentOffset.y / max(0.001, zoomScale)
@@ -205,26 +224,50 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
     }
     private func activate(_ n: Int) {
         guard let model, n != current, !working else { return }
+        writingMargin = nil
         current = n
         model.host.link.board?.finishText()
         model.host.link.selected = nil
         model.host.link.board = visibleBoards[n]
         model.select(n)
     }
+    func zoomMargin() {
+        guard let model, let board = visibleMargins[current], previousWidth > 0,
+            let frame = PageSpread(model.pages[current], top: strip.tops[current]).margin
+        else { return }
+        let aim = board.ink.drawing.bounds
+        let top = aim.isNull ? 0 : max(0, aim.minY - 28) * (frame.width - 6) / board.backdrop.page.paper.size.width
+        working = true
+        setZoomScale(min(maximumZoomScale, bounds.width / frame.width), animated: false)
+        insets()
+        let y = min(frame.minY + top, max(frame.minY, frame.maxY - bounds.height / zoomScale))
+        contentOffset = CGPoint(
+            x: min(max(0, contentSize.width - bounds.width), max(0, frame.minX * zoomScale)),
+            y: y * zoomScale)
+        working = false
+        refresh(configure: false)
+        remember()
+    }
     func zoomForWriting() {
         guard let model, model.pages.indices.contains(current), previousWidth > 0 else { return }
+        let spread = PageSpread(model.pages[current], top: strip.tops[current])
+        let source =
+            editingBoard === visibleMargins[current] ? (spread.margin ?? spread.original) : spread.original
+        let width = editingBoard?.backdrop.page.paper.size.width ?? model.pages[current].paper.size.width
         let target = min(
             maximumZoomScale,
             max(
                 bounds.width / strip.width * 1.75,
-                model.pages[current].paper.width / (strip.width - 6)))
+                width / max(1, source.width - 6)))
         if zoomScale >= target * 0.96 {
             fitWidth()
             return
         }
         let logicalCenter = CGPoint(x: bounds.midX / zoomScale, y: bounds.midY / zoomScale)
         let sheet = strip.frame(current)
-        let center = CGPoint(x: logicalCenter.x, y: max(sheet.minY, min(sheet.maxY, logicalCenter.y)))
+        let center = CGPoint(
+            x: spread.margin == nil ? logicalCenter.x : source.midX,
+            y: max(sheet.minY, min(sheet.maxY, logicalCenter.y)))
         working = true
         setZoomScale(target, animated: false)
         insets()
@@ -239,17 +282,82 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
         refresh(configure: false)
         remember()
     }
+    // A note is a sibling of its source, never an overlay on the question.
+    // The parent scroll view is the only authority on offset and zoom.
+    private(set) var visibleMargins = [Int: Board]()
+    private var marginLinks = [Int: CanvasLink]()
+    private weak var writingMargin: Board?
+    var editingBoard: Board? {
+        if let writingMargin, visibleMargins[current] === writingMargin { return writingMargin }
+        return visibleBoards[current]
+    }
+    var singlePage: Bool { model?.singlePage == true }
+    private func detachMargin(_ i: Int) {
+        guard let board = visibleMargins.removeValue(forKey: i) else { return }
+        if writingMargin === board { writingMargin = nil }
+        board.cancelCleanup()
+        board.ink.delegate = nil
+        board.saved = nil
+        board.removeFromSuperview()
+        marginLinks[i] = nil
+    }
+    private func syncMargin(_ i: Int, _ page: Leaf, _ input: FlowCanvas) {
+        guard let note = page.memo, let join = note.visibleJoin else {
+            detachMargin(i)
+            return
+        }
+        let sheet = note.sheet
+        if visibleMargins[i]?.backdrop.page.id != note.id { detachMargin(i) }
+        let board: Board
+        if let existing = visibleMargins[i] {
+            board = existing
+        } else {
+            let link = CanvasLink()
+            marginLinks[i] = link
+            board = Board(
+                page: sheet, link: link, failure: input.host.failure, pending: input.store.pendingInk(note.id))
+            visibleMargins[i] = board
+            board.flow = self
+            addSubview(board)
+            let address = PageAddress(input.book, at: input.singlePage ? input.host.index : i)
+            let id = note.id
+            board.activatePage = { [weak self, weak board] in
+                guard let self, let board else { return }
+                self.model?.host.activated?()
+                self.activate(i)
+                self.writingMargin = board
+            }
+            board.saved = { [weak self] drawing in
+                guard let store = self?.model?.store, store.memo(at: address)?.id == id else { return }
+                store.stageMemo(drawing, id: id, at: address)
+            }
+        }
+        board.backdrop.doubleMargin = join.width == .twice
+        board.configure(input.host.tools, page: sheet, files: [])
+        board.ink.panGestureRecognizer.isEnabled = false
+        board.ink.pinchGestureRecognizer?.isEnabled = false
+    }
+
     private func updateWindows() {
+        guard let model else { return }
         let display = max(1, window?.screen.scale ?? traitCollection.displayScale)
         let moving = isZooming || isZoomBouncing
-        for (index, board) in visibleBoards {
+        func place(_ board: Board, in frame: CGRect) {
             guard
                 let next = PaperWindow(
-                    cell: strip.frame(index), paper: board.backdrop.page.paper.size,
-                    viewport: bounds, zoom: zoomScale, display: display, previous: board.paperWindow
-                )
-            else { continue }
+                    cell: frame, paper: board.backdrop.page.paper.size, viewport: bounds, zoom: zoomScale,
+                    display: display, previous: board.paperWindow)
+            else {
+                board.isHidden = true
+                return
+            }
+            board.isHidden = false
             board.place(in: next, moving: moving)
+        }
+        for (index, board) in visibleBoards {
+            let spread = PageSpread(model.pages[index], top: strip.tops[index])
+            place(board, in: spread.original)
+            if let other = visibleMargins[index], let frame = spread.margin { place(other, in: frame) }
         }
     }
     private func refresh(configure: Bool) {
@@ -273,6 +381,7 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
             board.ink.delegate = nil
             board.removeFromSuperview()
             visibleBoards[i] = nil
+            detachMargin(i)
         }
         for i in first...last {
             if !configure && visibleBoards[i] != nil { continue }
@@ -290,9 +399,10 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
                 addSubview(board)
                 board.activatePage = { [weak self] in
                     self?.model?.host.activated?()
+                    self?.writingMargin = nil
                     self?.activate(i)
                 }
-                let address = PageAddress(model.book, at: i)
+                let address = PageAddress(model.book, at: model.singlePage ? model.host.index : i)
                 board.saved = { [weak self] ink in self?.model?.store.stage(ink, at: InkAddress(page: address)) }
                 board.update = { [weak self] item in self?.model?.store.replaceElement(item, at: address) }
                 board.open = { [weak self] id, page in self?.model?.host.open(id, page) }
@@ -303,6 +413,7 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
             board.configure(host.tools, page: page, files: host.files)
             board.ink.panGestureRecognizer.isEnabled = false
             board.ink.pinchGestureRecognizer?.isEnabled = false
+            syncMargin(i, page, model)
         }
         host.link.board = visibleBoards[current]
     }
@@ -329,7 +440,7 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
         refresh(configure: false)
     }
     func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
-        for board in visibleBoards.values {
+        for board in Array(visibleBoards.values) + Array(visibleMargins.values) where !board.isHidden {
             if let geometry = board.paperWindow { board.place(in: geometry, moving: false) }
         }
         remember()

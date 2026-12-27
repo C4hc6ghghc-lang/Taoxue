@@ -35,10 +35,39 @@ struct Palette: Codable, Equatable {
     var selection = 0x111111
     var glass = true
     var opacity = 0.52
+    var tone: PaperTone?
+    var lastTone: PaperTone?
 }
 extension Preferences {
     var look: Palette {
         get { appearance ?? Palette() }
         set { appearance = newValue }
+    }
+}
+
+// Leave the five user-selected colors intact when trying a tint.
+enum PaperTone: String, Codable, CaseIterable {
+    case sea = "晴海"
+    case pine = "青竹"
+    case iris = "暮紫"
+    var tones: (page: Int, text: Int, icon: Int, bar: Int, accent: Int) {
+        switch self {
+        case .sea: (0xEDF3F9, 0x1B2B41, 0x315D88, 0xF6FAFF, 0x2260B3)
+        case .pine: (0xEDF5F1, 0x1E332F, 0x26655C, 0xF7FFFA, 0x126C61)
+        case .iris: (0xF4F0F9, 0x2F2543, 0x624D8B, 0xFDF9FF, 0x6944AC)
+        }
+    }
+}
+
+extension Palette {
+    var presented: Palette {
+        guard let c = tone?.tones else { return self }
+        var copy = self
+        copy.background = c.page
+        copy.symbols = c.icon
+        copy.text = c.text
+        copy.toolbar = c.bar
+        copy.selection = c.accent
+        return copy
     }
 }

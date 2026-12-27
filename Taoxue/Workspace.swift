@@ -206,17 +206,97 @@ struct ReadingPoint: Codable, Equatable {
     }
 }
 
+// A margin belongs to one page. Its logical size is independent of the display
+// size, so fitting an old, wider note never rewrites PencilKit coordinates.
+enum MarginWidth: String, Codable, CaseIterable {
+    case half, whole, twice
+    var factor: CGFloat {
+        switch self {
+        case .half: 0.5
+        case .whole: 1
+        case .twice: 2
+        }
+    }
+    var title: String {
+        switch self {
+        case .half: "标准"
+        case .whole: "大"
+        case .twice: "超大"
+        }
+    }
+    var measure: String {
+        switch self {
+        case .half: "半张"
+        case .whole: "一张"
+        case .twice: "两张"
+        }
+    }
+}
+
+struct NoteJoin: Codable, Equatable {
+    var width: MarginWidth = .half
+    var left = false
+    var folded = false
+    var sheetSize: CGSize
+    init(_ page: CGSize, width: MarginWidth = .half, left: Bool = false, preserving ink: CGRect = .null) {
+        self.width = width
+        self.left = left
+        let w = max(1, page.width * width.factor)
+        let h = max(1, page.height)
+        let fit: CGFloat = ink.isNull || ink.isInfinite ? 1 : max(1, ink.maxX / w, ink.maxY / h)
+        sheetSize = CGSize(width: w * fit, height: h * fit)
+    }
+    var valid: Bool {
+        sheetSize.width.isFinite && sheetSize.height.isFinite && sheetSize.width > 0 && sheetSize.height > 0
+            && max(sheetSize.width, sheetSize.height) <= 100000
+    }
+}
+
+// One row, one zoom scale, two independent ink histories. Each cell includes
+// three points of padding per edge, just like a normal page in PaperWindow.
+struct PageSpread {
+    let original: CGRect
+    let margin: CGRect?
+    init(_ page: Leaf, top: CGFloat) {
+        let join = page.memo?.visibleJoin
+        let available: CGFloat = join == nil ? 794 : 788
+        let body = available / (1 + (join?.width.factor ?? 0))
+        let height = body * CGFloat(page.paper.height / page.paper.width) + 6
+        let left = join?.left == true
+        original = CGRect(x: left ? 800 - body - 6 : 0, y: top, width: body + 6, height: height)
+        if join != nil {
+            margin = CGRect(x: left ? 0 : body + 6, y: top, width: 794 - body, height: height)
+        } else {
+            margin = nil
+        }
+    }
+}
+
 struct PageMemo: Identifiable, Codable, Equatable {
     var id = UUID()
     var text = ""
     var ink: String?
+    var join: NoteJoin?
+    var visibleJoin: NoteJoin? {
+        guard let join, join.valid, !join.folded else { return nil }
+        return join
+    }
     var hasContent: Bool { ink != nil || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     var summary: String {
         let caption = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return caption.isEmpty ? "手写笔记" : String(caption.prefix(60))
     }
     var sheet: Leaf {
-        Leaf(id: id, paper: Paper(width: 560, height: 670, pattern: .ruled, step: 36, opacity: 0.24), ink: ink)
+        if let join, join.valid {
+            let size = join.sheetSize
+            return Leaf(
+                id: id,
+                paper: Paper(
+                    width: Double(size.width), height: Double(size.height),
+                    pattern: .grid, step: 26, opacity: 0.22, base: 0xFFFEFA, line: 0x739598, margin: 0), ink: ink)
+        }
+        return Leaf(
+            id: id, paper: Paper(width: 560, height: 670, pattern: .ruled, step: 36, opacity: 0.24), ink: ink)
     }
 }
 

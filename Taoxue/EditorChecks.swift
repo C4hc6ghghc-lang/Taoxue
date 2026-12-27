@@ -4,7 +4,7 @@
     import SwiftUI
 
     extension Store {
-        // Only used by the simulator after the 1.7 upgrade check. Keep the old PDF untouched.
+        // Only used by the simulator after the 1.8 upgrade check. Keep the old PDF untouched.
         func studyFixture() -> Material {
             let size = CGRect(x: 0, y: 0, width: 530, height: 740)
             let data = UIGraphicsPDFRenderer(bounds: size).pdfData { context in
@@ -290,6 +290,76 @@
             await settle()
         }
 
+        @MainActor private func checkJoinedPage(_ flow: PaperScroll, drawing: PKDrawing) async {
+            let source = leaf
+            let pos = book.current
+            let count = book.pages.count
+            let originalPaper = leaf.paper
+            let identity = leaf.memo!.id
+            let oldInk = link.board!.ink.drawing.strokes.count
+            toggleNote()
+            await settle(650)
+            guard let side = flow.visibleMargins[pos], let paper = link.board else {
+                fatalError("no attached paper")
+            }
+            precondition(changingMargin && leaf.memo?.visibleJoin?.width == .half)
+            precondition(side.frame.midX > paper.frame.midX && !side.isHidden)
+            precondition(side.ink.drawing.strokes.count == 1 && side.ink.undoManager !== paper.ink.undoManager)
+            snapshot("half")
+            let history = side.ink.undoManager
+            side.activatePage?()
+            side.replace(drawing)
+            await settle(180)
+            undo()
+            await settle(260)
+            precondition(
+                side.ink.drawing.strokes.count == 1 && paper.ink.drawing.strokes.count == oldInk,
+                "margin undo crossed documents")
+            joinMargin(.whole, left: true)
+            await settle(480)
+            precondition(side === flow.visibleMargins[pos] && side.frame.midX < paper.frame.midX, "fail to swap")
+            precondition(abs(side.frame.width - paper.frame.width) < 2)
+            snapshot("left")
+            joinMargin(.twice, left: false)
+            await settle(400)
+            precondition(
+                side.ink.undoManager === history && side.backdrop.doubleMargin
+                    && side.frame.width > paper.frame.width * 1.8)
+            snapshot("double")
+            flow.zoomMargin()
+            marginControls = nil
+            await settle(400)
+            precondition(!side.isHidden && side.ink.zoomScale > 0)
+            snapshot("zoom")
+            flow.fitWidth()
+            checkpoint()
+            let disk = try! Disk.load().books.first(where: { $0.id == book.id })!.pages[pos]
+            precondition(
+                disk.id == source.id && disk.memo?.id == identity && disk.memo?.visibleJoin?.width == .twice)
+            verifyInk(disk.memo?.ink, 1)
+            flow.jump(pos + 1)
+            await settle()
+            precondition(leaf.memo == nil && book.current == pos + 1)
+            flow.jump(pos)
+            await settle()
+            precondition(leaf.memo?.id == identity && flow.visibleMargins[pos]?.ink.drawing.strokes.count == 1)
+            foldMargin()
+            await settle()
+            precondition(flow.visibleMargins[pos] == nil && leaf.memo?.join?.folded == true)
+            joinMargin(.half, left: false)
+            await settle()
+            precondition(leaf.memo?.id == identity && flow.visibleMargins[pos]?.ink.drawing.strokes.count == 1)
+            openDock(text: true)
+            await settle()
+            precondition(
+                memo?.pageID == source.id && flow.visibleMargins[pos] == nil
+                    && leaf.memo?.text == source.memo?.text)
+            snapshot("text")
+            memo = nil
+            await settle()
+            precondition(
+                leaf.paper == originalPaper && leaf.objects == source.objects && book.pages.count == count)
+        }
         @MainActor func testSpread() async {
             guard let flow = link.board?.flow, book.pages.count == 1216 else { fatalError("No flow") }
             if tablet { precondition(allowsTwo, "iPad must exercise a wide layout") }
@@ -319,7 +389,7 @@
             let note = PageMemo()
             store.saveMemoText("易错点：先看清是导函数图像。横轴上方递增，下方递减，过零点后还要看有没有变号。", id: note.id, at: at156)
             store.stageMemo(one, id: note.id, at: at156)
-            toggleNote()
+            openDock()
             await settle(600)
             precondition(memo?.pageID == at156.pageID && leaf.memo?.text.isEmpty == false)
             guard let window = link.board?.window, let card = noteBoard(in: window, matching: note.id) else {
@@ -345,6 +415,7 @@
             flow.jump(155)
             await settle()
             precondition(leaf.memo?.id == note.id)
+            await checkJoinedPage(flow, drawing: drawing)
             let request = DraftRequest(slot: .first, beside: false)
             attachDraft(original, new: false, left: true, request: request)
             await settle(550)
@@ -396,6 +467,26 @@
             snapshot("paired")
             await checkReadingSpace(right, main: showing)
             await verifyLayouts(on: showing, draft: right, page: at156)
+            let prefs = store.library.preferences.look
+            store.library.preferences.look.tone = .sea
+            joinMargin(.half, left: true)
+            await settle(660)
+            precondition(firstLink.board === right && showing.visibleMargins[155]?.ink.drawing.strokes.count == 1)
+            precondition(store.library.preferences.look.presented.selection == PaperTone.sea.tones.accent)
+            snapshot("study")
+            marginControls = nil
+            tray.show(.writing, on: .main)
+            await settle(450)
+            snapshot("tint")
+            expandedCommands = true
+            await settle(480)
+            snapshot("more")
+            tray.close()
+            foldMargin()
+            store.library.preferences.look = prefs
+            await settle(570)
+            showing.jump(155)
+            await settle(320)
             let strip = PageStrip(book.pages)
             showing.contentOffset.y = strip.tops[156] * showing.zoomScale - showing.bounds.height * 0.52
             await settle()

@@ -33,17 +33,16 @@ xcodebuild -quiet -project Taoxue.xcodeproj -scheme Taoxue -configuration Debug 
   ONLY_ACTIVE_ARCH=NO ARCHS="$(uname -m)" build
 app="$tmp/DD/Build/Products/Debug-iphonesimulator/Taoxue.app"
 bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
-# Install a genuine 1.7 simulator build first. Only the DEBUG smoke harness
-# seeds two PencilKit strokes before the normal 1.7 save path runs.
-legacy=23e88677a5a0576e14415754bf22feb98895c635
+# Install a genuine 1.8 simulator build first. Only the DEBUG smoke harness
+# seeds two PencilKit strokes and a page memo before the normal 1.8 save path runs.
+legacy=530a1d64e6de24692e3f4f0cdeed5a549e5a2d8c
 mkdir -p "$tmp/old"
 git archive "$legacy" Taoxue Taoxue.xcodeproj | tar -xf - -C "$tmp/old"
-sed -i '' 's/if wide { board.openPin(pin) }/board.replace(original); store.flush()/' "$tmp/old/Taoxue/SimulatorChecks.swift"
-sed -i '' 's/let marker = FileManager.default.temporaryDirectory.appendingPathComponent("editor-verified")/await PaperProbe.capture(in: board.window!, version: "old"); let marker = FileManager.default.temporaryDirectory.appendingPathComponent("editor-verified")/' "$tmp/old/Taoxue/SimulatorChecks.swift"
-sed -n '/^\/\/ BEGIN PaperProbe/,$p' Taoxue/SimulatorChecks.swift >> "$tmp/old/Taoxue/SimulatorChecks.swift"
+sed -i '' 's/if wide { board.openPin(pin) }/board.replace(original); let legacyID = UUID(); store.saveMemoText("旧版随记", id: legacyID, at: PageAddress(book)); store.stageMemo(original, id: legacyID, at: PageAddress(book)); store.flush()/' "$tmp/old/Taoxue/SimulatorChecks.swift"
+sed -i '' 's/PaperProbe.capture(in: board.window!, version: "new")/PaperProbe.capture(in: board.window!, version: "old")/' "$tmp/old/Taoxue/SimulatorChecks.swift"
 xcodebuild -quiet -project "$tmp/old/Taoxue.xcodeproj" -scheme Taoxue -configuration Debug \
   -destination 'generic/platform=iOS Simulator' -derivedDataPath "$tmp/oldDD" \
-  ONLY_ACTIVE_ARCH=NO ARCHS="$(uname -m)" CURRENT_PROJECT_VERSION=16 build
+  ONLY_ACTIVE_ARCH=NO ARCHS="$(uname -m)" CURRENT_PROJECT_VERSION=17 build
 old="$tmp/oldDD/Build/Products/Debug-iphonesimulator/Taoxue.app"
 test "$bundle" = "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$old/Info.plist")"
 run_screen() {
@@ -85,7 +84,7 @@ while read -r device label model; do
   run_screen editor-verified -editor -checkEditor -verifyUpgrade
   root=$(xcrun simctl get_app_container "$device" "$bundle" data)
   cp "$root/tmp/clarity-new.png" "$out/$label-clarity-new.png"
-  echo "Upgrade OK: 1.7 to 1.8, PDF, pin, current book, PencilKit strokes ($model)"
+  echo "Upgrade OK: 1.8 to 1.9, PDF, pin, current book, PencilKit strokes ($model)"
   run_screen - ""
   run_screen - -layout -showLayout
   run_screen intake-verified -library -checkLibrary
@@ -110,9 +109,10 @@ while read -r device label model; do
     fi
   done
   test -s "$out/$label-workspace-note.png"
-  for part in note-tall note-full solo quiet detail textbook; do
+  for part in half left double zoom text study tint more note-tall note-full solo quiet detail textbook; do
     test -s "$out/$label-workspace-$part.png"
   done
+  echo "Joined note OK: old memo, half right, whole left, double, pinch scale, independent history, fold, restore, desk, tint ($model)"
   echo "Paper OK: native ink zoom, bounded tiles, pan registration, restore split and full page note history ($model)"
   test -s "$out/$label-workspace-paired.png"
   test -s "$out/$label-workspace-commands.png"

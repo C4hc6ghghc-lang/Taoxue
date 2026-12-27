@@ -33,10 +33,15 @@ private struct Finish: ViewModifier {
         let opacity = selected ? 0.93 : colors.opacity
         if colors.glass && !solid {
             if #available(iOS 26.0, *) {
+                let fill =
+                    selected
+                    ? base.opacity(0.92)
+                    : (colors.tone == nil ? base : colors.accent).opacity(
+                        opacity * (colors.tone == nil ? 0.38 : 0.18))
                 if interactive {
-                    content.glassEffect(.regular.tint(base.opacity(opacity)).interactive(), in: shape)
+                    content.glassEffect(.regular.tint(fill).interactive(), in: shape)
                 } else {
-                    content.glassEffect(.regular.tint(base.opacity(opacity)), in: shape)
+                    content.glassEffect(.regular.tint(fill), in: shape)
                 }
             } else {
                 content.background(base.opacity(opacity), in: shape)
@@ -64,8 +69,8 @@ extension View {
         padding(.horizontal, 16).padding(.vertical, 11).surfaceFinish(radius: 22)
     }
     func themed(_ colors: Palette) -> some View {
-        foregroundStyle(colors.ink).tint(colors.accent).buttonStyle(TaoButton())
-            .environment(\.palette, colors)
+        foregroundStyle(colors.presented.ink).tint(colors.presented.accent).buttonStyle(TaoButton())
+            .environment(\.palette, colors.presented)
     }
 }
 struct TaoButton: ButtonStyle {
@@ -97,16 +102,17 @@ struct AppearanceSettings: View {
         NavigationStack {
             Form {
                 InterfaceChooser()
+                ColorChoice(palette: $palette)
                 Section {
                     HStack(spacing: 13) {
-                        Image(systemName: Instrument.pen.symbol).foregroundStyle(palette.contrast)
+                        Image(systemName: Instrument.pen.symbol).foregroundStyle(palette.presented.contrast)
                             .frame(width: 44, height: 44).surfaceFinish(radius: 16, selected: true)
-                        Image(systemName: "hand.draw").foregroundStyle(palette.icon)
+                        Image(systemName: "hand.draw").foregroundStyle(palette.presented.icon)
                             .frame(width: 44, height: 44).surfaceFinish(radius: 16)
                         Text("移动纸张").font(.callout.weight(.medium))
                         Spacer()
-                    }.padding(10).background(palette.bar, in: RoundedRectangle(cornerRadius: 22))
-                }.listRowBackground(palette.page)
+                    }.padding(10).background(palette.presented.bar, in: RoundedRectangle(cornerRadius: 22))
+                }.listRowBackground(palette.presented.page)
                 ComfortSettings()
                 Section("关于涛学") {
                     LabeledContent(
@@ -126,17 +132,108 @@ struct AppearanceSettings: View {
                         Text("当前系统使用磨砂玻璃。iOS 26 及以上支持系统液态玻璃。")
                     }
                 }
-                Section("界面色调") {
-                    ColorPicker("背景", selection: $palette.background.color, supportsOpacity: false)
-                    ColorPicker("图标", selection: $palette.symbols.color, supportsOpacity: false)
-                    ColorPicker("文字", selection: $palette.text.color, supportsOpacity: false)
-                    ColorPicker("工具栏", selection: $palette.toolbar.color, supportsOpacity: false)
-                    ColorPicker("选中状态", selection: $palette.selection.color, supportsOpacity: false)
+                if palette.tone == nil {
+                    Section("界面色调") {
+                        ColorPicker("背景", selection: $palette.background.color, supportsOpacity: false)
+                        ColorPicker("图标", selection: $palette.symbols.color, supportsOpacity: false)
+                        ColorPicker("文字", selection: $palette.text.color, supportsOpacity: false)
+                        ColorPicker("工具栏", selection: $palette.toolbar.color, supportsOpacity: false)
+                        ColorPicker("选中状态", selection: $palette.selection.color, supportsOpacity: false)
+                    }
                 }
                 Button("恢复默认黑白外观") { palette = Palette() }
-            }.scrollContentBackground(.hidden).background(palette.page)
+            }.scrollContentBackground(.hidden).background(palette.presented.page)
                 .navigationTitle("外观").navigationBarTitleDisplayMode(.inline)
                 .toolbar { Button("完成") { dismiss() } }
         }.themed(palette)
+    }
+}
+
+private struct ColorChoice: View {
+    @Binding var palette: Palette
+    var body: some View {
+        Section {
+            Toggle(
+                "淡彩模式",
+                isOn: Binding(
+                    get: { palette.tone != nil },
+                    set: { palette.tone = $0 ? (palette.lastTone ?? .sea) : nil }))
+            if palette.tone != nil {
+                HStack(spacing: 8) {
+                    ForEach(PaperTone.allCases, id: \.self) { tone in
+                        let picked = palette.tone == tone
+                        let accent = Color(uiColor: UIColor(rgb: tone.tones.accent))
+                        Button {
+                            palette.lastTone = tone
+                            palette.tone = tone
+                        } label: {
+                            VStack(spacing: 7) {
+                                Circle().fill(accent.gradient).frame(width: 30, height: 30)
+                                    .overlay {
+                                        if picked {
+                                            Image(systemName: "checkmark").font(.caption.bold()).foregroundStyle(
+                                                .white)
+                                        }
+                                    }
+                                Text(tone.rawValue).font(.subheadline.weight(.medium))
+                            }
+                            .foregroundStyle(accent)
+                            .padding(.vertical, 10).frame(maxWidth: .infinity)
+                            .background(
+                                accent.opacity(picked ? 0.10 : 0.035), in: RoundedRectangle(cornerRadius: 17)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 17).stroke(
+                                    accent.opacity(picked ? 0.52 : 0), lineWidth: 1.5)
+                            )
+                            .contentShape(Rectangle())
+                        }.buttonStyle(.plain).accessibilityAddTraits(picked ? .isSelected : [])
+                    }
+                }
+            }
+        } footer: {
+            Text("只改变界面，笔色和纸张保持原样。关闭后恢复之前的配色。")
+        }
+    }
+}
+
+extension Palette {
+    func symbol(_ name: String) -> Color {
+        guard tone != nil else { return icon }
+        switch name {
+        case "pencil.and.ruler", "square.and.pencil", "note.text", "highlighter", "sun.horizon":
+            return Color(uiColor: UIColor(rgb: 0xA05A13))
+        case "rectangle.split.2x1", "rectangle.3.group", "photo", "books.vertical", "book.closed":
+            return Color(uiColor: UIColor(rgb: 0x10776D))
+        case "eraser", "timer", "heart", "paintpalette":
+            return Color(uiColor: UIColor(rgb: 0xAD456E))
+        default: return icon
+        }
+    }
+}
+
+struct GlassRow<Items: View>: View {
+    @Environment(\.palette) private var colors
+    @Environment(\.accessibilityReduceTransparency) private var solid
+    @ViewBuilder var items: () -> Items
+    var body: some View {
+        if #available(iOS 26.0, *), colors.glass && !solid {
+            GlassEffectContainer(spacing: 2) { items() }
+        } else {
+            items()
+        }
+    }
+}
+
+struct GlassChoice: ViewModifier {
+    let selected: Bool
+    var radius: CGFloat = 14
+    @Environment(\.palette) private var colors
+    func body(content: Content) -> some View {
+        if selected {
+            content.surfaceFinish(radius: radius, selected: true, interactive: true)
+        } else {
+            content
+        }
     }
 }

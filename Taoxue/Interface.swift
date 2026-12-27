@@ -160,8 +160,8 @@ struct NoteSpace: Equatable {
     func height(_ available: CGFloat, saved: Double, stacked: Bool) -> CGFloat {
         guard available > 0 else { return 0 }
         if full { return available }
-        let floor = min(196, available * 0.54)
-        let ceiling = max(floor, available - (stacked ? 212 : 112))
+        let floor = min(218, available * 0.54)
+        let ceiling = max(floor, available - (stacked ? 156 : 88))
         return min(ceiling, max(floor, available * ratio(saved)))
     }
     static func changed(start: CGFloat, translation: CGFloat, available: CGFloat) -> CGFloat {

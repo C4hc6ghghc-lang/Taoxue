@@ -484,7 +484,7 @@ do {
     textbook.remember(arrangement)
     let first = PageAddress(textbook)
     let originalAddress = PageAddress(original)
-    let n = PageMemo(text: "左右极限都存在且相等。")
+    let n = PageMemo(text: "左右极限都存在且相等。", join: NoteJoin(textbook.pages[0].paper.size, width: .twice, left: true))
     textbook.pages[0].memo = n
     textbook.pages.swapAt(0, 2)
     let atPage = InkAddress(page: first)
@@ -524,7 +524,9 @@ do {
     check(
         annotation.id != n.id && annotation.text == n.text && copied.pages[2].id != first.id, "跨设备接收时给页面和笔记分配独立标识")
     check(try Data(contentsOf: Disk.url(annotation.ink!)) == noteInk, "跨设备接收保留笔记笔迹")
+    check(annotation.join == n.join && annotation.visibleJoin?.width == .twice, "可编辑分享保留接纸方向、宽度和数据")
     let restored = try Package.read(Package.write(saved), backup: true)
+    check(restored.books[1].pages[2].memo?.join == n.join, "整库恢复保留原页接纸")
     check(
         restored.books[1].workspace == arrangement && restored.books[1].pages[2].memo?.id == n.id
             && restored.books[2].readingPoint == pos, "整库备份恢复位置、笔记和原始链接")
@@ -708,4 +710,60 @@ do {
         }
     }
     check(note.height(1000, saved: 0.74, stacked: false) == 740, "笔记自由调整与全屏还原，不再限制为 314 点")
+}
+
+do {
+    let old = try JSONDecoder().decode(
+        PageMemo.self, from: Data(#"{"id":"5E9F99E9-6557-4DE4-8F2C-594E925E9990","text":"上次的笔记"}"#.utf8))
+    check(old.join == nil && old.sheet.paper.width == 560 && old.hasContent, "1.8 的笔记保留原始坐标")
+    var cases = 0
+    for paper in [
+        Paper(), Paper(width: 3000, height: 3000), Paper(width: 1600, height: 800),
+        Paper(width: 360, height: 2250),
+    ] {
+        for left in [false, true] {
+            for size in MarginWidth.allCases {
+                var page = Leaf(paper: paper, memo: old)
+                let drawing = CGRect(x: 10, y: 12, width: 1150, height: 1450)
+                page.memo?.join = NoteJoin(paper.size, width: size, left: left, preserving: drawing)
+                let strip = PageStrip([Leaf(), page, Leaf()])
+                let row = PageSpread(page, top: strip.tops[1])
+                let target = row.margin!
+                let canvas = page.memo!.sheet.paper.size
+                precondition(canvas.width >= drawing.maxX - 0.01 && canvas.height >= drawing.maxY - 0.01)
+                precondition(abs((target.width - 6) / (row.original.width - 6) - size.factor) < 0.00001)
+                precondition(
+                    abs((target.width - 6) / (target.height - 6) - canvas.width / canvas.height) < 0.00001)
+                precondition(
+                    abs(target.height - row.original.height) < 0.00001
+                        && abs(target.maxY - strip.tops[2]) < 0.00001)
+                precondition(
+                    abs((left ? target.maxX - row.original.minX : row.original.maxX - target.minX)) < 0.0001)
+                precondition(strip.index(target.midY) == 1 && strip.index(target.maxY + 0.01) == 2)
+                for zoom: CGFloat in [0.4, 1, 2, 3.5] {
+                    let cell = PaperWindow(
+                        cell: target, paper: canvas,
+                        viewport: CGRect(x: target.minX * zoom, y: target.minY * zoom, width: 320, height: 450),
+                        zoom: zoom, display: 2, previous: nil)!
+                    precondition(abs(cell.scale * canvas.height - (target.height - 6) * zoom) < 0.01)
+                    cases += 1
+                }
+                page.memo?.join?.folded = true
+                precondition(PageSpread(page, top: 0).margin == nil && page.memo?.id == old.id)
+                precondition(PageStrip([page]).height == PageStrip([Leaf(paper: paper)]).height)
+            }
+        }
+    }
+    check(cases == 96, "左右接纸、半张至两张、旧墨迹完整显示、不同方向及倍率下同高")
+    var colors = Palette()
+    colors.background = 0xDBE8E8
+    let custom = colors
+    for tone in PaperTone.allCases {
+        colors.tone = tone
+        let copy = try JSONDecoder().decode(Palette.self, from: JSONEncoder().encode(colors))
+        precondition(copy.presented.selection == tone.tones.accent && copy.presented.glass)
+        colors.tone = nil
+        precondition(colors.presented == custom)
+    }
+    check(true, "淡彩切换后恢复自定义色和玻璃偏好")
 }
