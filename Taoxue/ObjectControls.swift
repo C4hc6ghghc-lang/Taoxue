@@ -13,7 +13,9 @@ enum PagePreview {
     }()
     static func image(_ url: URL, limit: Int) -> UIImage? {
         let options: [CFString: Any] = [kCGImageSourceShouldCache: false]
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, options as CFDictionary) else { return nil }
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, options as CFDictionary) else {
+            return nil
+        }
         let attributes: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: limit,
@@ -26,19 +28,14 @@ enum PagePreview {
     }
     static func preview(_ e: Element, url: URL, limit: Int) -> UIImage? {
         if e.kind == .photo { return image(url, limit: limit) }
-        guard let document = PDFDocument(url: url), e.page >= 0, e.page < document.pageCount,
-            let p = document.page(at: e.page)
-        else { return nil }
-        if e.locked == true && e.angle == 0 {
-            return pdfImage(e, p, area: e.rect, density: CGFloat(limit) / max(1, e.width, e.height))
-        }
-        return p.thumbnail(of: CGSize(width: limit, height: limit), for: .cropBox)
+        return PageResources.shared.preview(e, url: url, limit: limit)
     }
     static func pdfImage(_ item: Element, _ page: PDFPage, area: CGRect, density: CGFloat) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.preferredRange = .standard
-        let size = CGSize(width: max(1, round(area.width * density)), height: max(1, round(area.height * density)))
+        let size = CGSize(
+            width: max(1, round(area.width * density)), height: max(1, round(area.height * density)))
         return UIGraphicsImageRenderer(size: size, format: format).image { context in
             let c = context.cgContext
             c.scaleBy(x: size.width / area.width, y: size.height / area.height)
@@ -148,7 +145,8 @@ final class ObjectControls: UIView {
             preview.bounds = CGRect(
                 origin: .zero,
                 size: CGSize(
-                    width: proposed.width * board.ink.zoomScale, height: proposed.height * board.ink.zoomScale))
+                    width: proposed.width * board.ink.zoomScale, height: proposed.height * board.ink.zoomScale
+                ))
             preview.center = board.backdrop.convert(proposed.midpoint, to: self)
             preview.transform = CGAffineTransform(rotationAngle: proposed.angle)
         }
@@ -226,7 +224,8 @@ final class ObjectControls: UIView {
             let f = ((p.x - a.x) * x + (p.y - a.y) * y) / max(1, x * x + y * y)
             display(base.scaled(max(0.01, f), anchor: a, on: board.backdrop.bounds.size))
         } else {
-            display(base.moved(by: CGPoint(x: p.x - start.x, y: p.y - start.y), on: board.backdrop.bounds.size))
+            display(
+                base.moved(by: CGPoint(x: p.x - start.x, y: p.y - start.y), on: board.backdrop.bounds.size))
         }
         if g.state == .ended { finish(commit: true) }
     }

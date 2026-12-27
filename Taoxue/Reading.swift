@@ -184,7 +184,7 @@ struct PageFinder: View {
 
 extension Editor {
     func extend(_ left: Bool) {
-        guard let board = activeLink.board else { return }
+        guard let board = activeLink.board, board.inkLoaded else { return }
         let target = activeBook
         let leaf = activeLeaf
         board.finishText()

@@ -881,3 +881,19 @@ do {
     let restoredCopies = try JSONDecoder().decode(Library.self, from: Data(contentsOf: Disk.index))
     check(restoredCopies.books[0].pages == combined.value.books[0].pages, "完整索引仍兼容原 Library 格式")
 }
+
+do {
+    let page = Element(kind: .page, width: 794, height: 1123, locked: true)
+    let draft = PreviewBudget(pixels: 2300, count: 1, moving: false, density: 0.7)
+    let board = PreviewBudget(pixels: 2300, count: 1, moving: false, density: 1.96)
+    let swipe = PreviewBudget(pixels: 2300, count: 1, moving: true, density: 1.96)
+    check(draft.resolution(page) == 960 && board.resolution(page) == 2300, "按栏宽分配教材预览像素")
+    check(swipe.resolution(page) == 768, "快速翻页先请求小预览")
+    let zoom = PreviewBudget(pixels: 2300, count: 1, moving: false, density: 20)
+    check(zoom.resolution(page) == 1152, "高倍缩放预览限幅，局部细节由图块绘制")
+    for n in 1...100 {
+        let budget = PreviewBudget(pixels: 1440, count: n, moving: false, density: 1.2)
+        precondition(budget.maximum <= 1440 && budget.maximum * budget.maximum * n <= 8_000_000)
+    }
+    check(true, "检查 100 组低功耗图片解码预算")
+}

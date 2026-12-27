@@ -74,53 +74,112 @@ final class Backing: UIView {
     var selected: UUID?
     var highlight = UIColor.black { didSet { if highlight != oldValue { invalidateTiles() } } }
     var region = CGRect.null
+    private var pictures: [Element] = []
+    private var unavailable: Set<UUID> = []
+    private var imagePlan: PreviewBudget?
     func refresh(_ new: Leaf, _ materials: [Material], _ id: UUID?) {
         let previous = page
+        let oldFiles = files
         page = new
         files = materials
         selected = id
-        if previous.id != new.id {
-            for value in requests.values { value.cancel() }
-            requests.removeAll()
-            cache.removeAll()
-            requestedPixels.removeAll()
+        let updated = new.objects.filter(\.isImage)
+        for old in pictures {
+            if previous.id == new.id, let item = updated.first(where: { $0.id == old.id }),
+                old.kind == item.kind, old.value == item.value, old.reference == item.reference,
+                old.page == item.page, old.locked == item.locked,
+                old.reference == nil
+                    || oldFiles.first(where: { $0.id == old.reference })?.preview
+                        == files.first(where: { $0.id == item.reference })?.preview
+            {
+                continue
+            }
+            requests.removeValue(forKey: old.id)?.cancel()
+            cache[old.id] = nil
+            requestedPixels[old.id] = nil
+            unavailable.remove(old.id)
+            for tile in tiles.values where tile.detail?.element.id == old.id { tile.detail = nil }
         }
-        let images = new.objects.filter { $0.isImage }
-        let live = Set(images.map(\.id))
-        for key in Set(requestedPixels.keys).subtracting(live) {
-            cache[key] = nil
-            requestedPixels[key] = nil
-        }
-        for key in Set(requests.keys).subtracting(live) { requests.removeValue(forKey: key)?.cancel() }
-        // Limit decoded images on a dense sheet. The original is untouched on disk.
-        let budget = max(
-            256, min(Performance.constrained ? 1600 : 2600, Int(sqrt(8_000_000.0 / Double(max(1, images.count))))))
-        for e in images where requests[e.id] == nil {
-            let limit = min(budget, previewPixels ?? budget, max(480, Int(ceil(max(e.width, e.height) * 2.4))))
-            if let pixels = requestedPixels[e.id], pixels <= budget, pixels >= limit { continue }
-            guard let name = e.kind == .photo ? e.value : materials.first(where: { $0.id == e.reference })?.preview
-            else { continue }
+        pictures = updated
+        imagePlan = nil
+        if isPreview || rasterDensity > 0 { requestImages() }
+        invalidateTiles()
+        if previous.objects != page.objects { scheduleDetail() }
+    }
+
+    private func requestImages() {
+        guard !pictures.isEmpty else { return }
+        let budget = PreviewBudget(
+            pixels: previewPixels ?? 2200, count: pictures.count, moving: moving, density: rasterDensity)
+        guard imagePlan != budget else { return }
+        imagePlan = budget
+        for e in pictures where requests[e.id] == nil && !unavailable.contains(e.id) {
+            let limit = budget.resolution(e)
+            if let pixels = requestedPixels[e.id], pixels <= budget.maximum, pixels >= limit { continue }
+            guard
+                let name = e.kind == .photo ? e.value : files.first(where: { $0.id == e.reference })?.preview
+            else {
+                unavailable.insert(e.id)
+                continue
+            }
             let url = Disk.url(name)
-            let key = new.id
+            if e.kind == .page {
+                let pool = PageResources.shared
+                if let hit = pool.cached(pool.key(e, url: url, limit: limit)) {
+                    cache[e.id] = hit
+                    requestedPixels[e.id] = limit
+                    invalidateTiles()
+                    continue
+                }
+                if cache[e.id] == nil && limit > 768,
+                    let small = pool.cached(pool.key(e, url: url, limit: 768))
+                {
+                    cache[e.id] = small
+                    requestedPixels[e.id] = 768
+                    invalidateTiles()
+                }
+            }
+            let key = page.id
             let work = BlockOperation()
             work.addExecutionBlock { [weak self, weak work] in
                 guard work?.isCancelled == false else { return }
                 let image = autoreleasepool { PagePreview.preview(e, url: url, limit: limit) }
                 DispatchQueue.main.async { [weak self, weak work] in
-                    guard let self, let work, self.page.id == key, self.requests[e.id] === work else { return }
+                    guard let self, let work, self.page.id == key, self.requests[e.id] === work else {
+                        return
+                    }
                     self.requests[e.id] = nil
-                    self.requestedPixels[e.id] = limit
-                    self.cache[e.id] = image
+                    if let image {
+                        self.requestedPixels[e.id] = limit
+                        self.cache[e.id] = image
+                    } else {
+                        self.unavailable.insert(e.id)
+                    }
                     self.invalidateTiles()
                     if e.kind == .page && e.locked == true { self.scheduleDetail() }
+                    if self.imagePlan != budget {
+                        self.imagePlan = nil
+                        self.requestImages()
+                    }
                 }
             }
             requests[e.id] = work
             PagePreview.queue.addOperation(work)
         }
-        invalidateTiles()
-        if previous.objects != page.objects { scheduleDetail() }
     }
+    func reclaim() {
+        detailWork?.cancel()
+        for value in requests.values { value.cancel() }
+        requests.removeAll()
+        requestedPixels.removeAll()
+        cache.removeAll()
+        imagePlan = nil
+        plan = nil
+        rasterDensity = 0
+        for tile in tiles.values { tile.removeFromSuperview() }
+        tiles.removeAll()
+    }
+
     private var tiles: [PaperTiles.Key: PaperTile] = [:]
     private var plan: PaperTiles?
     private var face: ExamFace?
@@ -166,22 +225,25 @@ final class Backing: UIView {
         detailWork = op
         op.queuePriority = .low
         op.addExecutionBlock { [weak self, weak op] in
-            guard op?.isCancelled == false, let pdf = PDFDocument(url: url), item.page >= 0,
-                item.page < pdf.pageCount, let source = pdf.page(at: item.page)
-            else { return }
-            for (key, area) in visible {
-                guard op?.isCancelled == false else { return }
-                let image = autoreleasepool { PagePreview.pdfImage(item, source, area: area, density: scale) }
-                DispatchQueue.main.async { [weak self, weak op] in
-                    guard let self, let op, self.detailWork === op, !op.isCancelled,
-                        let tile = self.tiles[key], tile.area == area, tile.density == scale
-                    else { return }
-                    tile.detail = (item, image)
-                    tile.setNeedsDisplay()
+            guard op?.isCancelled == false else { return }
+            PageResources.shared.withPage(at: url, index: item.page) { source in
+                for (key, area) in visible {
+                    guard op?.isCancelled == false else { return }
+                    let image = autoreleasepool {
+                        PagePreview.pdfImage(item, source, area: area, density: scale)
+                    }
+                    DispatchQueue.main.async { [weak self, weak op] in
+                        guard let self, let op, self.detailWork === op, !op.isCancelled,
+                            let tile = self.tiles[key], tile.area == area, tile.density == scale
+                        else { return }
+                        tile.detail = (item, image)
+                        tile.setNeedsDisplay()
+                    }
                 }
             }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + (Performance.constrained ? 0.32 : 0.16)) { [weak op] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + (Performance.constrained ? 0.32 : 0.16)) {
+            [weak op] in
             guard let op, !op.isCancelled else { return }
             PagePreview.queue.addOperation(op)
         }
@@ -195,13 +257,17 @@ final class Backing: UIView {
         let changed = self.moving != moving
         self.moving = moving
         guard next != plan else {
-            if changed { scheduleDetail() }
+            if changed || imagePlan?.pixels != previewPixels && !pictures.isEmpty {
+                requestImages()
+                scheduleDetail()
+            }
             return
         }
         let regions = next?.regions ?? [:]
         let reset = plan?.density != next?.density || plan?.paper != next?.paper
         plan = next
         rasterDensity = pixels
+        requestImages()
         for (key, tile) in tiles where reset || regions[key] == nil {
             tile.removeFromSuperview()
             tiles[key] = nil
@@ -239,6 +305,11 @@ final class Backing: UIView {
                 detail.image.draw(in: tile.area)
             } else if !e.isImage || cache[e.id] != nil {
                 Render.object(e, files, c, cached: cache[e.id])
+            } else if unavailable.contains(e.id) && e.locked == true {
+                let font = UIFont.systemFont(ofSize: max(12, e.width / 34), weight: .medium)
+                ("底页读取失败，请重新打开资料" as NSString).draw(
+                    in: e.rect.insetBy(dx: 20, dy: 32),
+                    withAttributes: [.font: font, .foregroundColor: UIColor.darkGray])
             }
         }
         c.setStrokeColor(highlight.cgColor)
@@ -307,6 +378,7 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
     var linkIsDrawing: Bool { link?.drawing == true }
     weak var link: CanvasLink?
     var tools = Tools()
+    private(set) var inkLoaded = true
     var saved: ((PKDrawing) -> Void)?
     var update: ((Element) -> Void)?
     var open: ((UUID, Int) -> Void)?
@@ -324,7 +396,7 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
     private var flowMoving = false
     func place(in next: PaperWindow, moving: Bool) {
         let changed = next != paperWindow
-        guard changed || flowMoving != moving else { return }
+        guard changed || flowMoving != moving || backdrop.rasterDensity == 0 else { return }
         flowMoving = moving
         if changed {
             let zoomChanged = paperWindow?.scale != next.scale
@@ -402,13 +474,15 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
             ink.drawing = pending
         } else if let name = page.ink {
             do { ink.drawing = try PKDrawing(data: Data(contentsOf: Disk.url(name))) } catch {
+                inkLoaded = false
                 DispatchQueue.main.async { failure(error) }
             }
         }
         ink.undoManager?.removeAllActions()
         ink.delegate = self
         for name in [
-            Performance.changed, ProcessInfo.thermalStateDidChangeNotification, .NSProcessInfoPowerStateDidChange,
+            Performance.changed, ProcessInfo.thermalStateDidChangeNotification,
+            .NSProcessInfoPowerStateDidChange,
         ] {
             NotificationCenter.default.addObserver(
                 self, selector: #selector(updateResolution), name: name, object: nil)
@@ -457,8 +531,8 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
             max(64, view.sizeThatFits(CGSize(width: width, height: 10000)).height + 12),
             max(64, bounds.height * 0.6))
         view.frame = CGRect(
-            x: max(6, min(bounds.width - width - 6, box.minX)), y: max(0, min(box.minY, bounds.height - height)),
-            width: width, height: height)
+            x: max(6, min(bounds.width - width - 6, box.minX)),
+            y: max(0, min(box.minY, bounds.height - height)), width: width, height: height)
     }
     func textViewDidChange(_ textView: UITextView) {
         guard var value = typing else { return }
@@ -487,8 +561,9 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
         if !view.text.isEmpty { link?.selected = id }
     }
     func installInk(_ t: Tools) {
-        guard t.mode.canWrite else { return }
-        ink.drawingPolicy = t.pencilOnly && UIDevice.current.userInterfaceIdiom == .pad ? .pencilOnly : .anyInput
+        guard inkLoaded, t.mode.canWrite else { return }
+        ink.drawingPolicy =
+            t.pencilOnly && UIDevice.current.userInterfaceIdiom == .pad ? .pencilOnly : .anyInput
         if #available(iOS 18, *) { ink.isDrawingEnabled = true }
         ink.drawingGestureRecognizer.isEnabled = true
         ink.panGestureRecognizer.minimumNumberOfTouches = 2
@@ -512,7 +587,7 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
             if t.mode != .select { controls.finish(commit: false) }
             drag.isEnabled = t.mode == .size
             tap.isEnabled = t.mode == .select
-            let writing = t.mode.canWrite || t.mode == .eraser || t.mode == .lasso
+            let writing = inkLoaded && (t.mode.canWrite || t.mode == .eraser || t.mode == .lasso)
             // iPhone also receives capacitive styluses as ordinary direct touches.
             ink.drawingPolicy =
                 t.pencilOnly && UIDevice.current.userInterfaceIdiom == .pad ? .pencilOnly : .anyInput
@@ -549,7 +624,8 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
     }
     override func layoutSubviews() {
         super.layoutSubviews()
-        guard flow == nil, bounds.width > 0, bounds.height > 0, pageSize.width > 0, previousSize != bounds.size
+        guard flow == nil, bounds.width > 0, bounds.height > 0, pageSize.width > 0,
+            previousSize != bounds.size
         else { return }
         let first = previousSize == .zero
         // bounds has already changed, while ink still represents the previous viewport.
@@ -579,8 +655,7 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
         layingOut = false
         align()
         var offset = CGPoint(
-            x: oldCenter.x * ink.zoomScale - bounds.midX,
-            y: oldCenter.y * ink.zoomScale - bounds.midY)
+            x: oldCenter.x * ink.zoomScale - bounds.midX, y: oldCenter.y * ink.zoomScale - bounds.midY)
         if fitted {
             offset.x = (pageSize.width * ink.zoomScale - bounds.width) / 2
             let last = max(-3, pageSize.height * ink.zoomScale - bounds.height + 3)
@@ -600,7 +675,8 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
         let paperHeight = pageSize.height * ink.zoomScale
         let dx = max(bounds.width * 0.36, (bounds.width - paperWidth) / 2)
         let dy = max(bounds.height * 0.33, (bounds.height - paperHeight) / 2)
-        let inset = UIEdgeInsets(top: dy, left: dx, bottom: max(dy, bounds.height - paperHeight - 3), right: dx)
+        let inset = UIEdgeInsets(
+            top: dy, left: dx, bottom: max(dy, bounds.height - paperHeight - 3), right: dx)
         if ink.contentInset != inset { ink.contentInset = inset }
     }
     func sync() {
@@ -620,18 +696,19 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
     }
     @objc private func updateResolution() {
         tilePadding = Performance.tilePadding
+        backdrop.previewPixels = Performance.constrained ? 1440 : 2300
         displayPaper()
     }
     private func displayPaper() {
-        guard !layingOut, pageSize.width > 0, !bounds.isEmpty else { return }
+        guard !layingOut, pageSize.width > 0, !bounds.isEmpty, !isHidden else { return }
         let scale = ink.zoomScale
         let display = max(1, window?.screen.scale ?? traitCollection.displayScale)
         let rect = CGRect(
-            x: ink.contentOffset.x / scale, y: ink.contentOffset.y / scale,
-            width: bounds.width / scale, height: bounds.height / scale)
+            x: ink.contentOffset.x / scale, y: ink.contentOffset.y / scale, width: bounds.width / scale,
+            height: bounds.height / scale)
         backdrop.present(
-            visible: rect, density: display * scale,
-            moving: flowMoving || (flow == nil && ink.isZooming), padding: tilePadding)
+            visible: rect, density: display * scale, moving: flowMoving || (flow == nil && ink.isZooming),
+            padding: tilePadding)
     }
     func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
         updateResolution()
@@ -668,10 +745,9 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
         }
         cleanupTask = Task { [weak self] in
             do { try await Task.sleep(for: .milliseconds(950)) } catch { return }
-            guard let self, !Task.isCancelled, !self.writingSequence, self.allowsCleanup, self.link?.board === self
-            else {
-                return
-            }
+            guard let self, !Task.isCancelled, !self.writingSequence, self.allowsCleanup,
+                self.link?.board === self
+            else { return }
             burstStart = nil
             guard let next = Handwriting.refine(ink.drawing, from: start, paper: pageSize) else { return }
             replace(next)
@@ -682,13 +758,13 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
         cancelCleanup()
         if redo { ink.undoManager?.redo() } else { ink.undoManager?.undo() }
     }
-    func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) { saved?(canvasView.drawing) }
+    func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
+        if inkLoaded { saved?(canvasView.drawing) }
+    }
     func hit(_ pos: CGPoint) -> Element? {
         backdrop.page.objects.reversed().first { $0.locked != true && $0.contains(pos) }
     }
-    func openPin(_ e: Element) {
-        if e.kind == .link, let id = e.reference { open?(id, e.page) }
-    }
+    func openPin(_ e: Element) { if e.kind == .link, let id = e.reference { open?(id, e.page) } }
     @objc func tapped(_ t: UITapGestureRecognizer) {
         activatePage?()
         finishText()
@@ -703,7 +779,8 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
             finishText()
             start = p
         }
-        backdrop.region = CGRect(x: start.x, y: start.y, width: p.x - start.x, height: p.y - start.y).standardized
+        backdrop.region =
+            CGRect(x: start.x, y: start.y, width: p.x - start.x, height: p.y - start.y).standardized
         backdrop.invalidateTiles()
     }
     func resizeInk(_ factor: CGFloat) {
@@ -722,6 +799,7 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
         backdrop.invalidateTiles()
     }
     func replace(_ drawing: PKDrawing) {
+        guard inkLoaded else { return }
         let old = ink.drawing
         let history = ink.undoManager
         history?.disableUndoRegistration()

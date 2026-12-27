@@ -50,16 +50,12 @@ struct EditorTray: Equatable {
     mutating func toggle(_ category: EditorCategory, on slot: DeskSlot) {
         if self.category == category && target == slot { close() } else { show(category, on: slot) }
     }
-    mutating func focusChanged(to slot: DeskSlot) {
-        if target != slot { close() }
-    }
+    mutating func focusChanged(to slot: DeskSlot) { if target != slot { close() } }
     mutating func close() { self = EditorTray() }
 }
 
 enum LayoutRules {
-    static func useRail(width: CGFloat, height: CGFloat) -> Bool {
-        width >= 760 && height >= 460
-    }
+    static func useRail(width: CGFloat, height: CGFloat) -> Bool { width >= 760 && height >= 460 }
 
     static func trayHeight(total: CGFloat, width: CGFloat) -> CGFloat {
         let bar: CGFloat = width >= 804 ? 60 : 109
@@ -87,7 +83,9 @@ struct PaperWindow: Equatable {
     let scale: CGFloat
     let offset: CGPoint
 
-    init?(cell: CGRect, paper: CGSize, viewport: CGRect, zoom: CGFloat, display: CGFloat, previous: PaperWindow?) {
+    init?(
+        cell: CGRect, paper: CGSize, viewport: CGRect, zoom: CGFloat, display: CGFloat, previous: PaperWindow?
+    ) {
         guard paper.width > 0, zoom > 0, display > 0, !viewport.isEmpty else { return nil }
         let sheet = CGRect(
             x: cell.minX * zoom, y: cell.minY * zoom, width: cell.width * zoom, height: cell.height * zoom)
@@ -140,8 +138,9 @@ struct PaperTiles: Equatable {
         let page = CGRect(origin: .zero, size: paper)
         for row in first.row...last.row {
             for column in first.column...last.column {
-                let rect = CGRect(x: CGFloat(column) * edge, y: CGFloat(row) * edge, width: edge, height: edge)
-                    .intersection(page)
+                let rect = CGRect(
+                    x: CGFloat(column) * edge, y: CGFloat(row) * edge, width: edge, height: edge
+                ).intersection(page)
                 if !rect.isEmpty { result[Key(column: column, row: row)] = rect }
             }
         }
@@ -154,9 +153,7 @@ struct PaperTiles: Equatable {
 struct NoteSpace: Equatable {
     var full = false
     var dragFraction: CGFloat?
-    func ratio(_ saved: Double) -> CGFloat {
-        min(0.86, max(0.18, dragFraction ?? CGFloat(saved)))
-    }
+    func ratio(_ saved: Double) -> CGFloat { min(0.86, max(0.18, dragFraction ?? CGFloat(saved))) }
     func height(_ available: CGFloat, saved: Double, stacked: Bool) -> CGFloat {
         guard available > 0 else { return 0 }
         if full { return available }
@@ -184,5 +181,31 @@ struct PaperRuling {
     func start(_ origin: CGFloat, step: CGFloat, from minimum: CGFloat) -> CGFloat {
         guard density != nil, step > 0 else { return origin }
         return origin + max(0, ((minimum - origin) / step).rounded(.down)) * step
+    }
+}
+
+// The preview budget is determined by this pane's actual display area. High
+// magnification is handled by local detail tiles, not a huge full-page bitmap.
+struct PreviewBudget: Equatable {
+    let pixels: Int
+    let count: Int
+    let moving: Bool
+    let density: CGFloat
+
+    var maximum: Int { min(pixels, max(256, Int(sqrt(8_000_000.0 / Double(max(1, count)))))) }
+
+    func resolution(_ element: Element) -> Int {
+        let length = max(element.width, element.height)
+        guard element.kind == .page && element.locked == true else {
+            return min(maximum, max(480, Int(ceil(length * 2.4))))
+        }
+        guard !moving else { return min(768, maximum) }
+        guard density.isFinite, density > 0 else { return min(960, maximum) }
+        let goal = ceil(length * Double(density))
+        if goal > Double(maximum) * 1.04 { return min(maximum, 1152) }
+        for step in [512, 768, 960, 1280, 1600, 1920, 2304, 2600] where Double(step) >= goal {
+            return min(maximum, step)
+        }
+        return maximum
     }
 }
