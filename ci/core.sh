@@ -5,6 +5,37 @@ dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 swiftc -parse Taoxue/*.swift
 sources=(Taoxue/{ShelfIndex,PageOutput,QuartzText,TextMatch,Journal,Preferences,Word,Storage,Models,Archive,Mesh,PetMotion,Handwriting,Interaction,Workspace,Interface,Stationery,LocalFiles}.swift)
+if [[ "${1:-}" == "--upgrade" ]]; then
+  # Isolated old and new readers, same large file. Requires the 1.9 commit.
+  legacy=a992ca2f5212cd5814013e42eac153d393d29fb0
+  mkdir "$dir/v19"
+  git archive "$legacy" -- 'Taoxue/*.swift' | tar -xf - -C "$dir/v19"
+  old=("$dir/v19"/Taoxue/{Journal,Preferences,Word,Storage,Models,Archive,Mesh,PetMotion,Handwriting,Interaction,Workspace,Interface,Stationery,LocalFiles}.swift)
+  swiftc -O -whole-module-optimization -D CORE_TEST -D LEGACY "${old[@]}" Tests/TransferUpgrade/main.swift -o "$dir/legacy"
+  swiftc -O -whole-module-optimization -D CORE_TEST "${sources[@]}" Tests/TransferUpgrade/main.swift -o "$dir/current"
+  python3 ci/fixture.py "$dir/data.pdf"
+  "$dir/legacy" "$dir" write
+  "$dir/current" "$dir"
+  "$dir/legacy" "$dir" read
+  python3 - "$dir" <<'CRC'
+from pathlib import Path
+import sys, zlib
+for name in ('source.taobackup', 'result.taobackup'):
+    path = Path(sys.argv[1]) / name
+    crc = 0
+    with path.open("rb") as file:
+        remaining = path.stat().st_size - 24
+        file.read(16)
+        while remaining > 0:
+            chunk = file.read(min(remaining, 1 << 20))
+            assert chunk
+            crc = zlib.crc32(chunk, crc)
+            remaining -= len(chunk)
+        assert crc == int(file.read(8), 16)
+    print("✓", name, path.stat().st_size, "CRC OK")
+CRC
+  exit 0
+fi
 if [[ "${1:-}" == "--replay" ]]; then
   swiftc -O -D CORE_TEST "${sources[@]}" Tests/ShelfReplay/main.swift -o "$dir/replay"
   "$dir/replay"

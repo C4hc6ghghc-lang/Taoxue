@@ -1,3 +1,100 @@
+# 涛学 2.0（23）验证
+
+[覆盖安装与操作说明](README.md)　·　[做题与书写图解](docs/2.0/TX20-guide.pdf)　·　[Actions 检查日志](https://github.com/C4hc6ghghc-lang/Taoxue/actions/runs/52136821683)　·　[源码 7f602f1](https://github.com/C4hc6ghghc-lang/Taoxue/commit/7f602f1a195f78571fc400538357e1a8789c764f)
+
+## 做一道跨页题
+
+示例讲义的第 156 页。左图可以直接选笔色、调粗细，右图为本页接纸加书桌草稿。图片可点开看原始分辨率。
+
+| 笔色快选 | 题目、接纸与草稿 |
+| --- | --- |
+| [![笔色](docs/2.0/iPad-workspace-ink.png)](docs/2.0/iPad-workspace-ink.png) | [![演算](docs/2.0/iPad-workspace-study.png)](docs/2.0/iPad-workspace-study.png) |
+
+下列 PDF 由 iPad 模拟器里的应用直接生成。第二份专门加入长文字和横跨图块的红色笔迹，方便检查截断、漏字与笔迹断点。
+
+[自制示例原文](docs/2.0/practice-source.pdf)　·　[只导出 156 至 157 页](docs/2.0/practice-clean.pdf)　·　[带左侧半张和文字续页](docs/2.0/practice-spread.pdf)　·　[右侧一张与左侧两张](docs/2.0/practice-wide.pdf)
+
+## 实际界面
+
+模拟器运行调试版，示例资料和笔迹由测试程序创建。横屏按模拟器的横向尺寸布局。界面状态和实际视图由程序驱动，未逐项用手指点按，也未验证实体设备旋转。
+
+| 操作 | iPad Air 11 英寸 M3 | iPhone 17 |
+| --- | --- |
+| 书桌与最近书写 | [查看](docs/2.0/iPad-recent.png) | [查看](docs/2.0/iPhone-17-recent.png) |
+| 晴海 | [查看](docs/2.0/iPad-sea.png) | [查看](docs/2.0/iPhone-17-sea.png) |
+| 青竹 | [查看](docs/2.0/iPad-pine.png) | [查看](docs/2.0/iPhone-17-pine.png) |
+| 暮紫 | [查看](docs/2.0/iPad-iris.png) | [查看](docs/2.0/iPhone-17-iris.png) |
+| 切换本子 | [查看](docs/2.0/iPad-switch.png) | [查看](docs/2.0/iPhone-17-switch.png) |
+| 资料库 | [查看](docs/2.0/iPad-library.png) | [查看](docs/2.0/iPhone-17-library.png) |
+| 整理资料 | [查看](docs/2.0/iPad-actions.png) | [查看](docs/2.0/iPhone-17-actions.png) |
+| 放大教材 | [查看](docs/2.0/iPad-workspace-textbook.png) | [查看](docs/2.0/iPhone-17-workspace-textbook.png) |
+| 返回刚才的题 | [查看](docs/2.0/iPad-workspace-return.png) | [查看](docs/2.0/iPhone-17-workspace-return.png) |
+| 笔色快选 | [查看](docs/2.0/iPad-workspace-ink.png) | [查看](docs/2.0/iPhone-17-workspace-ink.png) |
+| 试笔与设置 | [查看](docs/2.0/iPad-panel-ink.png) | [查看](docs/2.0/iPhone-17-panel-ink.png) |
+| 查找正文 | [查看](docs/2.0/iPad-panel-find.png) | [查看](docs/2.0/iPhone-17-panel-find.png) |
+| 导出接纸预览 | [查看](docs/2.0/iPad-panel-pdf.png) | [查看](docs/2.0/iPhone-17-panel-pdf.png) |
+| 教材与草稿 | [查看](docs/2.0/iPad-workspace-paired.png) | [查看](docs/2.0/iPhone-17-workspace-paired.png) |
+| 单独放大 | [查看](docs/2.0/iPad-workspace-solo.png) | [查看](docs/2.0/iPhone-17-workspace-solo.png) |
+| 精简工具栏 | [查看](docs/2.0/iPad-workspace-quiet.png) | [查看](docs/2.0/iPhone-17-workspace-quiet.png) |
+| 放大草稿 | [查看](docs/2.0/iPad-workspace-detail.png) | [查看](docs/2.0/iPhone-17-workspace-detail.png) |
+| 分栏设置 | [查看](docs/2.0/iPad-workspace-commands.png) | [查看](docs/2.0/iPhone-17-workspace-commands.png) |
+| 书写设置 | [查看](docs/2.0/iPad-workspace-tools.png) | [查看](docs/2.0/iPhone-17-workspace-tools.png) |
+| 页面设置 | [查看](docs/2.0/iPad-workspace-page.png) | [查看](docs/2.0/iPhone-17-workspace-page.png) |
+| 两侧同时写 | [查看](docs/2.0/iPad-workspace-triple.png) | 仅宽屏 iPad |
+| 接右边 · 半张 | [查看](docs/2.0/iPad-workspace-half.png) | [查看](docs/2.0/iPhone-17-workspace-half.png) |
+| 接左边 · 一张 | [查看](docs/2.0/iPad-workspace-left.png) | [查看](docs/2.0/iPhone-17-workspace-left.png) |
+| 接右边 · 两张 | [查看](docs/2.0/iPad-workspace-double.png) | [查看](docs/2.0/iPhone-17-workspace-double.png) |
+| 放大接纸 | [查看](docs/2.0/iPad-workspace-zoom.png) | [查看](docs/2.0/iPhone-17-workspace-zoom.png) |
+| 切换到文字 | [查看](docs/2.0/iPad-workspace-text.png) | [查看](docs/2.0/iPhone-17-workspace-text.png) |
+| 接纸与草稿 | [查看](docs/2.0/iPad-workspace-study.png) | [查看](docs/2.0/iPhone-17-workspace-study.png) |
+| 淡彩 · 常用工具 | [查看](docs/2.0/iPad-workspace-tint.png) | [查看](docs/2.0/iPhone-17-workspace-tint.png) |
+| 淡彩 · 更多操作 | [查看](docs/2.0/iPad-workspace-more.png) | [查看](docs/2.0/iPhone-17-workspace-more.png) |
+| 下方笔记 | [查看](docs/2.0/iPad-workspace-note.png) | [查看](docs/2.0/iPhone-17-workspace-note.png) |
+| 拖高笔记 | [查看](docs/2.0/iPad-workspace-note-tall.png) | [查看](docs/2.0/iPhone-17-workspace-note-tall.png) |
+| 笔记全屏 | [查看](docs/2.0/iPad-workspace-note-full.png) | [查看](docs/2.0/iPhone-17-workspace-note-full.png) |
+| 经典布局 | [查看](docs/2.0/iPad-workspace-classic.png) | [查看](docs/2.0/iPhone-17-workspace-classic.png) |
+| 覆盖后的书桌 | [查看](docs/2.0/iPad.png) | [查看](docs/2.0/iPhone-17.png) |
+| 切换布局 | [查看](docs/2.0/iPad-layout.png) | [查看](docs/2.0/iPhone-17-layout.png) |
+| 导入回执 | [查看](docs/2.0/iPad-receipt.png) | [查看](docs/2.0/iPhone-17-receipt.png) |
+| 答题卡制作 | [查看](docs/2.0/iPad-exam.png) | [查看](docs/2.0/iPhone-17-exam.png) |
+
+## 原位升级、保存与文件
+
+- 两款模拟器都先安装由 1.9（18）源码构建的调试版，通过 1.9 保存路径写入 PDF、图钉、两条 PencilKit 笔迹和一份折起的左侧页笔记。覆盖安装 2.0 调试版，检查最近本子、旧笔迹、手写和文字笔记、接纸方向、折叠状态及原文件。
+- 读取约 315.2 MB 的合成 PDF，文件大小主要来自内嵌附件。测试本机收件箱、重复收取、出错隔离、重启后读回和批注。iPad 模拟器另检查了文件选择器能否弹出。真实网盘登录、下载速度和厂商的系统扩展尚未验证。
+- 1,216 页批注本由两页自制讲义交替组成。检查第 156 页跳到第 471 页再返回的页码、缩放与横向位置，检查跨页连续显示、独立草稿和接纸的笔迹、撤销、重做、分栏切换、调笔及重开后切换本子。
+- 选取两页导出，检查纸面宽度对应原页的 1、1.5、2 和 3 倍。文字另起 A4，核对 94 条记录和末尾标记，下一题仍为原页宽度。用独立 PDF 阅读器以两种倍率渲染，检查横跨图块的连续彩色笔迹。用 MuPDF 和 Poppler 的内容流顺序比较导出的中文正文与源文件文字，统一空白和 Unicode 兼容形式，校正前后逐页渲染对比。另检查五科练习答题卡的 A3 纸型和红色印刷区域。未进行实体打印和读卡机验证。
+- 两台模拟器都以同一份收件箱笔记重复收取，检查不会多出第二本。整库备份完成后恢复，逐一核对笔记与资料 ID、315 MB 资料页数与第 156 页笔记。备份恢复只在模拟器的临时资料库进行。
+- 两台模拟器分别对原件和重新排序的批注本搜索，检查「单调性」命中了全部 608 个对应页。仅有 PDF 文字层时才支持正文查找。系统重绘后出现特定 Type 1 字体编码错位时，只有原字形与字符能逐一匹配的情况才会校正新导出文件。排版和向量文字外观不变。其他字体、受限文件及不同阅读软件的文字提取效果可能有差异。
+
+### 重现导出与兼容检查
+
+- 从上面的 Actions 运行下载并解压 <code>Taoxue-simulator</code>。安装 PyMuPDF、NumPy 和 Poppler 后运行 <code>python3 ci/check_print.py 解压目录</code>。脚本核对两页的全文、笔迹接缝、接纸方向对应的纸型和续页，用两份首次打开的文件比较校正文字表前后的画面。原文与笔记只取自自动生成的样本。
+- <code>bash ci/core.sh --upgrade</code> 从本地提交 <code>a992ca2</code> 取 1.9 的存档代码。旧版写出含一份 315.2 MB 文件、1,216 页元数据和手写笔迹模拟数据的备份，2.0 读回并另存，旧版再读。用独立工具复核两次 CRC，并在 1%、50%、99% 和最后一次进度回调模拟取消恢复。备份格式互读只测试了这组共用字段，不能据此直接降级应用。
+
+## 保存性能
+
+在 Linux 的 Swift 优化构建中运行 <code>bash ci/core.sh --perf</code>，两种模式各保存 21 次。样本包含 1,216 页教材、第 156 页笔记和 3000 × 3000 草稿。每次更新阅读位置和两块模拟笔迹数据，合计 80 KiB。字节数只计索引，用时包括写入两块数据和清理旧文件。每组结束重读并对照全部页面与阅读位置。
+
+| 保存方式 | 平均索引大小 | 用时中位数 | 第 95 百分位 |
+| --- | ---: | ---: | ---: |
+| 每次完整写入 | 860,495 字节 | 52.982 毫秒 | 58.125 毫秒 |
+| 增量写入 | 2,589 字节 | 4.254 毫秒 | 7.637 毫秒 |
+
+这是同一台开发机对模拟数据的前后对照。真实笔迹的编码、硬件触控、发热和续航需在 iPad 上测试。
+
+- <code>bash ci/core.sh</code> 在本地和 macOS 运行 186 项检查。含旧版恢复、保存中断、乱序保存、完整备份、重排与删除、目录筛选、精细翻页、笔型记忆及 PDF 范围。另覆盖 1,260 组视窗与倍率、2,162 组工具宽度和页码、100 组低功耗图片解码预算。
+- <code>bash ci/core.sh --stress</code> 验证连续移动与恢复、72 次被替代的写入、288 次文件读取。最终保留 146 个有效文件，无废弃或临时文件。<code>bash ci/core.sh --calendar</code> 比对四个时区各 1,095 日的时长。
+- <code>bash ci/core.sh --replay</code> 从旧版索引开始，跨越 64 页阈值，反复换页、改接纸、换本、加页、删页和排序。420 次中有 343 次增量保存、22 次完整保存、32 次模拟新笔迹写完但索引尚未提交就中断、23 次取消。每轮重开对比整本数据，逐一核对共 65,349 次笔迹文件读取和所属页面。
+- 总页数达到 64 页后，小范围修改可使用一个累积的变更文件。超过 64 个页面改动、增删页、重排或换库会重新写入完整索引。索引和变更文件有对应版本标识。请使用应用里的完整备份转移数据，勿只复制 <code>library.json</code> 或直接回装旧版。
+
+## 安装包
+
+- 私有仓库使用标准 macOS 运行器和 Xcode 26.3 编译 arm64 版本。对比 1.9 和 2.0 的 Info.plist 共 36 项，只有版本和构建号变化。应用标识仍为 <code>com.taoxue.study</code>。
+- 将未签名产物装入兼容 ZIP 容器。应用内容与 Actions 原包逐文件相同，保留可执行权限，已用 unzip、MiniZip 和 libarchive 检查。从私有分支重新下载 ZIP 并解压比对，内部 IPA 与交付文件逐字节相同。
+- **TX20.ipa** 为 23,092,619 字节。SHA-256 为 <code>470fa7b97e0105b75182af38189da6cfd58778acecde7d4bdbfe19a1c31d4685</code>。
+- 模拟器覆盖测试不涉及闪签。真机能否直接覆盖取决于签名后的应用标识和团队。请保留旧版并先备份，安装时沿用原签名配置。
+
 # 涛学 1.9（18）验证
 
 [安装指引](README.md)　·　[五页上手图解](docs/1.9/TX19-guide.pdf)　·　[构建与检查日志](https://github.com/C4hc6ghghc-lang/Taoxue/actions/runs/52030091148)　·　[源码 a992ca2](https://github.com/C4hc6ghghc-lang/Taoxue/commit/a992ca2f5212cd5814013e42eac153d393d29fb0)
