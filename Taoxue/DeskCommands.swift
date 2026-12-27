@@ -419,11 +419,11 @@ extension Editor {
         }
         Button("批注 PDF", systemImage: "square.and.arrow.up") {
             tray.close()
-            store.export(target, format: .pdf)
+            choosePDF(target)
         }
         Button("打印", systemImage: "printer") {
             tray.close()
-            store.export(target, format: .pdf, printNow: true)
+            choosePDF(target, printNow: true)
         }
         Button("隔空投送", systemImage: "airplayaudio") {
             tray.close()

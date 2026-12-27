@@ -8,14 +8,21 @@ import VisionKit
 import WebKit
 
 extension Store {
-    func presentShare(_ urls: [URL]) {
+    func presentShare(_ urls: [URL], temporary: Bool = false) {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         guard
             var host = scenes.first(where: { $0.activationState == .foregroundActive })?.keyWindow?
                 .rootViewController
-        else { return }
+        else {
+            if temporary { Disk.cleanupTemporary(urls) }
+            error = "分享时请让涛学停留在前台。"
+            return
+        }
         while let current = host.presentedViewController { host = current }
         let panel = UIActivityViewController(activityItems: urls, applicationActivities: nil)
+        if temporary {
+            panel.completionWithItemsHandler = { _, _, _, _ in Disk.cleanupTemporary(urls) }
+        }
         if let popover = panel.popoverPresentationController {
             popover.sourceView = host.view
             popover.sourceRect = CGRect(x: host.view.bounds.midX, y: host.view.bounds.midY, width: 1, height: 1)
@@ -36,6 +43,10 @@ enum Output: String, CaseIterable {
     }
     func make(_ book: Book, in library: Library) throws -> [URL] {
         if self == .taoxue { return [try Package.write(library, book: book)] }
+        if self == .pdf {
+            guard !book.pages.isEmpty else { throw Failure.format }
+            return [try StudyPDF.write(book, in: library, plan: PDFPlan(indices: 0...(book.pages.count - 1)))]
+        }
         let url = try Disk.temp(book.name + "." + rawValue)
         let sources = Render.SourcePages()
         switch self {
@@ -48,23 +59,6 @@ enum Output: String, CaseIterable {
                     }).joined(separator: "\n")
             }.joined(separator: "\n\n")
             try text.write(to: url, atomically: true, encoding: .utf8)
-        case .pdf:
-            var problem: Error?
-            try UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 595, height: 842)).writePDF(to: url) {
-                context in
-                for p in book.pages {
-                    autoreleasepool {
-                        let output = p.paper.pdfSize
-                        context.beginPage(withBounds: CGRect(origin: .zero, size: output), pageInfo: [:])
-                        context.cgContext.scaleBy(
-                            x: output.width / p.paper.width, y: output.height / p.paper.height)
-                        do { try Render.full(p, library.allFiles, context.cgContext, sources: sources) } catch {
-                            problem = error
-                        }
-                    }
-                }
-            }
-            if let problem { throw problem }
         default:
             let doc = self == .docx ? try WordWriter(url) : nil
             var pages = [URL]()
@@ -115,13 +109,14 @@ extension Store {
                     return [try Package.write(snapshot)]
                 }.value
                 if printNow, let url = urls.first {
-                    printDocument(url)
+                    printDocument(url, temporary: true)
                 } else if album {
+                    defer { Disk.cleanupTemporary(urls) }
                     try await PHPhotoLibrary.shared().performChanges {
                         for url in urls { PHAssetChangeRequest.creationRequestForAssetFromImage(atFileURL: url) }
                     }
                 } else {
-                    presentShare(urls)
+                    presentShare(urls, temporary: true)
                 }
             } catch { self.error = error.localizedDescription }
         }
@@ -133,7 +128,7 @@ extension Store {
                 let url = try await Task.detached(priority: .userInitiated) {
                     try Package.write(Library(), material: item)
                 }.value
-                presentShare([url])
+                presentShare([url], temporary: true)
             } catch { self.error = error.localizedDescription }
         }
     }

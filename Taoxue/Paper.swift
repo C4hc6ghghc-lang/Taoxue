@@ -148,23 +148,48 @@ enum Render {
             return page
         }
     }
-    static func full(_ p: Leaf, _ files: [Material], _ c: CGContext, sources: SourcePages = SourcePages()) throws {
+    static func divider(_ page: Paper, in c: CGContext) {
+        c.saveGState()
+        defer { c.restoreGState() }
+        let x = page.size.width / 2
+        c.setStrokeColor(UIColor(rgb: page.line).withAlphaComponent(0.55).cgColor)
+        c.setLineWidth(1.25)
+        c.setLineDash(phase: 0, lengths: [6, 4])
+        c.move(to: CGPoint(x: x, y: 0))
+        c.addLine(to: CGPoint(x: x, y: page.size.height))
+        c.strokePath()
+    }
+    static func full(_ p: Leaf, _ files: [Material], _ c: CGContext, sources: SourcePages = SourcePages(),
+        doubleMargin: Bool = false) throws {
+        c.saveGState()
+        defer { c.restoreGState() }
+        c.clip(to: CGRect(origin: .zero, size: p.paper.size))
         paper(p.paper, c)
+        if doubleMargin { divider(p.paper, in: c) }
         for e in p.objects {
+            try Task.checkCancellation()
             if e.kind == .page {
                 guard let material = files.first(where: { $0.id == e.reference }) else { throw Failure.format }
                 object(e, files, c, resolved: try sources.page(material, e.page))
             } else if e.kind == .photo {
-                guard let image = UIImage(contentsOfFile: Disk.url(e.value).path) else { throw Failure.format }
+                let budget = Int(max(1152, min(4096, max(e.width, e.height) * 3)))
+                guard let image = PagePreview.image(Disk.url(e.value), limit: budget) else { throw Failure.format }
                 object(e, files, c, cached: image)
             } else {
                 object(e, files, c)
             }
         }
         if let name = p.ink {
-            let ink = try PKDrawing(data: Data(contentsOf: Disk.url(name)))
-            let r = CGRect(origin: .zero, size: p.paper.size)
-            ink.image(from: r, scale: min(2, 3600 / max(r.width, r.height))).draw(in: r)
+            let ink = try PKDrawing(data: Data(contentsOf: Disk.url(name), options: .mappedIfSafe))
+            for patch in InkPatch.patches(page: p.paper.size, ink: ink.bounds) {
+                try Task.checkCancellation()
+                autoreleasepool {
+                    c.saveGState()
+                    c.clip(to: patch.core)
+                    ink.image(from: patch.raster, scale: patch.scale).draw(in: patch.raster)
+                    c.restoreGState()
+                }
+            }
         }
     }
 }

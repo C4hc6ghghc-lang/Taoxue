@@ -267,11 +267,11 @@ extension Editor {
         if let original = store.file(target.source) {
             Button("导出原件", systemImage: "doc") { store.presentShare([Disk.url(original.file)]) }
         }
-        Button("导出批注 PDF", systemImage: "square.and.arrow.up") { store.export(target, format: .pdf) }
-        Button("打印", systemImage: "printer") { store.export(target, format: .pdf, printNow: true) }
+        Button("导出批注 PDF", systemImage: "square.and.arrow.up") { choosePDF(target) }
+        Button("打印", systemImage: "printer") { choosePDF(target, printNow: true) }
         Button("隔空投送可编辑笔记", systemImage: "airplayaudio") { store.export(target) }
         Menu("更多格式") {
-            ForEach(Output.allCases, id: \.self) { output in
+            ForEach(Output.allCases.filter { $0 != .pdf }, id: \.self) { output in
                 Button(output.title) { store.export(target, format: output) }
             }
             Button("保存全部页到相册") { store.export(target, format: .jpg, album: true) }

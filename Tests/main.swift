@@ -1029,3 +1029,75 @@ do {
     let shelf = Library(books: [Book(name: "旧本", archived: true, source: file), live, Book(name: "批注2", source: file)])
     check(shelf.annotationsByFile[file]?.id == live.id && shelf.annotationsByFile.count == 1, "资料架与打开批注选择同一本，忽略旧收藏和重复来源")
 }
+
+do {
+    let book = Book(name: "导数/练习 · 批注", draft: false, pages: (1...20).map { Leaf(title: "页\($0)") }, current: 9, source: UUID())
+    var order = OutputRange(book)
+    check(order.indices(in: book) == 9...9 && !order.includeNotes, "长册默认只导当前页，个人笔记须明确选入")
+    order.scope = .span
+    order.first = " ９"
+    order.last = "１０ "
+    check(order.indices(in: book) == 8...9, "可打印跨页题目，起止页包含两端")
+    order.last = "8"
+    check(order.indices(in: book) == nil, "拒绝倒序范围")
+    order.last = "21"
+    check(order.indices(in: book) == nil, "拒绝超出末尾的导出页码")
+    order.scope = .all
+    check(order.indices(in: book) == 0...19, "整本导出含第一页与最后一页")
+    var page = book.pages[9]
+    page.paper.printWidth = 570
+    page.paper.printHeight = 808
+    var valid = true
+    for size in MarginWidth.allCases {
+        for left in [true,false] {
+            var join = NoteJoin(page.paper.size, width: size, left: left)
+            join.folded = true
+            page.memo = PageMemo(text: "折叠笔记", ink: "note.pk", join: join)
+            let sheet = PrintedSheet(page, includeNotes: true)
+            let width = CGFloat(570) * size.factor
+            if sheet.page.size != page.paper.pdfSize || sheet.margin?.width != width
+                || sheet.page.minX != (left ? width : 0) || sheet.margin?.minX != (left ? 0 : 570)
+                || sheet.bounds != CGRect(x: 0, y: 0, width: width + 570, height: 808)
+                || sheet.note?.ink != "note.pk" || sheet.text != "折叠笔记" { valid = false }
+        }
+    }
+    check(valid, "左右半张、一张和两张附纸均沿原边拼接，含收起笔记，不改正文物理尺寸")
+    let clean = PrintedSheet(page, includeNotes: false)
+    check(clean.note == nil && clean.text == nil && clean.bounds.size == page.paper.pdfSize, "关闭笔记后 PDF 只剩原纸与正文批注")
+    page.memo = PageMemo(text: "复习")
+    let typed = PrintedSheet(page, includeNotes: true)
+    check(typed.margin == nil && typed.text == "复习", "纯文字笔记另起页，避免插入空白页边")
+    let old = PrintedSheet(Leaf(memo: PageMemo(ink: "old.pk")), includeNotes: true)
+    check(old.note?.paper.pattern == .ruled && old.note?.ink == "old.pk", "旧版下方手写笔记沿用原规格和坐标")
+    let spec = PDFPlan(indices: 8...9, includeNotes: true)
+    check(spec.filename(book) == "导数-练习 · 第9-10页 · 含笔记.pdf", "导出文件名含范围与笔记标识，过滤路径分隔符")
+    let rect = CGRect(x: 0,y: 0,width: 3000,height: 3000)
+    let jobs = InkPatch.patches(page: rect.size, ink: rect)
+    let area = jobs.reduce(CGFloat.zero) { $0 + $1.core.width * $1.core.height }
+    check(abs(area - rect.width * rect.height) < 0.001 && jobs.count == 25
+        && jobs.allSatisfy { patch in
+            let frame = patch.raster, core = patch.core
+            return frame.minX < core.minX && frame.maxX > core.maxX && frame.minY < core.minY && frame.maxY > core.maxY
+                && frame.width * patch.scale <= 1284.01 && frame.height * patch.scale <= 1284.01
+        },
+        "3000 方纸导出分块带出血，覆盖全纸且每次栅格化不超过 1284 像素")
+    let small = InkPatch.patches(page: rect.size, ink: CGRect(x: 10, y: 30, width: 26, height: 30))
+    check(small.count == 1 && small[0].core.width < 40 && InkPatch.patches(page: rect.size, ink: .null).isEmpty,
+        "局部笔迹裁边，空白纸不分配笔迹图")
+}
+
+do {
+    let fm = FileManager.default
+    let dest = try Disk.temp("题目.pdf")
+    let other = dest.deletingLastPathComponent().appendingPathComponent("保留.pdf")
+    let sample = Data([10, 13, 30])
+    try sample.write(to: dest)
+    try sample.write(to: other)
+    let original = Disk.url(try Disk.put(sample, "pdf"))
+    Disk.cleanupTemporary([dest, original])
+    check(!fm.fileExists(atPath: dest.path) && fm.fileExists(atPath: original.path)
+        && fm.fileExists(atPath: other.path), "分享结束仅释放临时副本，保留资料原件和同目录的其他文件")
+    Disk.cleanupTemporary([other])
+    check(!fm.fileExists(atPath: dest.deletingLastPathComponent().path), "分享取消或完成后回收空的临时工作目录")
+    try fm.removeItem(at: original)
+}

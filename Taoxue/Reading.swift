@@ -30,8 +30,9 @@ extension Store {
         guard lastSaveOK else { throw Failure.corrupt }
         return book
     }
-    func printDocument(_ url: URL) {
+    func printDocument(_ url: URL, temporary: Bool = false) {
         guard UIPrintInteractionController.canPrint(url) else {
+            if temporary { Disk.cleanupTemporary([url]) }
             error = "当前文件无法打印。"
             return
         }
@@ -44,10 +45,15 @@ extension Store {
         if let window = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first(where: {
             $0.activationState == .foregroundActive
         })?.keyWindow {
-            printer.present(
+            let shown = printer.present(
                 from: CGRect(x: window.bounds.midX, y: window.bounds.midY, width: 1, height: 1), in: window,
-                animated: true, completionHandler: nil)
+                animated: true) { _, _, _ in
+                    if temporary { Disk.cleanupTemporary([url]) }
+                }
+            if shown { return }
         }
+        if temporary { Disk.cleanupTemporary([url]) }
+        error = "未能打开打印面板，请回到涛学后重试。"
     }
 }
 struct PDFReader: UIViewRepresentable {

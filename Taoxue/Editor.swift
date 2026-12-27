@@ -8,6 +8,8 @@ struct Editor: View {
     @Binding var book: Book
     @AppStorage(InterfaceStyle.key) var style = InterfaceStyle.simple
     @State var tray = EditorTray()
+    @State var pdfRequest: PDFRequest?
+    @State var pdfDelivery: PDFDelivery?
     @State var switching = false
     @State var nextDocument: UUID?
     @State var pageTrail = PageTrail()
@@ -94,6 +96,9 @@ struct Editor: View {
             }.background(colors.page.ignoresSafeArea()).toolbar(.hidden, for: .navigationBar)
         }.themed(colors).readingTint(.whole)
             .environment(\.taoStyle, style)
+            .sheet(item: $pdfRequest, onDismiss: deliverPDF) { request in
+                PDFOptions(request: request) { pdfDelivery = $0 }
+            }
             .sheet(isPresented: $switching, onDismiss: finishSwitch) {
                 BookSwitcher(current: book.id) { nextDocument = $0 }
             }
