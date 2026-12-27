@@ -365,6 +365,7 @@ enum PageFilter: String, CaseIterable {
     case starred = "书签"
     case marked = "批注"
     case notes = "页笔记"
+    case bodyText = "正文"
 
     func accepts(_ sheet: Leaf) -> Bool {
         switch self {
@@ -373,6 +374,7 @@ enum PageFilter: String, CaseIterable {
         case .marked:
             return sheet.ink != nil || sheet.objects.contains { $0.locked != true && $0.questionNumber == nil }
         case .notes: return sheet.memo?.hasContent == true
+        case .bodyText: return false // A separate, explicit search reads the source PDF.
         }
     }
 

@@ -54,7 +54,10 @@ run_screen() {
   if [[ "$marker" != "-" ]]; then
     for i in {1..110}; do
       if ! kill -0 "$pid" 2>/dev/null; then
-        tail -40 "$tmp/launch.log" || true
+        tail -60 "$tmp/launch.log" || true
+        for sample in "$root"/tmp/practice-*.pdf; do
+          if [[ -f "$sample" ]]; then cp "$sample" "$out/"; fi
+        done
         for image in "$root"/tmp/workspace-*.png; do
           if [[ -f "$image" ]]; then cp "$image" "$out/$label-$(basename "$image")"; fi
         done
@@ -113,12 +116,16 @@ while read -r device label model; do
     test -s "$out/$label-workspace-$part.png"
   done
   if [[ "$label" == "iPad" ]]; then
-    for kind in spread wide clean; do
+    for kind in source spread wide clean; do
       cp "$root/tmp/practice-$kind.pdf" "$out/"
     done
   fi
   echo "Print output OK: selected span, optional folded ink, left/right attachments, long typed text, unchanged source ($model)"
+  echo "Search OK: Chinese PDF selection after reordering, direct lookup and 608 matching workbook pages ($model)"
   run_screen switch-verified -switch -switchTest
+  for panel in find ink pdf; do
+    cp "$root/tmp/panel-$panel.png" "$out/$label-panel-$panel.png"
+  done
   run_screen - -recent
   echo "Switch OK: return location, saved pens, active canvas and independent handwriting after reopening ($model)"
   echo "Joined note OK: old memo, half right, whole left, double, pinch scale, independent history, fold, restore, desk, tint ($model)"

@@ -564,9 +564,9 @@
                 source.workspace?.both == true && source.workspace?.first == original.id
                     && source.workspace?.second == second.id, "layout disk")
             precondition(source.pages[156].memo == nil && source.pages[155].memo?.text.contains("变号") == true)
-            let onTablet = tablet
             try! await Task.detached {
-                try StudyChecks.pdf(source, in: persisted, saveExamples: onTablet)
+                try StudyChecks.pdf(source, in: persisted, saveExamples: true)
+                try await StudyChecks.findProblem(source, in: persisted)
             }.value
             let example = Material(name: "移除样本", file: try! Disk.put(Data("demo".utf8), "txt"))
             store.library.files.append(example)

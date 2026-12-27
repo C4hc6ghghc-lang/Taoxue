@@ -44,7 +44,14 @@ struct PDFOptions: View {
     init(request: PDFRequest, publish: @escaping (PDFDelivery) -> Void) {
         self.request = request
         self.publish = publish
-        self._choice = State(initialValue: OutputRange(request.book))
+        var initial = OutputRange(request.book)
+        #if DEBUG && targetEnvironment(simulator)
+            if ProcessInfo.processInfo.arguments.contains("-switchTest") {
+                initial.scope = .span
+                initial.includeNotes = true
+            }
+        #endif
+        self._choice = State(initialValue: initial)
     }
     private var book: Book { request.book }
     private var selected: ClosedRange<Int>? { choice.indices(in: book) }
@@ -141,11 +148,20 @@ struct PDFOptions: View {
         let sheet = book.pages[index]
         let layout = PrintedSheet(sheet, includeNotes: choice.includeNotes)
         return VStack(spacing: 10) {
-            HStack(spacing: 3) {
-                if let note = layout.note, layout.page.minX > 0 { SheetPreview(sheet: note, height: 100) }
-                SheetPreview(sheet: sheet, height: 100)
-                if let note = layout.note, layout.page.minX == 0 { SheetPreview(sheet: note, height: 100) }
-            }.padding(.vertical, 6)
+            GeometryReader { view in
+                let ratio = layout.bounds.width / max(1, layout.bounds.height)
+                let height = max(1, min(122, (view.size.width - 6) / max(0.01, ratio)))
+                HStack(spacing: 2) {
+                    if let note = layout.note, let margin = layout.margin, layout.page.minX > 0 {
+                        SheetPreview(sheet: note, height: height, pageRatio: margin.width / margin.height)
+                    }
+                    SheetPreview(
+                        sheet: sheet, height: height, pageRatio: layout.page.width / layout.page.height)
+                    if let note = layout.note, let margin = layout.margin, layout.page.minX == 0 {
+                        SheetPreview(sheet: note, height: height, pageRatio: margin.width / margin.height)
+                    }
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            }.frame(height: 130).padding(.vertical, 4).accessibilityHidden(true)
             Text(book.displayTitle).font(.headline).lineLimit(1).truncationMode(.middle)
             Text(description).font(.subheadline.monospacedDigit()).foregroundStyle(
                 range == nil ? Color.red : colors.ink.opacity(0.65))

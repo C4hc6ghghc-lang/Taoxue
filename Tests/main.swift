@@ -1101,3 +1101,74 @@ do {
     check(!fm.fileExists(atPath: dest.deletingLastPathComponent().path), "分享取消或完成后回收空的临时工作目录")
     try fm.removeItem(at: original)
 }
+
+// In-PDF lookup is deliberately separate from notebook metadata filtering.
+do {
+    let novel = "题 　一 \n 函数 的单调\n区间为"
+    let match = TextExcerpt(text: novel, term: " 单 调区间 ")
+    check(match?.word == "单调区间" && match?.before == "题一函数的" && match?.after == "为",
+        "正文搜索跨中文换行和排版空格，保留题目上下文")
+    check(TextExcerpt(text: "The   Air\n  Pressure at ８ km", term: "AIR Pressure")?.word == "Air Pressure"
+        && TextExcerpt(text: "题８与题９", term: "8")?.word == "８",
+        "英文保留词边界，忽略大小写和全角差异")
+    check(TextExcerpt(text: String(repeating: "甲", count: 300) + "🐱" + String(repeating: "乙", count: 300), term:"🐱")?.before.count == 19
+        && TextExcerpt(text:"开头",term:"尾") == nil && TextExcerpt(text:"", term:" ") == nil,
+        "正文截取限制长度且不拆开表情，空输入和不匹配时没有假结果")
+    let id = UUID()
+    let x = Element(kind:.page, reference:id, page: 55, locked:true)
+    let foreign = Element(kind:.page,reference:UUID(),page:55,locked:true)
+    let embedded = Element(kind:.page,reference:id,page:2,locked:false)
+    let note = Leaf(paper:Paper(), objects:[x])
+    var sample = Book(name:"混排",draft:false,pages:[
+        Leaf(paper:Paper()), note, Leaf(paper:Paper(),objects:[foreign,embedded]), Leaf(paper:Paper(),objects:[x])
+    ],source:id)
+    let targets = TextLocation.locations(in:sample)
+    check(targets.map(\.source) == [55,55] && targets.map(\.id) == [1,3], "正文查找只对应原资料底页，排除插图与空白页")
+    sample.pages.swapAt(0,1)
+    check(targets[0].target?.resolve(in:sample) == 0, "搜索结果按页面身份跳转，换序后仍回到正确页")
+    sample.pages.removeFirst()
+    check(targets[0].target?.resolve(in:sample) == nil, "查找时原页被删，不误跳到后一页")
+}
+
+do {
+    let name = "AAAAAB+.Test-CN"
+    let table = Data("""
+        /CMapType 2 def
+        2 beginbfrange
+        <21><21><4ece>
+        <22><22><7531>
+        endbfrange
+        """.utf8)
+    let original = QuartzFont(name:name, glyphs:[33:11,34:22], unicode:table)!
+    let exported = QuartzFont(name:"AAAAAC+.Test-CN", glyphs:[33:22,34:11], unicode:table)!
+    let fixed = exported.correction(from:original)!
+    let parsed = QuartzFont(name:name,glyphs:exported.glyphs,unicode:fixed)!
+    check(parsed.values[33] == "7531" && parsed.values[34] == "4ECE", "按源字形恢复重排后教材的中文复制顺序")
+    let other = QuartzFont(name:"AAAAAB+.Other",glyphs:[33:22,34:11],unicode:table)!
+    let incomplete = QuartzFont(name:name,glyphs:[33:22,34:55],unicode:table)!
+    check(original.correction(from:original) == nil && parsed.correction(from:original) == nil
+        && other.correction(from:original) == nil && incomplete.correction(from:original) == nil,
+        "原有文字正确、字体不同或缺少字形证据时保留默认输出")
+    check(QuartzFont(name:name,glyphs:[33:3],unicode:Data("/CMapType 2 def\n1 beginbfchar\n<21><oops>\nendbfchar\n".utf8)) == nil, "不使用损坏的字符映射")
+    let codes = Dictionary(uniqueKeysWithValues: (0...255).map { ($0,"4E00") })
+    let all = QuartzFont(name:name,glyphs:[0:22],unicode:QuartzFont.cmap(codes))
+    check(all?.values == codes, "完整 256 字符映射按 PDF 规范分组")
+    var data = Data("%PDF-1.4\n".utf8)
+    var xref = "xref\n0 4\n0000000000 65535 f \n"
+    for obj in ["1 0 obj\n<< /Type /Catalog >>\nendobj\n",
+        "2 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /\(name)\n/ToUnicode 3 0 R >>\nendobj\n",
+        "3 0 obj\n<< /Length 1 >>\nstream\nX\nendstream\nendobj\n"] {
+        xref += String(format: "%010lld 00000 n \n", Int64(data.count))
+        data.append(Data(obj.utf8))
+    }
+    let start = data.count
+    xref += "trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n\(start)\n%%EOF\n"
+    data.append(Data(xref.utf8))
+    let change = try QuartzTextUpdate.appendix(for:data,corrections:[name:fixed])!
+    check(change.starts(with:Data("3 0 obj".utf8)) && String(decoding:change,as:UTF8.self).contains("/Prev \(start)"),
+        "仅追加新导出 PDF 的文字表，原字形和页面内容不变")
+    let again = try QuartzTextUpdate.appendix(for:data+change,corrections:[name:fixed])
+    let wrong = try QuartzTextUpdate.appendix(for:data,corrections:["unknown":fixed])
+    let cut = try QuartzTextUpdate.appendix(for:data.dropLast(50),corrections:[name:fixed])
+    check(again == nil && wrong == nil && cut == nil, "未知、截断和已更新的文件都不二次追加")
+}

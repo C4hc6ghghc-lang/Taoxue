@@ -482,7 +482,9 @@ struct Reader: View {
             .onChange(of: zoom) { _, _ in rememberAfterInteraction() }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in remember() }
             .sheet(isPresented: $finder) {
-                if let pdf { PageFinder(pdf: pdf, index: Binding(get: { index }, set: go), marks: marks) }
+                if let pdf {
+                    PageFinder(pdf: pdf, index: Binding(get: { index }, set: go), marks: marks, file: Disk.url(file.preview))
+                }
             }
             .alert("无法开始批注", isPresented: Binding(get: { !problem.isEmpty }, set: { _ in problem = "" })) {
                 Button("知道了") {}

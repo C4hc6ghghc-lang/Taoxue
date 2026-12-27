@@ -16,7 +16,7 @@ enum StudyPDF {
         var finished = false
         defer { if !finished { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) } }
         let files = library.allFiles
-        let sources = Render.SourcePages()
+        let sources = Render.SourcePages(preserveText: true)
         var issue: Error?
         var written = 0
         let renderer = UIGraphicsPDFRenderer(bounds: textPage)
@@ -60,6 +60,7 @@ enum StudyPDF {
         }
         if let issue { throw issue }
         try Task.checkCancellation()
+        try sources.characters?.finish(url)
         guard written > 0, let document = CGPDFDocument(url as CFURL), document.numberOfPages == written
         else { throw Failure.corrupt }
         finished = true

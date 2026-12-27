@@ -340,55 +340,84 @@ struct Contents: View {
 
     init(book: Binding<Book>, notesOnly: Bool = false, openNote: ((PageAddress) -> Void)? = nil) {
         self._book = book
-        self._scope = State(initialValue: notesOnly ? .notes : .all)
+        let start: PageFilter = notesOnly ? .notes : .all
+        #if DEBUG && targetEnvironment(simulator)
+            let sample = ProcessInfo.processInfo.arguments.contains("-switchTest")
+            self._scope = State(initialValue: sample ? .bodyText : start)
+            self._query = State(initialValue: sample ? "单调性" : "")
+        #else
+            self._scope = State(initialValue: start)
+        #endif
         self.openNote = openNote
     }
     private var notesOnly: Bool { scope == .notes }
     private var unfiltered: Bool { scope == .all && query.isEmpty }
+    private var source: Material? {
+        guard let item = store.file(book.source), item.hasPages else { return nil }
+        return item
+    }
+
+    private var filters: some View {
+        Picker("筛选页面", selection: $scope) {
+            ForEach(PageFilter.allCases.filter { $0 != .bodyText || source != nil }, id: \.self) { choice in
+                Text(choice.rawValue).tag(choice)
+            }
+        }.pickerStyle(.segmented).padding(.horizontal, 16).padding(.vertical, 8)
+    }
+
+    private var pageRows: some View {
+        let rows = scope.entries(of: book, query: query)
+        return ScrollViewReader { proxy in
+            List {
+                if rows.isEmpty {
+                    if !query.isEmpty {
+                        ContentUnavailableView.search(text: query)
+                    } else {
+                        ContentUnavailableView {
+                            Label(
+                                "还没有\(scope.rawValue)",
+                                systemImage: scope == .starred ? "bookmark" : "note.text")
+                        } description: {
+                            Text(
+                                scope == .starred
+                                    ? "点页面旁的书签，就能在这里找到它。"
+                                    : (notesOnly ? "阅读时点「本页笔记」，就能手写或打字。" : "在纸面写字、加图或插入文字后再来查看。"))
+                        }
+                    }
+                }
+                ForEach(rows) { address in
+                    if let i = address.resolve(in: book) {
+                        row(book.pages[i], index: i, address: address).swipeActions {
+                            if unfiltered { Button("删除页面", role: .destructive) { pending = book.pages[i] } }
+                        }.moveDisabled(!unfiltered)
+                    }
+                }.onMove { from, to in
+                    guard unfiltered else { return }
+                    var changed = book
+                    let active = changed.pages[changed.current].id
+                    changed.pages.move(fromOffsets: from, toOffset: to)
+                    changed.current = changed.pages.firstIndex { $0.id == active } ?? 0
+                    book = changed
+                }
+            }.listStyle(.plain).scrollDismissesKeyboard(.interactively).task(id: scope) {
+                guard query.isEmpty, let near = rows.first(where: { $0.index >= book.current }) ?? rows.last
+                else { return }
+                await Task.yield()
+                if !Task.isCancelled { proxy.scrollTo(near.id, anchor: .center) }
+            }
+        }
+    }
 
     var body: some View {
         NavigationStack {
-            let rows = scope.entries(of: book, query: query)
             VStack(spacing: 0) {
-                Picker("筛选页面", selection: $scope) {
-                    ForEach(PageFilter.allCases, id: \.self) { choice in Text(choice.rawValue).tag(choice) }
-                }.pickerStyle(.segmented).padding(.horizontal, 16).padding(.vertical, 8)
-                ScrollViewReader { proxy in
-                    List {
-                        if rows.isEmpty {
-                            if !query.isEmpty {
-                                ContentUnavailableView.search(text: query)
-                            } else {
-                                ContentUnavailableView {
-                                    Label("还没有\(scope.rawValue)", systemImage: scope == .starred ? "bookmark" : "note.text")
-                                } description: {
-                                    Text(scope == .starred ? "点页面旁的书签，就能在这里找到它。" :
-                                        (notesOnly ? "阅读时点「本页笔记」，就能手写或打字。" : "在纸面写字、加图或插入文字后再来查看。"))
-                                }
-                            }
-                        }
-                        ForEach(rows) { address in
-                            if let i = address.resolve(in: book) {
-                                row(book.pages[i], index: i, address: address)
-                                    .swipeActions {
-                                        if unfiltered { Button("删除页面", role: .destructive) { pending = book.pages[i] } }
-                                    }.moveDisabled(!unfiltered)
-                            }
-                        }.onMove { from, to in
-                            guard unfiltered else { return }
-                            var changed = book
-                            let active = changed.pages[changed.current].id
-                            changed.pages.move(fromOffsets: from, toOffset: to)
-                            changed.current = changed.pages.firstIndex { $0.id == active } ?? 0
-                            book = changed
-                        }
-                    }
-                    .listStyle(.plain).scrollDismissesKeyboard(.interactively)
-                    .task(id: scope) {
-                        guard query.isEmpty, let near = rows.first(where: { $0.index >= book.current }) ?? rows.last else { return }
-                        await Task.yield()
-                        if !Task.isCancelled { proxy.scrollTo(near.id, anchor: .center) }
-                    }
+                filters
+                if scope == .bodyText, let file = source {
+                    PassageResults(
+                        file: Disk.url(file.preview), book: book, count: book.pages.count, term: query
+                    ) { if let address = $0.target { go(address, showMemo: false) } }
+                } else {
+                    pageRows
                 }
             }.sheet(item: $movePage) { source in
                 NavigationStack {
@@ -398,10 +427,10 @@ struct Contents: View {
                         }
                     }
                 }
-            }.navigationTitle("目录与书签").navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
-                prompt: "页码、标题、页笔记或图钉文字")
-            .toolbar {
+            }.navigationTitle("目录与书签").navigationBarTitleDisplayMode(.inline).searchable(
+                text: $query, placement: .navigationBarDrawer(displayMode: .always),
+                prompt: scope == .bodyText ? "输入教材中的字词" : "页码、标题、页笔记或图钉文字"
+            ).toolbar {
                 if unfiltered { EditButton() }
                 Button("完成") { dismiss() }
             }.alert(
@@ -417,8 +446,21 @@ struct Contents: View {
     }
     func row(_ p: Leaf, index i: Int, address: PageAddress) -> some View {
         HStack(spacing: 8) {
-            Button(String(i + 1)) { go(address, showMemo: notesOnly) }.buttonStyle(
-                TaoButton(selected: i == book.current))
+            Button {
+                go(address, showMemo: notesOnly)
+            } label: {
+                SheetPreview(sheet: p, height: 62).frame(minWidth: 49, minHeight: 66).overlay(
+                    alignment: .bottom
+                ) {
+                    Text(String(i + 1)).font(.caption.bold().monospacedDigit()).frame(
+                        minWidth: 24, minHeight: 18
+                    ).padding(.horizontal, 4).foregroundStyle(
+                        i == book.current ? colors.contrast : colors.ink
+                    ).background(i == book.current ? colors.accent : colors.bar, in: Capsule()).overlay(
+                        Capsule().stroke(colors.ink.opacity(0.14), lineWidth: 0.6))
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityLabel("跳到第 \(i+1) 页").accessibilityAddTraits(
+                i == book.current ? .isSelected : [])
             VStack(alignment: .leading, spacing: 5) {
                 TextField(
                     "第 \(i+1) 页",
@@ -497,6 +539,7 @@ extension View {
         if #available(iOS 18, *) { self.presentationSizing(.page) } else { self }
     }
 }
+
 
 extension BookShelf {
     fileprivate var modernShelf: some View {

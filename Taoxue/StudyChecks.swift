@@ -12,6 +12,10 @@
                     try FileManager.default.copyItem(at: url, to: target)
                 }
             }
+            let example = shelf.allFiles.first(where: { $0.id == input.source })!
+            let source = Disk.url(example.preview)
+            let sourceData = try Data(contentsOf: source)
+            try keep(source, "source")
             let right = input.pages[155].paper.pdfSize
             var copy = input
             let span = 155...156
@@ -73,6 +77,44 @@
             }
             try keep(wide, "wide")
             precondition(input.pages[156].memo == nil && input.pages[155].ink != path)
+            let again = try Data(contentsOf: source)
+            precondition(again == sourceData)
+            let raw = PDFDocument(url: source)!
+            let titles = ["由导数图像判断函数的单调性", "从单调区间到极值"]
+            for i in 0...1 {
+                let baseline = TextExcerpt.join(raw.page(at: 1 - i)!.string ?? "")
+                precondition(baseline.contains(titles[i]), "the fixture is missing the Chinese text layer")
+                for sample in [original, extras, wideDoc] {
+                    let page = sample.page(at: i == 0 ? 0 : sample.pageCount - 1)!
+                    let line = TextExcerpt.join(page.string ?? "")
+                    precondition(
+                        line.contains(titles[i]),
+                        "exported Chinese text no longer matches: \(line.prefix(130))")
+                }
+            }
+        }
+
+        static func findProblem(_ volume: Book, in shelf: Library) async throws {
+            let source = shelf.allFiles.first(where: { $0.id == volume.source })!
+            let file = Disk.url(source.preview)
+            let worker = TextLookup(file, term: "单调性", in: volume, count: volume.pages.count)
+            var found = [Int]()
+            while true {
+                let output = try await worker.next()
+                precondition(output.total == 1216 && output.failed == 0)
+                found.append(contentsOf: output.hits.map(\.id))
+                if output.checked == output.total { break }
+            }
+            precondition(
+                found == Array(stride(from: 1, to: 1216, by: 2)), "wrong source-to-book search mapping")
+            let reader = TextLookup(file, term: "从单调区间", in: nil, count: 2)
+            var originals = [Int]()
+            while true {
+                let output = try await reader.next()
+                originals.append(contentsOf: output.hits.map(\.id))
+                if output.checked == output.total { break }
+            }
+            precondition(originals == [0])
         }
     }
 
@@ -82,6 +124,31 @@
             precondition(
                 store.writingID == book.id && link.board != nil, "the opened canvas has the wrong identity")
             if book.pages.count == 1216 {
+                guard let window = link.board?.window else { fatalError("Missing editor") }
+                func panel(_ name: String) {
+                    let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+                        _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+                    }
+                    let output = FileManager.default.temporaryDirectory.appendingPathComponent(
+                        "panel-\(name).png")
+                    try! image.pngData()!.write(to: output)
+                }
+                activate(.main)
+                choosePDF(book)
+                try? await Task.sleep(for: .milliseconds(1160))
+                panel("pdf")
+                pdfRequest = nil
+                try? await Task.sleep(for: .milliseconds(720))
+                catalog(.main)
+                try? await Task.sleep(for: .milliseconds(1560))
+                panel("find")
+                directory = nil
+                try? await Task.sleep(for: .milliseconds(720))
+                openPenSettings()
+                try? await Task.sleep(for: .milliseconds(990))
+                panel("ink")
+                settings = false
+                try? await Task.sleep(for: .milliseconds(760))
                 guard let id = store.library.books.first(where: { $0.name == "数学笔记" })?.id else {
                     fatalError("No existing notebook")
                 }

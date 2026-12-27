@@ -134,6 +134,10 @@ enum Render {
         }
     }
     final class SourcePages {
+        let characters: SourceCharacters?
+        init(preserveText: Bool = false) {
+            characters = preserveText ? SourceCharacters() : nil
+        }
         private var current: URL?
         private var document: PDFDocument?
         func page(_ file: Material, _ index: Int) throws -> PDFPage {
@@ -145,6 +149,7 @@ enum Render {
             guard let document, !document.isLocked, index >= 0, index < document.pageCount,
                 let page = document.page(at: index)
             else { throw Failure.format }
+            characters?.record(page.pageRef, from: url)
             return page
         }
     }

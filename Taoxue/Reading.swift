@@ -8,9 +8,7 @@ extension Store {
         if let i = library.books.firstIndex(where: { $0.source == file.id && !$0.archived }) {
             if let page,
                 let target = library.books[i].pages.firstIndex(where: {
-                    $0.objects.contains { e in
-                        e.reference == file.id && e.kind == .page && e.page == page
-                    }
+                    $0.objects.contains { e in e.reference == file.id && e.kind == .page && e.page == page }
                 })
             {
                 library.books[i].current = target
@@ -19,12 +17,16 @@ extension Store {
         }
         let pages = try await Task.detached(priority: .userInitiated) { try file.makePages(nil) }.value
         try Task.checkCancellation()
-        guard !pages.isEmpty, library.files.contains(where: { $0.id == file.id && $0.preview == file.preview })
+        guard !pages.isEmpty,
+            library.files.contains(where: { $0.id == file.id && $0.preview == file.preview })
         else { throw Failure.format }
-        if let existing = library.books.first(where: { $0.source == file.id && !$0.archived }) { return existing }
+        if let existing = library.books.first(where: { $0.source == file.id && !$0.archived }) {
+            return existing
+        }
         let book = Book(
             name: file.name + " · 批注", draft: false, pages: pages,
-            current: PageDestination.safe(page ?? file.readingIndex ?? 0, count: pages.count), source: file.id)
+            current: PageDestination.safe(page ?? file.readingIndex ?? 0, count: pages.count), source: file.id
+        )
         library.books.insert(book, at: 0)
         flush()
         guard lastSaveOK else { throw Failure.corrupt }
@@ -42,14 +44,13 @@ extension Store {
         info.jobName = url.deletingPathExtension().lastPathComponent
         printer.printInfo = info
         printer.printingItem = url
-        if let window = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first(where: {
-            $0.activationState == .foregroundActive
-        })?.keyWindow {
+        if let window = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first(
+            where: { $0.activationState == .foregroundActive })?.keyWindow
+        {
             let shown = printer.present(
                 from: CGRect(x: window.bounds.midX, y: window.bounds.midY, width: 1, height: 1), in: window,
-                animated: true) { _, _, _ in
-                    if temporary { Disk.cleanupTemporary([url]) }
-                }
+                animated: true
+            ) { _, _, _ in if temporary { Disk.cleanupTemporary([url]) } }
             if shown { return }
         }
         if temporary { Disk.cleanupTemporary([url]) }
@@ -82,7 +83,9 @@ struct PDFReader: UIViewRepresentable {
         @objc func changed() {
             guard !applying else { return }
             DispatchQueue.main.async { [weak self] in
-                guard let self, let view = self.pdf, !self.applying, let page = view.currentPage else { return }
+                guard let self, let view = self.pdf, !self.applying, let page = view.currentPage else {
+                    return
+                }
                 let n = self.owner.document.index(for: page)
                 if n >= 0, n < self.owner.document.pageCount, n != self.last {
                     self.last = n
@@ -102,7 +105,9 @@ struct PDFReader: UIViewRepresentable {
             if restoreZoom {
                 view.autoScales = true
                 let fit = view.scaleFactorForSizeToFit
-                if fit > 0, abs(owner.zoom - 1) > 0.02 { view.scaleFactor = fit * owner.zoom.clamped(0.5...6) }
+                if fit > 0, abs(owner.zoom - 1) > 0.02 {
+                    view.scaleFactor = fit * owner.zoom.clamped(0.5...6)
+                }
             }
             view.go(to: p)
             last = n
@@ -154,34 +159,45 @@ struct PageFinder: View {
     let pdf: PDFDocument
     @Binding var index: Int
     let marks: [Int]
+    let file: URL
     @State private var input = ""
+    @State private var query = ""
     var body: some View {
         NavigationStack {
-            List {
-                Section("共 \(pdf.pageCount) 页") {
-                    HStack {
-                        TextField("输入页码", text: $input).keyboardType(.numberPad)
-                        Button("跳转") {
-                            if let i = PageDestination.index(for: input, count: pdf.pageCount) { go(i) }
+            Group {
+                if query.isEmpty {
+                    chapters
+                } else {
+                    PassageResults(file: file, book: nil, count: pdf.pageCount, term: query) { go($0.source) }
+                }
+            }.navigationTitle("跳页与目录").navigationBarTitleDisplayMode(.inline).searchable(
+                text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "查找正文"
+            ).toolbar { Button("关闭") { dismiss() } }
+        }
+    }
+    private var chapters: some View {
+        List {
+            Section("共 \(pdf.pageCount) 页") {
+                HStack {
+                    TextField("输入页码", text: $input).keyboardType(.numberPad)
+                    Button("跳转") {
+                        if let i = PageDestination.index(for: input, count: pdf.pageCount) { go(i) }
+                    }.disabled(PageDestination.index(for: input, count: pdf.pageCount) == nil)
+                }
+            }
+            Section("书签") {
+                if marks.isEmpty { Text("阅读时点书签图标收藏页面。").foregroundStyle(.secondary) }
+                ForEach(marks.sorted(), id: \.self) { i in Button("第 \(i+1) 页") { go(i) } }
+            }
+            if let root = pdf.outlineRoot {
+                Section("目录") {
+                    ForEach(0..<root.numberOfChildren, id: \.self) { i in
+                        if let item = root.child(at: i), let page = item.destination?.page {
+                            Button(item.label ?? "章节") { go(pdf.index(for: page)) }
                         }
-                        .disabled(PageDestination.index(for: input, count: pdf.pageCount) == nil)
                     }
                 }
-                Section("书签") {
-                    if marks.isEmpty { Text("阅读时点书签图标收藏页面。").foregroundStyle(.secondary) }
-                    ForEach(marks.sorted(), id: \.self) { i in Button("第 \(i+1) 页") { go(i) } }
-                }
-                if let root = pdf.outlineRoot {
-                    Section("目录") {
-                        ForEach(0..<root.numberOfChildren, id: \.self) { i in
-                            if let item = root.child(at: i), let page = item.destination?.page {
-                                Button(item.label ?? "章节") { go(pdf.index(for: page)) }
-                            }
-                        }
-                    }
-                }
-            }.navigationTitle("跳页与目录").navigationBarTitleDisplayMode(.inline)
-                .toolbar { Button("关闭") { dismiss() } }
+            }
         }
     }
     private func go(_ n: Int) {
@@ -200,7 +216,9 @@ extension Editor {
         let extra = min(3000 - leaf.paper.width, leaf.paper.width * 0.38)
         guard extra > 1 else { return }
         var value = leaf
-        if let width = value.paper.printWidth { value.paper.printWidth = width * (1 + extra / value.paper.width) }
+        if let width = value.paper.printWidth {
+            value.paper.printWidth = width * (1 + extra / value.paper.width)
+        }
         value.paper.width += extra
         if left {
             for i in value.objects.indices { value.objects[i].x += extra }

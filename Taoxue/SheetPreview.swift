@@ -52,12 +52,13 @@ private actor SheetPainter {
 struct SheetPreview: View {
     let sheet: Leaf
     var height: CGFloat
+    var pageRatio: CGFloat? = nil
     @EnvironmentObject private var store: Store
     @State private var page: UIImage?
     @State private var rendered: Leaf?
 
     var body: some View {
-        let ratio = min(1.05, max(0.60, sheet.paper.width / sheet.paper.height))
+        let ratio = pageRatio ?? min(1.05, max(0.60, sheet.paper.width / sheet.paper.height))
         let card = RoundedRectangle(cornerRadius: height < 65 ? 3 : 5, style: .continuous)
         ZStack {
             card.fill(Color(uiColor: UIColor(rgb: sheet.paper.base)))
