@@ -106,7 +106,7 @@ extension Editor {
             if arrows {
                 action("上一页", "chevron.left") { jump(.main, by: -1) }.disabled(book.current == 0)
             }
-            JumpField(index: book.current, count: book.pages.count) { jump(.main, by: $0 - book.current) }
+            JumpField(index: book.current, count: book.pages.count, back: returnTarget(.main, in: book)) { jump(.main, by: $0 - book.current) }
                 .padding(.horizontal, 5).frame(height: 44)
             if arrows {
                 action("下一页", "chevron.right") { jump(.main, by: 1) }.disabled(

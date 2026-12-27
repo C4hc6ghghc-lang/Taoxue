@@ -400,6 +400,10 @@ struct Reader: View {
     @State private var zoom = 1.0
     @State private var marks: [Int] = []
     @State private var writingBook: Book?
+    @State private var prior: Int?
+    @State private var seeking: Int?
+    @State private var checkingDocument = true
+    @State private var positionWrite: Task<Void, Never>?
     @State private var loading = false
     @State private var problem = ""
     var backToFiles: (() -> Void)?
@@ -428,19 +432,28 @@ struct Reader: View {
                 readingTools
                 PDFReader(document: pdf, index: $index, zoom: $zoom, continuous: continuous, thumbnails: thumbs)
                     .readingTint(.pdf)
-                    .overlay { PageRail(index: index, count: pdf.pageCount) { index = $0 } }
+                    .overlay {
+                        PageRail(index: index, count: pdf.pageCount, preview: { n in
+                            PageHint(file: file.preview, page: n, star: marks.contains(n))
+                        }, go: go)
+                    }
                 pageControls(pdf.pageCount)
+            } else if checkingDocument {
+                ProgressView("正在打开资料…").frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 Preview(url: Disk.url(file.file))
             }
-            if insert != nil { citationBar }
+            if insert != nil && !checkingDocument { citationBar }
         }.padding(.bottom, 8).readingTint(.whole)
-            .onAppear(perform: openDocument)
-            .onDisappear { remember() }
-            .onChange(of: index) { _, _ in remember() }
+            .task(id: file.preview) { await openDocument() }
+            .onDisappear { positionWrite?.cancel(); remember() }
+            .onChange(of: index) { _, _ in rememberAfterInteraction() }
             .onChange(of: marks) { _, _ in remember() }
-            .onChange(of: zoom) { _, _ in remember() }
-            .sheet(isPresented: $finder) { if let pdf { PageFinder(pdf: pdf, index: $index, marks: marks) } }
+            .onChange(of: zoom) { _, _ in rememberAfterInteraction() }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in remember() }
+            .sheet(isPresented: $finder) {
+                if let pdf { PageFinder(pdf: pdf, index: Binding(get: { index }, set: go), marks: marks) }
+            }
             .fullScreenCover(item: $writingBook) { b in if let binding = store.book(b.id) { Editor(book: binding) }
             }
             .alert("无法开始批注", isPresented: Binding(get: { !problem.isEmpty }, set: { _ in problem = "" })) {
@@ -464,11 +477,13 @@ struct Reader: View {
             }
     }
 
-    private func openDocument() {
+    private func openDocument() async {
+        guard pdf == nil else { return }
         let url = Disk.url(file.preview)
-        guard pdf == nil, url.pathExtension.lowercased() == "pdf", let doc = PDFDocument(url: url),
-            doc.pageCount > 0, !doc.isLocked
-        else { return }
+        defer { checkingDocument = false }
+        guard url.pathExtension.lowercased() == "pdf" else { return }
+        let source = await Task.detached(priority: .userInitiated) { OpenPDF(url) }.value
+        guard !Task.isCancelled, let doc = source?.document else { return }
         let current = store.file(file.id) ?? file
         index = PageDestination.safe(startPage ?? current.readingIndex ?? 0, count: doc.pageCount)
         marks = (current.bookmarks ?? []).filter { $0 >= 0 && $0 < doc.pageCount }
@@ -476,6 +491,18 @@ struct Reader: View {
         pdf = doc
     }
 
+    private func go(_ target: Int) {
+        if abs(target - index) > 1 { prior = index }
+        index = target
+    }
+    private func rememberAfterInteraction() {
+        positionWrite?.cancel()
+        positionWrite = Task { @MainActor in
+            do { try await Task.sleep(for: .milliseconds(320)) } catch { return }
+            if !Task.isCancelled { remember() }
+            positionWrite = nil
+        }
+    }
     private func remember() {
         guard pdf != nil, let i = store.library.files.firstIndex(where: { $0.id == file.id }) else { return }
         var m = store.library.files[i]
@@ -514,15 +541,28 @@ struct Reader: View {
     }
     private func pageControls(_ count: Int) -> some View {
         let position = Binding<Double>(
-            get: { Double(index) },
-            set: { index = max(0, min(count - 1, Int($0))) })
-        return HStack {
-            Button("上一页") { index = max(0, index - 1) }.disabled(index == 0)
-            Slider(value: position, in: 0...Double(max(1, count - 1)), step: 1)
-                .disabled(count < 2)
-            JumpField(index: index, count: count) { index = $0 }
-            Button("下一页") { index = min(count - 1, index + 1) }.disabled(index + 1 >= count)
-        }.padding(.horizontal)
+            get: { Double(seeking ?? index) },
+            set: { seeking = PageDestination.safe(Int($0), count: count) })
+        let back = prior.flatMap { n -> ReturnTarget? in
+            guard n != index else { return nil }
+            return ReturnTarget(index: n) { index = n; prior = nil }
+        }
+        return HStack(spacing: 4) {
+            Button { index = max(0, index - 1) } label: {
+                Image(systemName:"chevron.left").frame(width:38,height:44)
+            }.disabled(index == 0).accessibilityLabel("上一页")
+            if count > 1 {
+                Slider(value: position, in: 0...Double(max(1, count - 1)), step: 1, onEditingChanged: { editing in
+                    if !editing, let n = seeking { seeking = nil; go(n) }
+                })
+                .accessibilityLabel("浏览页码")
+                .accessibilityAdjustableAction { go(PageDestination.safe(index + ($0 == .increment ? 1 : -1), count: count)) }
+            }
+            JumpField(index: seeking ?? index, count: count, back: back, go: go)
+            Button { index = min(count - 1, index + 1) } label: {
+                Image(systemName:"chevron.right").frame(width:38,height:44)
+            }.disabled(index + 1 >= count).accessibilityLabel("下一页")
+        }.buttonStyle(.plain).padding(.horizontal, 9).surfaceFinish(radius: 21).padding(.horizontal,10)
     }
 
     private var citationBar: some View {

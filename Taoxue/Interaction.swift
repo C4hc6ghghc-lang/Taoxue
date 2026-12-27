@@ -48,8 +48,10 @@ struct PageDestination: Identifiable {
     var page: Int = 0
     let id = UUID()
     static func index(for text: String, count: Int) -> Int? {
-        guard let page = Int(text.trimmingCharacters(in: .whitespacesAndNewlines)), page > 0 && page <= count
-        else { return nil }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.count <= 18 else { return nil }
+        let normalized = trimmed.folding(options: .widthInsensitive, locale: nil)
+        guard let page = Int(normalized), page > 0 && page <= count else { return nil }
         return page - 1
     }
     static func safe(_ index: Int, count: Int) -> Int { min(max(0, index), max(0, count - 1)) }
@@ -97,5 +99,63 @@ enum SheetSplit {
     static func adjust(_ origin: Double, translation: CGFloat, width: CGFloat, first: Bool) -> Double {
         let diff = Double(translation / max(1, width - 26))
         return min(0.78, max(0.22, origin + (first ? diff : -diff)))
+    }
+}
+
+// Vertical movement remains continuous when changing precision. In particular,
+// moving horizontally over the threshold must not jump to a different page.
+struct PageScrub: Equatable {
+    private var position: CGFloat
+    private var lastY: CGFloat = 0
+    private(set) var fine = false
+    let count: Int
+    init(index: Int, count: Int) {
+        self.count = max(1, count)
+        position = CGFloat(PageDestination.safe(index, count: count))
+    }
+    var index: Int { Int(position.rounded()) }
+    var fraction: CGFloat { position / CGFloat(max(1, count - 1)) }
+    mutating func move(_ translation: CGPoint, travel: CGFloat) {
+        guard travel > 0, translation.x.isFinite, translation.y.isFinite else { return }
+        let speed = CGFloat(count - 1) / travel
+        if speed > 1.0 / 18 { fine = translation.x < (fine ? -34 : -54) }
+        let delta = (translation.y - lastY) * (fine ? 1.0 / 18 : speed)
+        position = min(CGFloat(count - 1), max(0, position + delta))
+        lastY = translation.y
+    }
+}
+
+// History is session-only and private to each book. Store stable page IDs so a
+// deletion, move or draft switch can never land a return on an unrelated page.
+struct PageVisit {
+    let address: PageAddress
+    let position: ReadingPoint?
+    init(_ book: Book, at position: ReadingPoint?) {
+        let key = PageAddress(book)
+        address = key
+        self.position = position?.usable(for: key.id) == true ? position : nil
+    }
+}
+struct PageTrail {
+    private var visits = [PageVisit]()
+    var count: Int { visits.count }
+    mutating func record(_ visit: PageVisit) {
+        visits.removeAll { $0.address.id == visit.address.id }
+        visits.append(visit)
+        if visits.count > 12 { visits.removeFirst() }
+    }
+    func previous(in book: Book) -> (index: Int, visit: PageVisit)? {
+        for v in visits.reversed() where v.address.bookID == book.id {
+            if let i = v.address.resolve(in: book), i != book.current { return (i, v) }
+        }
+        return nil
+    }
+    mutating func consume(_ visit: PageVisit, in book: Book) {
+        visits.removeAll {
+            guard $0.address.bookID == book.id else { return false }
+            if $0.address.id == visit.address.id { return true }
+            guard let i = $0.address.resolve(in: book) else { return true }
+            return i == book.current
+        }
     }
 }

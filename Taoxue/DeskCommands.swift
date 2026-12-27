@@ -134,7 +134,7 @@ extension Editor {
             }
             .disabled(document.current == 0)
         }
-        JumpField(index: document.current, count: document.pages.count) {
+        JumpField(index: document.current, count: document.pages.count, back: returnTarget(slot, in: document)) {
             tray.close()
             jump(slot, by: $0 - document.current)
         }.padding(.horizontal, 2).frame(height: 44)

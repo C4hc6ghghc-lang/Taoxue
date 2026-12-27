@@ -8,6 +8,8 @@ struct Editor: View {
     @Binding var book: Book
     @AppStorage(InterfaceStyle.key) var style = InterfaceStyle.simple
     @State var tray = EditorTray()
+    @State var pageTrail = PageTrail()
+    @State var catalogStart: PageVisit?
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) var dismiss
     @Environment(\.horizontalSizeClass) var size
@@ -105,7 +107,7 @@ struct Editor: View {
                     PaperSheet(paper: binding.pages[i].paper)
                 }
             }
-            .sheet(item: $directory) { slot in
+            .sheet(item: $directory, onDismiss: rememberCatalogJump) { slot in
                 if let binding = bindingFor(slot) {
                     Contents(book: binding, notesOnly: notesOnly) { address in openSavedNote(address) }
                 }
@@ -260,19 +262,41 @@ struct Editor: View {
             opened = destination
         }
     }
-    func jump(_ slot: DeskSlot, by amount: Int) {
+    func jump(_ slot: DeskSlot, by amount: Int, returning: PageVisit? = nil) {
         guard let binding = bindingFor(slot) else { return }
-        let target = binding.wrappedValue.current + amount
-        guard binding.wrappedValue.pages.indices.contains(target) else { return }
+        let document = binding.wrappedValue
+        let target = document.current + amount
+        guard amount != 0, document.pages.indices.contains(target) else { return }
         activate(slot)
         let owner = linkFor(slot)
         owner.board?.finishText()
         owner.selected = nil
-        if let flow = owner.board?.flow, !flow.singlePage {
-            flow.jump(target)
+        let flow = owner.board?.flow
+        if let returning {
+            pageTrail.consume(returning, in: document)
+        } else if abs(amount) > 1 {
+            pageTrail.record(PageVisit(document, at: flow?.point()))
+        }
+        if let flow, !flow.singlePage {
+            flow.jump(target, returning: returning?.position)
         } else {
             binding.wrappedValue.current = target
         }
+    }
+    func returnTarget(_ slot: DeskSlot, in document: Book) -> ReturnTarget? {
+        guard let item = pageTrail.previous(in: document) else { return nil }
+        return ReturnTarget(index: item.index) {
+            guard let now = bindingFor(slot)?.wrappedValue, let target = item.visit.address.resolve(in: now)
+            else { return }
+            tray.close()
+            jump(slot, by: target - now.current, returning: item.visit)
+        }
+    }
+    private func rememberCatalogJump() {
+        defer { catalogStart = nil }
+        guard let start = catalogStart, let document = store.book(start.address.bookID)?.wrappedValue,
+            let before = start.address.resolve(in: document), before != document.current else { return }
+        pageTrail.record(start)
     }
     func editSheet(_ slot: DeskSlot) {
         activate(slot)
@@ -283,7 +307,10 @@ struct Editor: View {
         notesOnly = notes
         activate(slot)
         checkpoint()
-        if store.lastSaveOK { directory = slot }
+        if store.lastSaveOK, let target = bindingFor(slot)?.wrappedValue {
+            catalogStart = PageVisit(target, at: linkFor(slot).board?.flow?.point())
+            directory = slot
+        }
     }
     var clearTitle: String {
         guard let clear, let value = store.book(clear.bookID)?.wrappedValue, let i = clear.resolve(in: value)

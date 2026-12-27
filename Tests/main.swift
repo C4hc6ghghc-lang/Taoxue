@@ -897,3 +897,38 @@ do {
     }
     check(true, "检查 100 组低功耗图片解码预算")
 }
+
+do {
+    check(PageDestination.index(for: "  １５６ ", count: 1216) == 155, "页码接受中文全角数字")
+    var cursor = PageScrub(index: 155, count: 1216)
+    cursor.move(CGPoint(x: 0, y: 240), travel: 720)
+    let coarse = cursor.index
+    cursor.move(CGPoint(x: -58, y: 240), travel: 720)
+    check(coarse == 560 && cursor.fine && cursor.index == coarse, "从 1216 页快速定位，左移微调不跳页")
+    cursor.move(CGPoint(x: -40, y: 222), travel: 720)
+    check(cursor.fine && cursor.index == coarse - 1, "微调 18 点只动一页")
+    cursor.move(CGPoint(x: -10, y: 222), travel: 720)
+    check(!cursor.fine && cursor.index == coarse - 1, "从微调回到快速模式，原页保持")
+    cursor.move(CGPoint(x: 0, y: 9999), travel: 720)
+    check(cursor.index == 1215 && cursor.fraction == 1, "翻页条底部边界")
+    cursor.move(CGPoint(x: 0, y: -9999), travel: 720)
+    check(cursor.index == 0 && cursor.fraction == 0, "翻页条顶部边界")
+    var trail = PageTrail()
+    var primary = Book(name: "题目", pages: (1...39).map { Leaf(title: "第\($0)页") })
+    let secondary = Book(name: "草稿")
+    for j in 1...24 {
+        primary.current = j
+        let point = ReadingPoint(page: primary.pages[j].id, zoom: 2.2, horizontal: 0.47, top: 0.38)
+        trail.record(PageVisit(primary, at: point))
+    }
+    trail.record(PageVisit(secondary, at: nil))
+    primary.current = 5
+    primary.pages.swapAt(24, 27)
+    let before = trail.previous(in: primary)!
+    check(before.index == 27 && before.visit.position?.top == 0.38 && before.visit.position?.zoom == 2.2,
+          "跨页查答案后，恢复重排前那一题及其缩放")
+    trail.consume(before.visit, in: primary)
+    primary.pages.remove(at:23)
+    check(trail.count == 11 && trail.previous(in: primary)?.index == 22 && trail.previous(in: secondary) == nil,
+          "返回记录限量，跳过已删页，教材和草稿互不串页")
+}

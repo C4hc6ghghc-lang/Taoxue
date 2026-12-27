@@ -218,8 +218,17 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
         let inset = UIEdgeInsets(top: margin, left: x, bottom: lower + margin, right: x)
         if contentInset != inset { contentInset = inset }
     }
-    func jump(_ n: Int) {
+    func jump(_ n: Int, returning: ReadingPoint? = nil) {
         guard let model, model.pages.indices.contains(n), !working else { return }
+        if let returning, returning.usable(for: model.pages[n].id) {
+            model.host.activated?()
+            activate(n)
+            incoming = returning
+            needsJump = true
+            rebuild()
+            remember()
+            return
+        }
         working = true
         setContentOffset(CGPoint(x: contentOffset.x, y: strip.tops[n] * zoomScale), animated: false)
         working = false

@@ -40,7 +40,18 @@ struct WritingPane: View {
             }
         }
         .background(colors.page).readingTint()
-        .overlay { PageRail(index: index, count: value.pages.count) { turn($0 - index) } }
+        .overlay {
+            PageRail(index: index, count: value.pages.count, preview: { n in
+                guard value.pages.indices.contains(n) else { return nil }
+                var hint = PageHint(value.pages[n], in: store.library)
+                let sheet = value.pages[n]
+                if let pending = store.pendingInk(sheet.id) { hint.ink = !pending.strokes.isEmpty }
+                if let id = sheet.memo?.id, let drawing = store.pendingInk(id) {
+                    hint.note = !drawing.strokes.isEmpty || sheet.memo?.text.isEmpty == false
+                }
+                return hint
+            }) { turn($0 - index) }
+        }
         .clipped()
         .onChange(of: leaf.id) { _, _ in
             if !continuous {
@@ -147,7 +158,7 @@ extension Editor {
                 .contentShape(Rectangle())
             }.accessibilityLabel("选择\(label)《\(name)》").accessibilityAddTraits(active ? .isSelected : [])
             if !main && width >= (simple ? 345 : 296) {
-                JumpField(index: target.current, count: target.pages.count) { jump(slot, by: $0 - target.current) }
+                JumpField(index: target.current, count: target.pages.count, back: returnTarget(slot, in: target)) { jump(slot, by: $0 - target.current) }
             } else if (!simple && main) || width >= 268 {
                 Button("第 \(target.current+1) 页") { catalog(slot) }
                     .font(.caption.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)

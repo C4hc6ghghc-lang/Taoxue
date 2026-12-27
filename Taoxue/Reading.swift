@@ -211,3 +211,13 @@ extension Editor {
         store.flush()
     }
 }
+
+// One worker owns the document through initialization. After the task finishes
+// only the reader on the main actor may access it.
+struct OpenPDF: @unchecked Sendable {
+    let document: PDFDocument
+    init?(_ url: URL) {
+        guard let file = PDFDocument(url: url), !file.isLocked, file.pageCount > 0 else { return nil }
+        document = file
+    }
+}
