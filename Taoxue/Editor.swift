@@ -102,7 +102,9 @@ struct Editor: View {
     }
 
     private var sessionPanels: some View {
-        editorSurface
+        // Bound the size of the nested SwiftUI presentation chain. Each
+        // boundary keeps one stable underlying type throughout a session.
+        AnyView(editorSurface)
             .sheet(item: $pdfRequest, onDismiss: deliverPDF) { request in
                 PDFOptions(request: request) { pdfDelivery = $0 }
             }
@@ -115,7 +117,7 @@ struct Editor: View {
     }
 
     private var writingPanels: some View {
-        sessionPanels
+        AnyView(sessionPanels)
             .sheet(isPresented: $settings, onDismiss: rememberPen) {
                 PenPanel(tools: $tools, apply: setColor, finish: { settings = false })
             }
@@ -132,7 +134,7 @@ struct Editor: View {
     }
 
     private var pagePanels: some View {
-        writingPanels
+        AnyView(writingPanels)
             .sheet(item: $directory, onDismiss: rememberCatalogJump) { slot in
                 if let binding = bindingFor(slot) {
                     Contents(book: binding, notesOnly: notesOnly) { address in openSavedNote(address) }
@@ -168,7 +170,7 @@ struct Editor: View {
     }
 
     private var editingAlerts: some View {
-        sourcePanels
+        AnyView(sourcePanels)
             .overlay {
                 if preparing {
                     ProgressView("正在整理页面…").padding().background(
@@ -226,7 +228,7 @@ struct Editor: View {
     }
 
     var body: some View {
-        toolbarEvents
+        AnyView(toolbarEvents)
             .onChange(of: store.received?.id) { _, id in if id != nil { checkpoint() } }
             .onChange(of: phase) { _, now in if now != .active { checkpoint() } }
             .onAppear(perform: enter)

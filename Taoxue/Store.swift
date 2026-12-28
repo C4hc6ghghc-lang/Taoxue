@@ -24,7 +24,15 @@ import UIKit
         })
     }
     func resume(_ book: Book) {
-        guard ready, fileActivity?.mode != .restore, library.books.contains(where: { $0.id == book.id }) else { return }
+        guard ready, fileActivity?.mode != .restore, writingID != book.id else { return }
+        // A card or asynchronous import may hold a stale snapshot. Use the
+        // library's current identity and page before presenting the editor.
+        guard let current = library.books.first(where: { $0.id == book.id }),
+            current.pages.indices.contains(current.current)
+        else {
+            error = "这本笔记暂时无法打开，请返回书桌重新选择。"
+            return
+        }
         if writingID != nil {
             flush()
             guard lastSaveOK else { return }

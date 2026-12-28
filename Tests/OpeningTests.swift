@@ -1,0 +1,59 @@
+import XCTest
+
+/// ci/smoke.sh leaves a restored library on this simulator. No test launch
+/// routes are used here. Every transition must come from a user-facing tap.
+final class OpeningTests: XCTestCase {
+    @MainActor func testOpenAndReturnOnIPad() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        let back = app.buttons.matching(NSPredicate(
+            format: "identifier == 'editor.back' OR label BEGINSWITH '保存并返回'"
+        )).firstMatch
+
+        func tap(_ button: XCUIElement, _ name: String) {
+            print("Opening path: " + name)
+            if !button.waitForExistence(timeout: 12) {
+                print(app.debugDescription.suffix(9000))
+                XCTFail("Missing " + name)
+                return
+            }
+            if !button.isHittable {
+                _ = XCTWaiter.wait(for: [XCTNSPredicateExpectation(
+                    predicate: NSPredicate(format: "hittable == YES"), object: button)], timeout: 3)
+            }
+            XCTAssertTrue(button.isHittable, "Obscured " + name)
+            button.tap()
+            XCTAssertEqual(app.state, .runningForeground)
+        }
+
+        func openAndReturn(_ entry: XCUIElement, _ title: String) {
+            tap(entry, title)
+            XCTAssertTrue(back.waitForExistence(timeout: 12))
+            XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label == '撤销'")).firstMatch.waitForExistence(timeout: 5))
+            tap(back, "保存并返回")
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == NO"), object: back)], timeout: 8), .completed)
+        }
+
+        let desk = app.buttons["home.0"].firstMatch
+        let library = app.buttons["home.1"].firstMatch
+        XCTAssertTrue(desk.waitForExistence(timeout: 15))
+        XCTAssertTrue(library.exists)
+        XCTAssertEqual(desk.frame.midX, library.frame.midX, accuracy: 3)
+        XCTAssertLessThan(desk.frame.midY, library.frame.midY)
+        openAndReturn(app.buttons["desk.recent"].firstMatch, "首页最近教材")
+        openAndReturn(app.buttons["desk.draft"].firstMatch, "草稿")
+        tap(app.buttons["笔记本"].firstMatch, "笔记本分段")
+        openAndReturn(app.buttons["desk.notebook"].firstMatch, "笔记本")
+        tap(library, "资料库")
+        tap(app.buttons["material.organize"].firstMatch, "整理")
+        XCTAssertTrue(app.buttons["重建预览"].waitForExistence(timeout: 8))
+        tap(app.buttons["material.fold"].firstMatch, "收起")
+        tap(app.buttons["material.read"].firstMatch, "阅读原件")
+        tap(app.buttons["关闭"].firstMatch, "关闭原件")
+        openAndReturn(app.buttons["material.resume"].firstMatch, "资料续写")
+        tap(desk, "回到书桌")
+        XCTAssertTrue(app.buttons["desk.create"].waitForExistence(timeout: 8))
+    }
+}

@@ -42,7 +42,7 @@ struct LibraryView: View {
     }
     var body: some View {
         ZStack {
-            if style == .simple { modernLibrary } else { classicLibrary }
+            if style == .simple { AnyView(modernLibrary) } else { AnyView(classicLibrary) }
         }
         .scrollContentBackground(.hidden).background(colors.page.ignoresSafeArea())
         .overlay {
@@ -314,6 +314,7 @@ struct LibraryView: View {
         }.padding(.horizontal).padding(.vertical, 10)
     }
     private func openMaterial(_ file: Material) {
+        guard !preparing, reader == nil else { return }
         expanded = nil
         store.use(file.name, kind: .file)
         if let sideReader { sideReader(file) } else { reader = file }
@@ -363,8 +364,7 @@ struct LibraryView: View {
                     expanded == file.id ? "收起" : "整理", expanded == file.id ? "chevron.up" : "slider.horizontal.3",
                     selected: expanded == file.id
                 ) {
-                    showImports = false
-                    expanded = expanded == file.id ? nil : file.id
+                    toggleOrganizing(file.id)
                 }.accessibilityLabel((expanded == file.id ? "收起" : "整理") + "《" + file.name + "》")
             } else {
                 Menu {
@@ -375,12 +375,21 @@ struct LibraryView: View {
             }
         }.padding(.vertical, 6).listRowBackground(Color.clear)
     }
+    private func toggleOrganizing(_ id: UUID) {
+        guard !preparing, reader == nil else { return }
+        showImports = false
+        expanded = expanded == id ? nil : id
+    }
+
     private func annotate(_ file: Material) {
+        guard !preparing, reader == nil, store.writingID == nil else { return }
         preparing = true
         Task {
             defer { preparing = false }
             do {
                 let book = try await store.notebook(for: file, page: nil)
+                guard store.writingID == nil, store.tab == .library, reader == nil,
+                      store.library.files.contains(where: { $0.id == file.id }) else { return }
                 store.resume(book)
             } catch {
                 intake.errors = [error.localizedDescription]
@@ -839,7 +848,7 @@ extension LibraryView {
                             VStack(spacing: 8) {
                                 row(file, progress: links[file.id])
                                 if expanded == file.id {
-                                    InlineGrid(minimum: 114) { fileCommands(file) }.padding(.bottom, 8)
+                                    organizationBar(file)
                                 }
                                 Divider()
                             }
@@ -863,10 +872,7 @@ extension LibraryView {
                             file: file, progress: links[file.id], selected: expanded == file.id, blocked: preparing,
                             read: { openMaterial(file) },
                             write: { expanded = nil; annotate(file) },
-                            organize: {
-                                showImports = false
-                                expanded = expanded == file.id ? nil : file.id
-                            }
+                            organize: { toggleOrganizing(file.id) }
                         ).frame(maxWidth: .infinity)
                     }
                     ForEach(0..<(columns - group.items.count), id: \.self) { _ in
@@ -877,7 +883,7 @@ extension LibraryView {
                     if let warning = selected.warning {
                         Text(warning).font(.footnote).foregroundStyle(.secondary)
                     }
-                    InlineGrid(minimum: 114) { fileCommands(selected) }.padding(.bottom, 5)
+                    organizationBar(selected)
                 }
             }
         }
@@ -905,6 +911,19 @@ extension LibraryView {
         }.buttonStyle(.plain)
     }
 
+    // One stable surface for the row. Inserting or removing a group of
+    // interactive glass backgrounds inside a lazy grid isn't needed here.
+    private func organizationBar(_ file: Material) -> some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 8)], spacing: 6) {
+            fileCommands(file)
+        }
+        .buttonStyle(OrganizationAction())
+        .padding(6)
+        .background(colors.bar, in: RoundedRectangle(cornerRadius: 18))
+        .padding(.bottom, 6)
+        .id(file.id)
+    }
+
     @ViewBuilder fileprivate func fileCommands(_ file: Material) -> some View {
         Button("资料与文件夹", systemImage: "folder") {
             expanded = nil
@@ -928,5 +947,18 @@ extension LibraryView {
                 deleting = file
             }
         }
+    }
+}
+
+private struct OrganizationAction: ButtonStyle {
+    @Environment(\.palette) private var colors
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(configuration.role == .destructive ? Color.red : colors.accent)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(colors.accent.opacity(configuration.isPressed ? 0.14 : 0.04),
+                        in: RoundedRectangle(cornerRadius: 12))
+            .contentShape(Rectangle())
     }
 }

@@ -86,10 +86,8 @@ struct Home: View {
     @EnvironmentObject var store: Store
     @Environment(\.scenePhase) private var phase
     @Environment(\.taoStyle) private var style
-    // Native tab bars handle safe areas, size-class transitions and VoiceOver.
-    // Keep the flat navigation alternative when app glass has been turned off.
-    private var customNavigation: Bool { style == .simple && !store.library.preferences.look.glass }
-    private var tabVisibility: Visibility { customNavigation ? .hidden : .automatic }
+    // Keep workspace navigation independent of the system sidebar and glass settings.
+    private var tabVisibility: Visibility { style == .simple ? .hidden : .automatic }
     @State private var clockReset = 0
     private var schedule: StudySchedule? {
         store.loaded && phase == .active ? StudySchedule(store.library.journal) : nil
@@ -111,14 +109,6 @@ struct Home: View {
         .toolbar(tabVisibility, for: .tabBar)
     }
 
-    @ViewBuilder private var adaptivePages: some View {
-        if #available(iOS 18, *) {
-            pages.tabViewStyle(.sidebarAdaptable)
-        } else {
-            pages
-        }
-    }
-
     private func navigation(_ vertical: Bool) -> some View {
         HomeNavigation(selection: $store.tab, count: intake.available.count, vertical: vertical)
     }
@@ -129,12 +119,12 @@ struct Home: View {
                 GeometryReader { geo in
                     let rail = LayoutRules.useRail(width: geo.size.width, height: geo.size.height)
                     HStack(spacing: 0) {
-                        if customNavigation && rail {
+                        if style == .simple && rail {
                             navigation(true).padding(.leading, 12).padding(.trailing, 6)
                         }
                         VStack(spacing: 0) {
-                            adaptivePages
-                            if customNavigation && !rail {
+                            pages
+                            if style == .simple && !rail {
                                 navigation(false).padding(.horizontal, 14).padding(.vertical, 4)
                             }
                         }
@@ -158,7 +148,7 @@ struct Home: View {
         }
         .modifier(TransferLayer(store: store))
         .fullScreenCover(isPresented: store.editorPresented) {
-            WritingSession()
+            WritingSession().environmentObject(store).environmentObject(store.intake)
         }
         .alert("涛学", isPresented: Binding(get: { store.writingID == nil && store.error != nil }, set: { if !$0 { store.error = nil } })) {
             Button("知道了") { store.error = nil }

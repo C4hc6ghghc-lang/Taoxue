@@ -640,7 +640,7 @@ extension BookShelf {
                                             }
                                             Spacer(minLength: 0)
                                         }.contentShape(Rectangle())
-                                    }.buttonStyle(.plain)
+                                    }.buttonStyle(.plain).accessibilityIdentifier(book.draft ? "desk.draft" : "desk.notebook")
                                     BarButton("整理", "slider.horizontal.3") { editing = book }
                                         .accessibilityLabel("整理《\(book.name)》")
                                 }.padding(.vertical, 16).overlay(alignment: .bottom) { Divider() }

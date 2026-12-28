@@ -37,6 +37,7 @@ extension Editor {
     var backToShelf: some View {
         let origin: HomeArea = store.tab == .library ? .library : .desk
         return action(origin == .library ? "返回" : "书桌", "chevron.backward") { leave(origin) }
+            .accessibilityIdentifier("editor.back")
             .accessibilityLabel(origin == .library ? "保存并返回资料库" : "保存并返回书桌")
     }
 

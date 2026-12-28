@@ -199,7 +199,7 @@ struct MoreRecent: View {
                         }.padding(.vertical, 8).padding(.horizontal, 11).background(
                             colors.bar.opacity(0.66), in: RoundedRectangle(cornerRadius: 15)
                         ).contentShape(Rectangle())
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(.plain).accessibilityIdentifier("desk.recent")
                 }
             }
         }.frame(height: 64).scrollIndicators(.hidden)

@@ -51,7 +51,7 @@ struct MaterialCard: View {
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading).multilineTextAlignment(.leading)
                     .contentShape(Rectangle())
-            }.buttonStyle(ShelfPress()).accessibilityLabel("读原件，\(file.name)，\(file.fileDetails)")
+            }.buttonStyle(ShelfPress()).accessibilityIdentifier("material.read").accessibilityLabel("读原件，\(file.name)，\(file.fileDetails)")
             HStack(spacing: 3) {
                 if file.hasPages {
                     Button(action: write) {
@@ -63,6 +63,7 @@ struct MaterialCard: View {
                                 colors.accent.opacity(0.075), in: Capsule()
                             ).frame(minHeight: 44).contentShape(Rectangle())
                     }.buttonStyle(.plain).font(.footnote.weight(.semibold)).disabled(blocked)
+                        .accessibilityIdentifier(progress == nil ? "material.annotate" : "material.resume")
                         .accessibilityLabel(
                             progress.map { "继续批注《\(file.name)》第 \($0.current + 1) 页" } ?? "批注《\(file.name)》")
                 } else {
@@ -71,7 +72,8 @@ struct MaterialCard: View {
                 BarButton(
                     selected ? "收起" : "整理", selected ? "chevron.up" : "slider.horizontal.3",
                     selected: selected, perform: organize
-                ).accessibilityLabel((selected ? "收起" : "整理") + "《" + file.name + "》")
+                ).accessibilityIdentifier(selected ? "material.fold" : "material.organize")
+                    .accessibilityLabel((selected ? "收起" : "整理") + "《" + file.name + "》")
             }
         }.padding(10).background(
             colors.bar.opacity(selected ? 0.94 : 0.65), in: RoundedRectangle(cornerRadius: 24)

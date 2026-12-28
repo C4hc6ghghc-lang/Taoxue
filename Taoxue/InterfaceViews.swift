@@ -180,7 +180,7 @@ struct BarButton: View {
             }
             .foregroundStyle(selected ? colors.contrast : colors.icon)
             .padding(.horizontal, 4).frame(minWidth: 44, minHeight: 44)
-            .modifier(GlassChoice(selected: selected, radius: 13))
+            .background(selected ? colors.accent : Color.clear, in: RoundedRectangle(cornerRadius: 13))
             .contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityLabel(title)
             .accessibilityAddTraits(selected ? .isSelected : [])
