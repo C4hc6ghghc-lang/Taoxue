@@ -25,6 +25,7 @@ struct Editor: View {
     @StateObject var secondLink = CanvasLink()
     @State var focus: DeskSlot = .main
     @State var desk = Workspace()
+    @GestureState var dividerPreview: DividerPreview?
     @State var writingSize = CGSize.zero
     @State var draftRequest: DraftRequest?
     @State var memo: PageAddress?

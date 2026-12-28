@@ -367,9 +367,9 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
             let zoomChanged = paperWindow?.scale != next.scale
             paperWindow = next
             layingOut = true
-            frame = next.frame
-            controls.frame = bounds
-            ink.frame = bounds
+            if frame != next.frame { frame = next.frame }
+            if controls.frame != bounds { controls.frame = bounds }
+            if ink.frame != bounds { ink.frame = bounds }
             if zoomChanged || backdrop.bounds.size != pageSize {
                 ink.minimumZoomScale = min(0.01, next.scale)
                 ink.maximumZoomScale = max(8, next.scale)
@@ -382,8 +382,9 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
                 ink.zoomScale = next.scale
             }
             let margin = max(24, max(-next.offset.x, -next.offset.y) + 1)
-            ink.contentInset = UIEdgeInsets(top: margin, left: margin, bottom: margin, right: margin)
-            ink.contentOffset = next.offset
+            let inset = UIEdgeInsets(top: margin, left: margin, bottom: margin, right: margin)
+            if ink.contentInset != inset { ink.contentInset = inset }
+            if ink.contentOffset != next.offset { ink.contentOffset = next.offset }
             layingOut = false
         }
         sync()
@@ -647,10 +648,12 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
     func sync() {
         guard !layingOut else { return }
         displayPaper()
-        backdrop.transform = CGAffineTransform(scaleX: ink.zoomScale, y: ink.zoomScale)
-        backdrop.center = CGPoint(
+        let transform = CGAffineTransform(scaleX: ink.zoomScale, y: ink.zoomScale)
+        if backdrop.transform != transform { backdrop.transform = transform }
+        let location = CGPoint(
             x: pageSize.width * ink.zoomScale / 2 - ink.contentOffset.x,
             y: pageSize.height * ink.zoomScale / 2 - ink.contentOffset.y)
+        if backdrop.center != location { backdrop.center = location }
         positionText()
         controls.sync()
         (superview as? PageStack)?.positionCorners()

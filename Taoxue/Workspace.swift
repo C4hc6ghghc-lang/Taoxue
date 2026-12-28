@@ -184,6 +184,20 @@ struct DeskGeometry {
         let value = space * fraction(slot)
         return rect(slot == layout.left ? value : axis - value - gap, gap)
     }
+    // A transient preview is derived from the original layout, never from
+    // the previous drag event. On release retain full precision away from center.
+    func resize(_ slot: DeskSlot, translation: CGFloat, final: Bool) -> Workspace {
+        guard translation.isFinite, slot != .main, layout.visible(slot, wide: wide) else { return layout }
+        let proposed = fraction(slot) * space + (slot == layout.left ? translation : -translation)
+        let ideal = space / (double ? 3 : 2)
+        let delta: CGFloat
+        if abs(proposed - ideal) <= 6 {
+            delta = (ideal - fraction(slot) * space) * (slot == layout.left ? 1 : -1)
+        } else {
+            delta = final ? translation : (translation / 2).rounded() * 2
+        }
+        return dragged(slot, translation: delta)
+    }
     func dragged(_ slot: DeskSlot, translation: CGFloat) -> Workspace {
         var result = layout
         guard slot != .main, layout.visible(slot, wide: wide) else { return result }
@@ -197,6 +211,11 @@ struct DeskGeometry {
         }
         return result
     }
+}
+
+struct DividerPreview: Equatable {
+    let slot: DeskSlot
+    let layout: Workspace
 }
 
 // Align the page in display coordinates. PencilKit and the page index keep

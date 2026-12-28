@@ -70,7 +70,7 @@ extension Editor {
     ) -> some View {
         Button(action: perform) { cap(title, symbol, selected: selected, marked: marked) }
             .buttonStyle(WritingKey(selected: selected))
-            .accessibilityLabel(title).accessibilityAddTraits(selected ? .isSelected : [])
+            .accessibilityLabel(title).help(title).accessibilityAddTraits(selected ? .isSelected : [])
     }
     func undo(_ redo: Bool = false) {
         tray.close()
@@ -306,6 +306,16 @@ extension Editor {
 }
 
 private struct EditorToolLabel: View {
+    @Environment(\.inWritingCluster) private var grouped
+    private var symbolOnly: Bool {
+        guard grouped else { return false }
+        switch symbol {
+        case "arrow.uturn.backward", "arrow.uturn.forward", "chevron.left", "chevron.right",
+             "chevron.up", "chevron.down": return true
+        default: return false
+        }
+    }
+    private var chosen: Color { grouped ? colors.keyInk : colors.contrast }
     let title: String
     let symbol: String
     let selected: Bool
@@ -315,18 +325,21 @@ private struct EditorToolLabel: View {
 
     var body: some View {
         return VStack(spacing: 2) {
-            Image(systemName: symbol).font(.system(size: modern ? 17 : 16, weight: .medium)).frame(height: 19)
-                .foregroundStyle(selected ? colors.contrast : colors.symbol(symbol))
+            Image(systemName: symbol)
+                .font(.system(size: modern ? 17 : 16, weight: selected ? .semibold : .medium))
+                .frame(height: 19)
+                .foregroundStyle(selected ? chosen : colors.symbol(symbol))
                 .overlay(alignment: .topTrailing) {
                     if marked {
-                        Circle().fill(selected ? colors.contrast : colors.accent)
+                        Circle().fill(selected ? chosen : colors.accent)
                             .frame(width: 6, height: 6).offset(x: 6, y: -1)
                     }
                 }
-            Text(title).font(.system(size: modern ? 11 : 10, weight: .medium)).lineLimit(1).minimumScaleFactor(
-                0.85
-            )
-            .foregroundStyle(selected ? colors.contrast : colors.ink)
+            if !symbolOnly {
+                Text(title).font(.system(size: modern ? 11 : 10, weight: selected ? .semibold : .medium))
+                    .lineLimit(1).minimumScaleFactor(0.85)
+                    .foregroundStyle(selected ? chosen : colors.ink)
+            }
         }
         .frame(width: title.count >= 4 ? 54 : 44, height: 44)
         .contentShape(Rectangle())

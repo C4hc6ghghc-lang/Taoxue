@@ -78,6 +78,8 @@ struct EditorTray: Equatable {
 }
 
 enum LayoutRules {
+    // Eight 90 pt actions plus the divider and horizontal margins.
+    static func quickTools(width: CGFloat) -> Bool { width >= 760 }
     static func useRail(width: CGFloat, height: CGFloat) -> Bool { width >= 760 && height >= 460 }
 
     static func trayHeight(total: CGFloat, width: CGFloat) -> CGFloat {
@@ -322,9 +324,9 @@ struct ToolLayout {
     var split: Bool { single ? width >= minimum + 44 : width >= (longCount ? 375 : 355) }
     var redo: Bool { single ? width >= minimum + 88 : width >= 390 }
     var marker: Bool { single ? width >= minimum + 132 : width >= 440 }
-    var arrows: Bool { single ? width >= minimum + 286 : width >= 560 }
-    var title: Bool { single && width >= minimum + 358 }
-    var titleWidth: CGFloat { min(198, max(104, width - minimum - 268)) }
+    var arrows: Bool { single ? width >= minimum + 296 : width >= 560 }
+    var title: Bool { single && width >= minimum + 368 }
+    var titleWidth: CGFloat { min(198, max(104, width - minimum - 278)) }
 }
 
 // A single moving selection tracks the finger. Only the final cell is

@@ -13,8 +13,8 @@ private struct DeskPlan: View {
 
     var body: some View {
         let panels = stacked ? AnyLayout(VStackLayout(spacing: 2)) : AnyLayout(HStackLayout(spacing: 2))
-        let button = compact ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 9))
-        let base = selected ? colors.contrast : colors.accent
+        let button = compact ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 6))
+        let base = selected ? colors.keyInk : colors.icon.opacity(0.74)
         Button(action: choose) {
             button {
                 panels {
@@ -32,16 +32,14 @@ private struct DeskPlan: View {
                                     Capsule().frame(height: 1)
                                 }
                             }.padding(.horizontal, 3).foregroundStyle(
-                                main ? (selected ? colors.accent : colors.contrast) : base.opacity(0.65))
+                                main ? colors.bar : base.opacity(0.65))
                         }
                     }
-                }.frame(width: stacked ? 32 : 45, height: 24).accessibilityHidden(true)
-                Text(title).font((compact ? Font.caption : .subheadline).weight(.semibold)).lineLimit(1)
-                    .minimumScaleFactor(0.76).foregroundStyle(selected ? colors.contrast : colors.ink)
-            }.frame(maxWidth: .infinity, minHeight: compact ? 58 : 48).surfaceFinish(
-                radius: 24, selected: selected, interactive: true
-            ).contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+                }.frame(width: stacked ? 28 : 34, height: 20).accessibilityHidden(true)
+                Text(title).font((compact ? Font.caption : .subheadline).weight(selected ? .semibold : .regular))
+                    .lineLimit(1).minimumScaleFactor(0.76).foregroundStyle(selected ? colors.keyInk : colors.ink)
+            }.frame(maxWidth: .infinity, minHeight: compact ? 52 : 44).contentShape(Rectangle())
+        }.buttonStyle(WritingKey(selected: selected)).accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -51,10 +49,10 @@ extension Editor {
         let three = desk.both && allowsTwo
         let left = desk.left == desk.primary
         let compact = width < 522
-        let row = width >= 960
+        let row = width >= 880
         let layout = row ? AnyLayout(HStackLayout(spacing: 14)) : AnyLayout(VStackLayout(spacing: 7))
         return layout {
-            HStack(spacing: 6) {
+            HStack(spacing: 0) {
                 DeskPlan(
                     title: "只看" + main, order: [true], selected: !desk.open, stacked: stacked,
                     compact: compact
@@ -87,8 +85,8 @@ extension Editor {
                         }
                     }
                 }
-            }
-            HStack(spacing: 8) {
+            }.writingCluster()
+            HStack(spacing: 0) {
                 if desk.open {
                     Button(
                         stacked ? "上下互换" : "左右互换",
@@ -97,7 +95,7 @@ extension Editor {
                     Button("等分", systemImage: stacked ? "square.split.1x2" : "square.split.2x1") {
                         var next = desk
                         next.resetWidths(dual: three)
-                        setWidths(next, end: true)
+                        setWidths(next)
                     }
                     if !allowsTwo && desk.id(desk.primary.other) != nil {
                         Button("切换", systemImage: "arrow.triangle.2.circlepath") {
@@ -112,8 +110,8 @@ extension Editor {
                     let target = active == .main ? desk.primary : active
                     chooseDraft(target, beside: three)
                 }.accessibilityHint("从书桌选择已有草稿，或新建一张")
-            }.buttonStyle(InlineButton())
-                .frame(width: row ? (desk.open ? 335 : 120) : nil)
+            }.buttonStyle(StripButton()).writingCluster()
+                .frame(width: row ? (desk.open ? 328 : 128) : nil)
         }.frame(maxWidth: row ? 1000 : 660)
     }
 }

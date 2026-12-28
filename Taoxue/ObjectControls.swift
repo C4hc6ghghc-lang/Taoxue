@@ -119,6 +119,10 @@ final class ObjectControls: UIView {
         return board.hit(loc)?.kind == .link
     }
     func sync() {
+        // A pen stroke or a scroll has no selection handles to redraw.
+        if proposed == nil && board?.tools.mode != .select && outline.path == nil && grips.path == nil {
+            return
+        }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }

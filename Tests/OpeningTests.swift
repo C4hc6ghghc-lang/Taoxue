@@ -33,6 +33,26 @@ final class OpeningTests: XCTestCase {
             XCTAssertTrue(back.waitForExistence(timeout: 12))
             XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label == '撤销'")).firstMatch.waitForExistence(timeout: 5))
             if title == "首页最近教材" {
+                let writing = app.buttons.matching(NSPredicate(format: "label == '书写工具'")).firstMatch
+                tap(writing, "展开常用书写工具")
+                let more = app.buttons.matching(NSPredicate(format: "label == '显示全部书写工具'")).firstMatch
+                tap(more, "查看全部书写工具")
+                let split = app.buttons.matching(NSPredicate(
+                    format: "identifier == 'editor.split' OR label == '分栏'"
+                )).firstMatch
+                tap(split, "展开分栏")
+                tap(split, "收起分栏")
+                let divider = app.descendants(matching: .any).matching(
+                    NSPredicate(format: "identifier BEGINSWITH 'desk.divider.'")).firstMatch
+                if divider.exists && divider.isHittable {
+                    let start = divider.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                    let x = divider.frame.midX
+                    start.press(forDuration: 0.2, thenDragTo: start.withOffset(
+                        CGVector(dx: x < app.frame.midX ? 62 : -62, dy: 0)))
+                    XCTAssertGreaterThan(abs(divider.frame.midX - x), 15)
+                    print("Opening path: 调整分隔线")
+                    divider.doubleTap()
+                }
                 let toggle = app.buttons.matching(NSPredicate(
                     format: "identifier == 'editor.tray' OR label == '功能' OR label == '关闭'"
                 )).firstMatch

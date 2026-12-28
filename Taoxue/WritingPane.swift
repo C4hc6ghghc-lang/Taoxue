@@ -12,6 +12,7 @@ struct WritingPane: View {
     let tools: Tools
     let continuous: Bool
     let edge: BindingEdge
+    let resizing: Bool
     let trackPet: Bool
     let activate: () -> Void
     let open: (UUID, Int) -> Void
@@ -31,7 +32,7 @@ struct WritingPane: View {
         Group {
             if continuous || leaf.memo?.visibleJoin != nil {
                 FlowCanvas(
-                    host: host, book: value, singlePage: !continuous, edge: edge, store: store,
+                    host: host, book: value, singlePage: !continuous, edge: edge, resizing: resizing, store: store,
                     select: { n in
                         guard value.pages.indices.contains(n), value.current != n else { return }
                         value.current = n
@@ -64,21 +65,38 @@ struct WritingPane: View {
 }
 
 extension Editor {
+    // GestureState resets on interruption (rotation, system gestures, etc.).
+    // Only the committed width lives in the book and triggers an autosave.
+    private func divider(_ slot: DeskSlot, in frames: DeskGeometry, origin: DeskGeometry) -> some View {
+        DeskDivider(geometry: frames, slot: slot, changed: setWidths, adjusting: dividerPreview?.slot == slot)
+            .simultaneousGesture(DragGesture(minimumDistance: 3, coordinateSpace: .global)
+                .updating($dividerPreview) { value, preview, _ in
+                    let delta = origin.stacked ? value.translation.height : value.translation.width
+                    let next = origin.resize(slot, translation: delta, final: false)
+                    let sample = DividerPreview(slot: slot, layout: next)
+                    if preview != sample { preview = sample }
+                }
+                .onEnded { value in
+                    let delta = origin.stacked ? value.translation.height : value.translation.width
+                    setWidths(origin.resize(slot, translation: delta, final: true))
+                })
+            .opacity(solo == nil ? 1 : 0).allowsHitTesting(solo == nil).accessibilityHidden(solo != nil)
+            .placed(in: frames.separator(slot))
+    }
     func stage(in size: CGSize) -> some View {
-        let frames = DeskGeometry(size: size, layout: desk, tablet: tablet, keepNarrowStack: style == .simple)
+        let origin = DeskGeometry(size: size, layout: desk, tablet: tablet, keepNarrowStack: style == .simple)
+        let frames = dividerPreview.map {
+            DeskGeometry(size: size, layout: $0.layout, tablet: tablet, keepNarrowStack: style == .simple)
+        } ?? origin
         return ZStack(alignment: .topLeading) {
             paneContent(.main, $book, in: frames)
             if desk.visible(.first, wide: frames.wide), let first = bindingFor(.first) {
                 paneContent(.first, first, in: frames).id(first.wrappedValue.id)
-                DeskDivider(geometry: frames, slot: .first, changed: setWidths)
-                    .opacity(solo == nil ? 1 : 0).allowsHitTesting(solo == nil).accessibilityHidden(solo != nil)
-                    .placed(in: frames.separator(.first))
+                divider(.first, in: frames, origin: origin)
             }
             if desk.visible(.second, wide: frames.wide), let second = bindingFor(.second) {
                 paneContent(.second, second, in: frames).id(second.wrappedValue.id)
-                DeskDivider(geometry: frames, slot: .second, changed: setWidths)
-                    .opacity(solo == nil ? 1 : 0).allowsHitTesting(solo == nil).accessibilityHidden(solo != nil)
-                    .placed(in: frames.separator(.second))
+                divider(.second, in: frames, origin: origin)
             }
         }
         .frame(width: size.width, height: size.height, alignment: .topLeading)
@@ -106,6 +124,7 @@ extension Editor {
             WritingPane(
                 value: binding, link: owner, tools: tools, continuous: useFlow,
                 edge: solo == nil ? frames.bindingEdge(slot) : .free,
+                resizing: dividerPreview != nil,
                 trackPet: main && !desk.open && store.library.preferences.editorCat.visible,
                 activate: { activate(slot) },
                 open: { id, n in
@@ -140,6 +159,8 @@ extension Editor {
             .opacity(hidden ? 0 : 1).allowsHitTesting(!hidden).accessibilityHidden(hidden)
             .placed(in: frame)
     }
+    private var framesNeedIndividualClose: Bool { desk.both && allowsTwo }
+
     func paneHeader(_ slot: DeskSlot, _ target: Book, active: Bool, width: CGFloat) -> some View {
         let main = slot == .main
         let simple = style == .simple
@@ -147,18 +168,24 @@ extension Editor {
         let name = target.name.replacingOccurrences(of: " · 批注", with: "")
         return HStack(spacing: 2) {
             Button {
-                activate(slot)
+                if simple && active { tray.toggle(.page, on: slot) } else { activate(slot) }
             } label: {
                 HStack(spacing: 5) {
                     Image(systemName: active ? "pencil.circle.fill" : (main ? "doc.text" : target.paperSymbol))
                         .font(.system(size: 15, weight: .medium))
-                    Text(width < (simple ? 540 : 175) ? label : name).font((simple ? Font.footnote : .subheadline).weight(active ? .medium : .regular))
+                    Text(width < (simple ? 480 : 175) ? label : name)
+                        .font((simple ? Font.footnote : .subheadline).weight(active ? .medium : .regular))
                         .lineLimit(1).truncationMode(.middle)
+                    if simple && active {
+                        Image(systemName: tray.target == slot && tray.category == .page ? "chevron.up" : "chevron.down")
+                            .font(.system(size: 10, weight: .semibold))
+                    }
                 }
                 .foregroundStyle(active ? colors.ink : colors.ink.opacity(0.62))
                 .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
                 .contentShape(Rectangle())
-            }.accessibilityLabel("选择\(label)《\(name)》").accessibilityAddTraits(active ? .isSelected : [])
+            }.accessibilityLabel(simple && active ? "\(label)页面操作" : "选择\(label)《\(name)》")
+                .accessibilityAddTraits(active ? .isSelected : [])
             if !main && width >= (simple ? 345 : 296) {
                 JumpField(index: target.current, count: target.pages.count, back: returnTarget(slot, in: target)) { jump(slot, by: $0 - target.current) }
             } else if (!simple && main) || (!main && width >= 268) {
@@ -186,16 +213,6 @@ extension Editor {
                     .font(.system(size: 14, weight: .medium)).frame(minWidth: 40, minHeight: 40).contentShape(
                         Rectangle())
                 }.accessibilityLabel(solo == slot ? "还原分栏" : "单独放大" + label)
-                Button {
-                    activate(slot)
-                    tray.toggle(.page, on: slot)
-                } label: {
-                    Image(
-                        systemName: tray.target == slot && tray.category == .page
-                            ? "chevron.up" : "slider.horizontal.3"
-                    )
-                    .frame(width: 38, height: 40).contentShape(Rectangle())
-                }.accessibilityLabel("\(label)页面操作")
             } else {
                 Menu {
                     Text(target.name + " · 第 \(target.current+1) 页")
@@ -220,7 +237,7 @@ extension Editor {
                     Image(systemName: "ellipsis").frame(width: 38, height: 40).contentShape(Rectangle())
                 }.accessibilityLabel("\(label)页面操作")
             }
-            if !main && (solo == nil || !simple) {
+            if !main && (!simple || (solo == nil && framesNeedIndividualClose)) {
                 Button {
                     hide(slot)
                 } label: {
@@ -235,7 +252,7 @@ extension Editor {
             }
         }.padding(.leading, 10).padding(.trailing, 3)
             .buttonStyle(.plain).foregroundStyle(colors.icon)
-            .frame(height: 40).background(active ? colors.bar.opacity(0.65) : colors.page)
+            .frame(height: 40).background(!simple && active ? colors.bar.opacity(0.65) : colors.page)
             .overlay(alignment: .bottomLeading) {
                 if active { Capsule().fill(colors.accent).frame(width: 28, height: 2).padding(.leading, 10) }
             }

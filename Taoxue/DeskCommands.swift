@@ -40,6 +40,7 @@ extension Editor {
                 glassGroup {
                     backToShelf
                     if plan.title && !desk.open { documentTitle(width: plan.titleWidth) }
+                    if plan.arrows { rule }
                     pageNumber(arrows: plan.arrows)
                 }
                 Spacer(minLength: 0)
@@ -97,8 +98,7 @@ extension Editor {
 
     @inline(never)
     private func glassGroup<Items: View>(@ViewBuilder items: () -> Items) -> AnyView {
-        let row = HStack(spacing: 0, content: items).padding(3).buttonStyle(WritingKey())
-        return AnyView(GlassRow { row })
+        AnyView(HStack(spacing: 0, content: items).buttonStyle(WritingKey()).writingCluster())
     }
     private func documentTitle(width: CGFloat) -> some View {
         let slot = solo ?? .main
@@ -149,9 +149,9 @@ extension Editor {
         } label: {
             VStack(spacing: 2) {
                 Circle().fill(toolsColor).frame(width: 18, height: 18)
-                    .overlay(Circle().stroke(tray.quickInk ? colors.contrast : colors.ink.opacity(0.24), lineWidth: 1))
+                    .overlay(Circle().stroke(tray.quickInk ? colors.keyInk : colors.ink.opacity(0.24), lineWidth: 1))
                 Text("笔色").font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(tray.quickInk ? colors.contrast : colors.ink)
+                    .foregroundStyle(tray.quickInk ? colors.keyInk : colors.ink)
             }.frame(width: 44, height: 44).contentShape(Rectangle())
         }.buttonStyle(WritingKey(selected: tray.quickInk)).accessibilityLabel("笔色和粗细").accessibilityIdentifier("ink.swatch")
             .accessibilityAddTraits(tray.quickInk ? .isSelected : [])
@@ -201,7 +201,7 @@ extension Editor {
             action("分栏", "rectangle.3.group", selected: tray.category == .layout) {
                 solo = nil
                 tray.toggle(.layout, on: active)
-            }
+            }.accessibilityIdentifier("editor.split")
         }
         action(
             tray.category == nil ? "功能" : "关闭", tray.category == nil ? "square.grid.2x2" : "xmark"
@@ -228,6 +228,9 @@ extension Editor {
 
     @inline(never)
     private func trayContent(_ category: EditorCategory, width: CGFloat, height: CGFloat) -> AnyView {
+        if category == .writing && !tray.expanded && LayoutRules.quickTools(width: width) {
+            return AnyView(quickWritingTools)
+        }
         if category == .layout && width >= 530 {
             return AnyView(splitChoices(width: width).padding(.horizontal, 5))
         }
@@ -368,7 +371,22 @@ extension Editor {
         }
     }
 
-    @ViewBuilder private var writingCommands: some View {
+    // The seven frequent commands and the disclosure have a fixed ceiling.
+    // The complete panel stays available in narrow windows and via More.
+    @inline(never)
+    private var quickWritingTools: AnyView {
+        AnyView(HStack(spacing: 0) {
+            basicWritingTools
+            Divider().frame(height: 20).padding(.horizontal, 4)
+            Button("更多", systemImage: "ellipsis") { tray.expanded = true }
+                .accessibilityLabel("显示全部书写工具")
+        }
+        .buttonStyle(StripButton())
+        .writingCluster().frame(maxWidth: 856)
+        .accessibilityIdentifier("editor.writing.quick"))
+    }
+
+    @ViewBuilder private var basicWritingTools: some View {
         Button("拖纸速度", systemImage: "hand.draw") {
             tray.close()
             panSettings = true
@@ -384,6 +402,10 @@ extension Editor {
             tray.close()
             typeText()
         }
+    }
+
+    @ViewBuilder private var writingCommands: some View {
+        basicWritingTools
         if tray.expanded {
             ForEach([Instrument.highlight, .size], id: \.self) { mode in
                 Button(mode.rawValue, systemImage: mode.symbol) { choose(mode) }
@@ -530,6 +552,18 @@ extension Editor {
                 .background(colors.page)
                 .accessibilityIdentifier("memo.margin.controls")
         }
+    }
+}
+
+struct StripButton: ButtonStyle {
+    @Environment(\.palette) private var colors
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline.weight(.medium)).lineLimit(1).minimumScaleFactor(0.75)
+            .foregroundStyle(colors.icon)
+            .padding(.horizontal, 3).frame(maxWidth: .infinity, minHeight: 44)
+            .contentShape(Rectangle())
+            .background(colors.accent.opacity(configuration.isPressed ? 0.14 : 0), in: Capsule())
     }
 }
 

@@ -1000,7 +1000,7 @@ do {
     for size in 320...1400 {
         for long in [true,false] {
             let plan = ToolLayout(width:CGFloat(size),longCount:long)
-            let pager = 135 + (long ? 20 : 0) + (plan.arrows ? 88 : 0) + Int(plan.title ? plan.titleWidth : 0)
+            let pager = 135 + (long ? 20 : 0) + (plan.arrows ? (plan.single ? 97 : 88) : 0) + Int(plan.title ? plan.titleWidth : 0)
             let tools = 264 + (plan.marker ? 44 : 0) + (plan.redo ? 44 : 0)
             let doc = (size >= 410 ? 54 : 44) + 88 + (plan.split ? 44 : 0)
             let row = plan.single
@@ -1325,4 +1325,38 @@ do {
         }
     }
     check(true, "缩小、放大和拖动分隔线后保留两边平移空间")
+}
+
+do {
+    check(!LayoutRules.quickTools(width: 759) && LayoutRules.quickTools(width: 760),
+          "窄屏显示完整工具面板，宽屏默认只显示一排")
+    var state = Workspace(first: UUID(), firstShown: true)
+    state.singleFraction = 0.5
+    for (width, height) in [(1194,834), (390,844)] {
+        for left in [false, true] {
+            state.firstOnLeft = left
+            let g = DeskGeometry(size: CGSize(width: width, height: height), layout: state, tablet: width > 500)
+            let center = g.resize(.first, translation: 5, final: true)
+            check(center.singleFraction == 0.5 && g.resize(.first, translation: .nan, final: true) == state,
+                  "中线轻吸附，数值异常时保持原位置")
+            let final = g.resize(.first, translation: 51.75, final: true)
+            check(final == g.dragged(.first, translation: 51.75) && state.singleFraction == 0.5,
+                  "松手精确落点，预览不改书桌布局")
+            var last: Workspace?
+            var updates = 0
+            for i in 0...400 {
+                let value = g.resize(.first, translation: CGFloat(i) / 4, final: false)
+                if value != last { updates += 1 }
+                last = value
+            }
+            check(updates <= 51, "连续 401 次细小移动最多产生 51 个分栏预览位置")
+        }
+    }
+    state.second = UUID()
+    state.secondShown = true
+    state.resetWidths(dual: true)
+    let triple = DeskGeometry(size: CGSize(width: 1180, height: 820), layout: state, tablet: true)
+    let near = triple.resize(.first, translation: -4, final: true)
+    check(abs(near.firstFraction - 1/3.0) < 1e-6 && abs(near.secondFraction - 1/3.0) < 1e-6,
+          "三栏吸附到三等分，保持对侧草稿不变")
 }

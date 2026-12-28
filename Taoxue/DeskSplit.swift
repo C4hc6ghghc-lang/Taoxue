@@ -135,30 +135,18 @@ extension Book {
 struct DeskDivider: View {
     let geometry: DeskGeometry
     let slot: DeskSlot
-    let changed: (Workspace, Bool) -> Void
-    @State private var origin: DeskGeometry?
+    let changed: (Workspace) -> Void
+    let adjusting: Bool
     @Environment(\.palette) private var colors
     var body: some View {
         let upright = !geometry.stacked
         ZStack {
             colors.page
-            Capsule().fill(colors.ink.opacity(origin == nil ? 0.34 : 0.84))
-                .frame(width: upright ? 5 : 54, height: upright ? 54 : 5)
+            Capsule().fill(adjusting ? colors.keyInk : colors.ink.opacity(0.28))
+                .frame(width: upright ? 4 : 46, height: upright ? 46 : 4)
         }.contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 3, coordinateSpace: .global).onChanged { value in
-                    let start = origin ?? geometry
-                    if origin == nil { origin = start }
-                    let movement = upright ? value.translation.width : value.translation.height
-                    changed(start.dragged(slot, translation: movement), false)
-                }.onEnded { value in
-                    let movement = upright ? value.translation.width : value.translation.height
-                    changed((origin ?? geometry).dragged(slot, translation: movement), true)
-                    origin = nil
-                }
-            )
             .overlay {
-                if origin != nil {
+                if adjusting {
                     Text("\(Int((geometry.fraction(slot) * 100).rounded()))%")
                         .font(.footnote.monospacedDigit().bold()).fixedSize()
                         .padding(.horizontal, 11).padding(.vertical, 6)
@@ -170,13 +158,15 @@ struct DeskDivider: View {
             .onTapGesture(count: 2) {
                 var result = geometry.layout
                 result.resetWidths(dual: geometry.double)
-                changed(result, true)
+                changed(result)
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityIdentifier("desk.divider." + slot.rawValue)
             .accessibilityLabel("调整草稿大小，双击等分")
             .accessibilityValue("草稿占 \(Int(geometry.fraction(slot)*100))%")
             .accessibilityAdjustableAction { step in
                 let direction: CGFloat = geometry.layout.left == slot ? 1 : -1
-                changed(geometry.dragged(slot, translation: direction * (step == .increment ? 28 : -28)), true)
+                changed(geometry.dragged(slot, translation: direction * (step == .increment ? 28 : -28)))
             }
     }
 }
@@ -309,13 +299,11 @@ extension Editor {
             arrange(next, focus: next.primary)
         }
     }
-    func setWidths(_ next: Workspace, end: Bool) {
-        solo = nil
-        desk = next
-        if end {
-            tray.close()
-            book.remember(next)
-        }
+    func setWidths(_ next: Workspace) {
+        if solo != nil { solo = nil }
+        if desk != next { desk = next }
+        tray.close()
+        if book.workspace != next { book.remember(next) }
     }
     @ViewBuilder var layoutCommands: some View {
         let simple = style == .simple
@@ -344,7 +332,7 @@ extension Editor {
             Button("等分空间", systemImage: "square.split.2x1") {
                 var next = desk
                 next.resetWidths(dual: allowsTwo && next.both)
-                setWidths(next, end: true)
+                setWidths(next)
             }
             if allowsTwo && !desk.both {
                 Button(simple ? "两侧草稿" : "另一侧也开草稿", systemImage: "rectangle.split.3x1") { expandOther() }

@@ -171,6 +171,7 @@
             await settle(550)
             precondition(tray.category == .layout && tray.target == .main)
             snapshot("commands")
+            document.checkRepeatedUpdates()
             tray.show(.writing, on: .main)
             await settle(480)
             snapshot("tools")
@@ -501,7 +502,7 @@
             swap()
             var adjusted = desk
             adjusted.singleFraction = 0.44
-            setWidths(adjusted, end: true)
+            setWidths(adjusted)
             await settle(550)
             guard let left = link.board, let right = firstLink.board, let showing = left.flow else {
                 fatalError("swap missing")

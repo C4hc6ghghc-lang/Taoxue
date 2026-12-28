@@ -267,17 +267,47 @@ struct SelectionTrack: ViewModifier {
     }
 }
 
-// The hit region and the material belong to the same button. Nearby keys
-// share a GlassEffectContainer, without another opaque plate behind them.
+private struct WritingClusterKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    var inWritingCluster: Bool {
+        get { self[WritingClusterKey.self] }
+        set { self[WritingClusterKey.self] = newValue }
+    }
+}
+
+extension Palette {
+    // Respect custom pale accents without letting a selected glyph disappear.
+    var keyInk: Color {
+        let a = Self.luminance(selection) + 0.05
+        let b = Self.luminance(toolbar) + 0.05
+        return max(a,b) / min(a,b) >= 3 ? accent : ink
+    }
+}
+
+extension View {
+    // One interactive native glass surface per related group. Child keys
+    // supply their own tap target and state, with no glass stacked on glass.
+    func writingCluster() -> some View {
+        environment(\.inWritingCluster, true)
+            .padding(3).surfaceFinish(radius: 25, interactive: true)
+    }
+}
+
 struct WritingKey: ButtonStyle {
     @Environment(\.palette) private var colors
     @Environment(\.accessibilityReduceTransparency) private var solid
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.inWritingCluster) private var grouped
     var selected = false
 
     @ViewBuilder func makeBody(configuration: Configuration) -> some View {
         let label = configuration.label.opacity(enabled ? 1 : 0.36)
-        if #available(iOS 26.0, *), colors.glass && !solid {
+        if grouped {
+            label.background {
+                Capsule().fill(colors.accent.opacity(configuration.isPressed ? 0.21 : selected ? 0.12 : 0))
+                    .padding(2)
+            }
+        } else if #available(iOS 26.0, *), colors.glass && !solid {
             let shade = selected ? colors.accent : colors.bar.opacity(colors.opacity * 0.2)
             label.glassEffect(.regular.tint(shade).interactive(), in: Capsule())
         } else {

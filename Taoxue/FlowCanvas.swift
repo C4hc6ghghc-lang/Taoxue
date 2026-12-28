@@ -40,6 +40,7 @@ struct FlowCanvas: UIViewRepresentable {
     var book: Book
     var singlePage = false
     var edge: BindingEdge = .free
+    var resizing = false
     var pages: [Leaf] { singlePage ? [host.page] : book.pages }
     var store: Store
     var select: (Int) -> Void
@@ -65,6 +66,23 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
     private var warmPage: UUID?
     private var warmWork: BlockOperation?
     private var direction = 1
+    private var configuredSelection: UUID?
+    private var configuredAccent: Int?
+    #if DEBUG && targetEnvironment(simulator)
+    private var skippedConfigurations = 0
+    func checkRepeatedUpdates() {
+        guard var sample = model, let board = visibleBoards[current] else { fatalError("current page") }
+        let history = board.ink.undoManager
+        apply(sample)
+        let before = skippedConfigurations
+        for tick in 0..<32 {
+            sample.resizing = tick < 31
+            apply(sample)
+        }
+        precondition(skippedConfigurations == before + 32, "redundant reconfiguration")
+        precondition(visibleBoards[current] === board && board.ink.undoManager === history)
+    }
+    #endif
     override init(frame: CGRect) {
         super.init(frame: frame)
         contentInsetAdjustmentBehavior = .never
@@ -98,19 +116,50 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
         {
             incoming = start
         }
+        // Keep closures and bindings fresh even when all the visual inputs
+        // are unchanged. The arrays are simultaneously alive, so identical
+        // storage means identical pages (including objects and attached notes).
+        model = input
+        input.host.link.trackPet = input.host.trackPet
+        let selected = input.host.link.selected
+        let accent = input.palette.selection
+        let shared = old.map { prior in
+            !prior.singlePage && !input.singlePage && prior.book.pages.count == input.book.pages.count
+                && prior.book.pages.withUnsafeBufferPointer { a in
+                    input.book.pages.withUnsafeBufferPointer { b in a.baseAddress == b.baseAddress }
+                }
+        } ?? false
+        if input.resizing && old?.resizing != true {
+            warmWork?.cancel()
+            warmPage = nil
+        }
+        if shared, let old, !needsJump, previousWidth > 0, current == i,
+            old.host.index == i, old.host.tools == input.host.tools, old.edge == input.edge,
+            old.host.link === input.host.link, configuredSelection == selected,
+            configuredAccent == accent, visibleBoards[i] != nil,
+            old.host.files.count == input.host.files.count,
+            old.host.files.withUnsafeBufferPointer({ a in
+                input.host.files.withUnsafeBufferPointer { b in a.baseAddress == b.baseAddress }
+            })
+        {
+            // layoutSubviews handles actual size changes. On lift (or a
+            // cancelled gesture) restore native density even at the same width.
+            if old.resizing != input.resizing { updateWindows() }
+            #if DEBUG && targetEnvironment(simulator)
+            skippedConfigurations += 1
+            #endif
+            return
+        }
+        configuredSelection = selected
+        configuredAccent = accent
         let changed =
             old.map { prior in
                 if prior.pages.count != input.pages.count { return true }
-                let shared = prior.pages.withUnsafeBufferPointer { a in
-                    input.pages.withUnsafeBufferPointer { b in a.baseAddress == b.baseAddress }
-                }
                 if shared { return false }
                 return zip(prior.pages, input.pages).contains { x, y in
                     x.id != y.id || x.paper.size != y.paper.size || x.memo?.visibleJoin != y.memo?.visibleJoin
                 }
             } ?? true
-        model = input
-        input.host.link.trackPet = input.host.trackPet
         let tools = input.host.tools
         let fingers = tools.mode == .move || (tools.pencilOnly && tools.mode.canWrite) ? 1 : 2
         if panGestureRecognizer.minimumNumberOfTouches != fingers {
@@ -146,7 +195,7 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
     override func layoutSubviews() {
         super.layoutSubviews()
         if previousWidth != bounds.width || needsJump {
-            rebuild()
+            rebuild(configure: needsJump || previousWidth <= 0)
         } else if !working, model != nil, previousHeight != bounds.height {
             previousHeight = bounds.height
             insets()
@@ -177,7 +226,7 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
             min(top * zoomScale, max(0, contentSize.height - bounds.height + contentInset.bottom)))
         remember()
     }
-    private func rebuild() {
+    private func rebuild(configure: Bool = true) {
         guard !working, model != nil, bounds.width > 1, bounds.height > 1 else { return }
         working = true
         let prior = previousWidth
@@ -216,7 +265,7 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
             y: max(-contentInset.top, min(maxY, top * zoomScale)))
         needsJump = false
         working = false
-        refresh(configure: true)
+        refresh(configure: configure)
     }
     private func insets() {
         guard let model, strip.tops.count >= 2 else { return }
@@ -251,7 +300,7 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
         direction = n > current ? 1 : -1
         current = n
         model.host.link.board?.finishText()
-        model.host.link.selected = nil
+        if model.host.link.selected != nil { model.host.link.selected = nil }
         model.host.link.board = visibleBoards[n]
         model.select(n)
     }
@@ -365,7 +414,7 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
     private func updateWindows(settled: Bool = false) {
         guard let model else { return }
         let display = max(1, window?.screen.scale ?? traitCollection.displayScale)
-        let moving = !settled && (isZooming || isZoomBouncing || isDragging || isDecelerating)
+        let moving = model.resizing || (!settled && (isZooming || isZoomBouncing || isDragging || isDecelerating))
         func place(_ board: Board, in frame: CGRect) {
             guard
                 let next = PaperWindow(
@@ -451,7 +500,7 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
     // At rest, warm at most one small next page. Never decode intermediate
     // pages while the reader is flinging through hundreds of rows.
     private func warmNeighbor() {
-        guard let model, !model.singlePage, let activeRange else { return }
+        guard let model, !model.singlePage, !model.resizing, let activeRange else { return }
         let next = direction > 0 ? activeRange.upperBound + 1 : activeRange.lowerBound - 1
         guard model.pages.indices.contains(next), warmPage != model.pages[next].id else { return }
         warmWork?.cancel()
