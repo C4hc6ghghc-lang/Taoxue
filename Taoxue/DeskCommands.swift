@@ -15,73 +15,92 @@ extension Editor {
             })
     }
 
-    func commandBar(width: CGFloat, height: CGFloat) -> some View {
+    // Keep the inactive trays out of the toolbar's concrete type. On a device
+    // the old nested conditional required resolving every tray on first open.
+    @inline(never)
+    func commandBar(width: CGFloat, height: CGFloat) -> AnyView {
         let plan = ToolLayout(width: width, longCount: book.pages.count > 9999)
-        return VStack(spacing: 5) {
-            if quietWriting {
-                glassGroup { compactTools(width) }
-            } else if plan.single {
-                GlassRow {
-                    HStack(spacing: 4) {
-                        glassGroup {
-                            backToShelf
-                            if plan.title { documentTitle(width: plan.titleWidth) }
-                            pageNumber(arrows: plan.arrows)
-                        }
-                        Spacer(minLength: 0)
-                        glassGroup {
-                            action("撤销", "arrow.uturn.backward") { undo() }
-                            if plan.redo { action("重做", "arrow.uturn.forward") { undo(true) } }
-                            rule
-                            instruments(plan)
-                        }
-                        Spacer(minLength: 0)
-                        glassGroup {
-                            workspaceButtons(plan)
-                            if plan.library { rule }
-                            minimize
-                        }
-                    }
-                }
-            } else {
-                glassGroup {
-                    backToShelf
-                    Spacer(minLength: 0)
-                    pageNumber(arrows: plan.arrows)
-                    Spacer(minLength: 0)
-                    workspaceButtons(plan)
-                }.padding(.horizontal, 3)
-                glassGroup {
-                    action("撤销", "arrow.uturn.backward") { undo() }
-                    if plan.redo { action("重做", "arrow.uturn.forward") { undo(true) } }
-                    Spacer(minLength: 0)
-                    instruments(plan)
-                    Spacer(minLength: 0)
-                    minimize
-                }
+        return AnyView(
+            VStack(spacing: 5) {
+                commandRows(plan)
+                contextualTools(width: width, height: height)
             }
-            if tray.quickInk && tray.target == active {
-                QuickInkShelf(tools: tools, width: width, apply: { color in
-                    setColor(color)
-                    tray.close()
-                }, weight: { value in
-                    setWidth(value)
-                    tray.close()
-                }, more: openPenSettings)
-            } else if let category = tray.category, tray.target == active {
-                trayContent(category, width: width, height: height)
-            } else {
-                selectionTools
-            }
-        }
-        .buttonStyle(.plain)
-        .padding(.horizontal, width < 380 ? 3 : 8).padding(.vertical, quietWriting ? 0 : 5)
-        .background(colors.page)
-        .accessibilityIdentifier("editor.simple")
+            .buttonStyle(.plain)
+            .padding(.horizontal, width < 380 ? 3 : 8).padding(.vertical, quietWriting ? 0 : 5)
+            .background(colors.page)
+            .accessibilityIdentifier("editor.simple")
+        )
     }
 
-    private func glassGroup<Items: View>(@ViewBuilder items: () -> Items) -> some View {
-        HStack(spacing: 0, content: items).padding(3).surfaceFinish(radius: 19)
+    @inline(never)
+    private func commandRows(_ plan: ToolLayout) -> AnyView {
+        if quietWriting { return glassGroup { compactTools(plan.width) } }
+        if plan.single {
+            return AnyView(GlassRow {
+                HStack(spacing: 4) {
+                    glassGroup {
+                        backToShelf
+                        if plan.title { documentTitle(width: plan.titleWidth) }
+                        pageNumber(arrows: plan.arrows)
+                    }
+                    Spacer(minLength: 0)
+                    glassGroup {
+                        history(plan)
+                        rule
+                        instruments(plan)
+                    }
+                    Spacer(minLength: 0)
+                    glassGroup {
+                        workspaceButtons(plan)
+                        if plan.library { rule }
+                        minimize
+                    }
+                }
+            })
+        }
+        return AnyView(VStack(spacing: 5) {
+            glassGroup {
+                backToShelf
+                Spacer(minLength: 0)
+                pageNumber(arrows: plan.arrows)
+                Spacer(minLength: 0)
+                workspaceButtons(plan)
+            }.padding(.horizontal, 3)
+            glassGroup {
+                history(plan)
+                Spacer(minLength: 0)
+                instruments(plan)
+                Spacer(minLength: 0)
+                minimize
+            }
+        })
+    }
+
+    @ViewBuilder private func history(_ plan: ToolLayout) -> some View {
+        action("撤销", "arrow.uturn.backward") { undo() }
+        if plan.redo { action("重做", "arrow.uturn.forward") { undo(true) } }
+    }
+
+    @inline(never)
+    private func contextualTools(width: CGFloat, height: CGFloat) -> AnyView {
+        if tray.quickInk && tray.target == active {
+            return AnyView(QuickInkShelf(tools: tools, width: width, apply: { color in
+                setColor(color)
+                tray.close()
+            }, weight: { value in
+                setWidth(value)
+                tray.close()
+            }, more: openPenSettings))
+        }
+        if let category = tray.category, tray.target == active {
+            return trayContent(category, width: width, height: height)
+        }
+        return AnyView(selectionTools)
+    }
+
+    @inline(never)
+    private func glassGroup<Items: View>(@ViewBuilder items: () -> Items) -> AnyView {
+        AnyView(HStack(spacing: 0, content: items).padding(3).surfaceFinish(radius: 19))
     }
     private func documentTitle(width: CGFloat) -> some View {
         let slot = solo ?? .main
@@ -196,7 +215,7 @@ extension Editor {
             tray.category == nil ? "功能" : "关闭", tray.category == nil ? "square.grid.2x2" : "xmark"
         ) {
             if tray.category == nil { tray.show(.page, on: active) } else { tray.close() }
-        }
+        }.accessibilityIdentifier("editor.tray")
     }
 
     @ViewBuilder private func instruments(_ plan: ToolLayout) -> some View {
@@ -225,11 +244,12 @@ extension Editor {
         }.accessibilityLabel("书写工具")
     }
 
-    private func trayContent(_ category: EditorCategory, width: CGFloat, height: CGFloat) -> some View {
+    @inline(never)
+    private func trayContent(_ category: EditorCategory, width: CGFloat, height: CGFloat) -> AnyView {
         let target = activeBook.wrappedValue
         let limit = LayoutRules.trayHeight(total: height, width: width)
         let compact = width < 545
-        return VStack(spacing: 4) {
+        return AnyView(VStack(spacing: 4) {
             HStack(spacing: 8) {
                 if width >= 780 {
                     Text(
@@ -262,26 +282,36 @@ extension Editor {
             }
             FittedActions(maximum: max(54, limit - 50)) {
                 GlassRow {
-                    if category == .layout {
-                        splitChoices(width: width)
-                    } else {
-                        InlineGrid(minimum: compact ? 110 : 116) {
-                            switch category {
-                            case .page: pageCommands(target, width: width)
-                            case .layout: EmptyView()
-                            case .writing: writingCommands
-                            case .share: shareCommands(target)
-                            case .study: studyCommands
-                            }
-                        }.frame(maxWidth: expandedCommands ? 840 : (category == .study || category == .writing ? 642 : 506))
-                    }
+                    categoryTools(category, target: target, width: width)
                 }.padding(.horizontal, 6).padding(.vertical, 7)
             }.id(category).scrollClipDisabled()
         }
         .padding(.horizontal, compact ? 1 : 10).padding(.bottom, 3)
         .frame(maxWidth: 900)
-        .accessibilityIdentifier("editor.commands")
+        .accessibilityIdentifier("editor.commands"))
     }
+
+    // Erase each complete grid, never its individual cells. LazyVGrid must
+    // still see each button as a separate child.
+    @inline(never)
+    private func categoryTools(_ category: EditorCategory, target: Book, width: CGFloat) -> AnyView {
+        let minimum: CGFloat = width < 545 ? 110 : 116
+        let maximum: CGFloat = expandedCommands ? 840 : (category == .study || category == .writing ? 642 : 506)
+        switch category {
+        case .layout: return AnyView(splitChoices(width: width))
+        case .page: return grid(minimum, maximum) { pageCommands(target, width: width) }
+        case .writing: return grid(minimum, maximum) { writingCommands }
+        case .share: return grid(minimum, maximum) { shareCommands(target) }
+        case .study: return grid(minimum, maximum) { studyCommands }
+        }
+    }
+
+    @inline(never)
+    private func grid<Items: View>(_ minimum: CGFloat, _ maximum: CGFloat,
+                                   @ViewBuilder items: @escaping () -> Items) -> AnyView {
+        AnyView(InlineGrid(minimum: minimum, content: items).frame(maxWidth: maximum))
+    }
+
     @ViewBuilder private func pageCommands(_ target: Book, width: CGFloat) -> some View {
         Button("目录与书签", systemImage: "list.bullet") {
             tray.close()

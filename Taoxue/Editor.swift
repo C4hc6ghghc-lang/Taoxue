@@ -82,22 +82,23 @@ struct Editor: View {
     // Keep each group opaque so adding a new sheet does not change the
     // constraint graph for scroll layout, document routing and ink editing.
     private var editorSurface: some View {
-        NavigationStack {
-            GeometryReader { workspace in
-                let paneSize = max(286, min(workspace.size.width - 340, workspace.size.width * paneWidth))
-                HStack(spacing: 0) {
-                    if library && useSidebar && !(memo != nil && noteSpace.full) && style == .simple {
-                        pane.frame(width: paneSize)
-                        paneDivider(total: workspace.size.width)
-                    }
-                    writingArea
-                    if library && useSidebar && !(memo != nil && noteSpace.full) && style == .classic {
-                        paneDivider(total: workspace.size.width)
-                        pane.frame(width: paneSize)
-                    }
+        // This full-screen editor provides its own navigation controls.
+        // Avoid a second navigation host walking the editor for a title.
+        GeometryReader { workspace in
+            let paneSize = max(286, min(workspace.size.width - 340, workspace.size.width * paneWidth))
+            HStack(spacing: 0) {
+                if library && useSidebar && !(memo != nil && noteSpace.full) && style == .simple {
+                    pane.frame(width: paneSize)
+                    paneDivider(total: workspace.size.width)
                 }
-            }.background(colors.page.ignoresSafeArea()).toolbar(.hidden, for: .navigationBar)
-        }.themed(colors).readingTint(.whole)
+                writingArea
+                if library && useSidebar && !(memo != nil && noteSpace.full) && style == .classic {
+                    paneDivider(total: workspace.size.width)
+                    pane.frame(width: paneSize)
+                }
+            }
+        }.background(colors.page.ignoresSafeArea())
+        .themed(colors).readingTint(.whole)
             .environment(\.taoStyle, style)
     }
 

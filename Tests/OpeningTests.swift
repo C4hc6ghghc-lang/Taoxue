@@ -32,6 +32,17 @@ final class OpeningTests: XCTestCase {
             tap(entry, title)
             XCTAssertTrue(back.waitForExistence(timeout: 12))
             XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label == '撤销'")).firstMatch.waitForExistence(timeout: 5))
+            if title == "首页最近教材" {
+                let toggle = app.buttons.matching(NSPredicate(
+                    format: "identifier == 'editor.tray' OR label == '功能' OR label == '关闭'"
+                )).firstMatch
+                tap(toggle, "打开功能面板")
+                let catalog = app.buttons.matching(NSPredicate(format: "label == '目录与书签'")).firstMatch
+                XCTAssertTrue(catalog.waitForExistence(timeout: 6))
+                tap(toggle, "收起功能面板")
+                XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(
+                    predicate: NSPredicate(format: "exists == NO"), object: catalog)], timeout: 6), .completed)
+            }
             tap(back, "保存并返回")
             XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == NO"), object: back)], timeout: 8), .completed)
         }

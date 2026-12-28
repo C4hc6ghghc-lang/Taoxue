@@ -3,16 +3,17 @@ import SwiftUI
 
 // The same actions serve the phone and both iPad orientations. Only the grouping changes.
 extension Editor {
-    func editorBar(width: CGFloat, height: CGFloat) -> some View {
-        VStack(spacing: 0) {
+    @inline(never)
+    func editorBar(width: CGFloat, height: CGFloat) -> AnyView {
+        AnyView(VStack(spacing: 0) {
             if style == .simple {
                 commandBar(width: width, height: height)
             } else {
-                classicBar(width: width)
+                AnyView(classicBar(width: width))
             }
-            marginBar(width: width)
+            AnyView(marginBar(width: width))
         }
-        .photosPicker(isPresented: $photoPicker, selection: $photo, matching: .images)
+        .photosPicker(isPresented: $photoPicker, selection: $photo, matching: .images))
     }
     func classicBar(width: CGFloat) -> some View {
         let oneRow = width >= 960
@@ -54,35 +55,15 @@ extension Editor {
         .padding(.horizontal, 6).padding(.vertical, 5)
         .background(colors.page)
     }
-    func shelf<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        HStack(spacing: 0, content: content)
+    @inline(never)
+    func shelf<Content: View>(@ViewBuilder _ content: () -> Content) -> AnyView {
+        AnyView(HStack(spacing: 0, content: content)
             .padding(2).buttonStyle(.plain)
-            .surfaceFinish(radius: 17)
+            .surfaceFinish(radius: 17))
     }
     func cap(_ title: String, _ symbol: String, selected: Bool = false, marked: Bool = false) -> some View {
-        let modern = style == .simple
-        return VStack(spacing: 2) {
-            Image(systemName: symbol).font(.system(size: modern ? 17 : 16, weight: .medium)).frame(height: 19)
-                .foregroundStyle(selected ? colors.contrast : colors.symbol(symbol))
-                .overlay(alignment: .topTrailing) {
-                    if marked {
-                        Circle().fill(selected ? colors.contrast : colors.accent)
-                            .frame(width: 6, height: 6).offset(x: 6, y: -1)
-                    }
-                }
-            Text(title).font(.system(size: modern ? 11 : 10, weight: .medium)).lineLimit(1).minimumScaleFactor(
-                0.85
-            )
-            .foregroundStyle(selected ? colors.contrast : colors.ink)
-        }
-        .frame(width: title.count >= 4 ? 54 : 44, height: 44)
-        .contentShape(RoundedRectangle(cornerRadius: 15))
-        .background {
-            if selected {
-                RoundedRectangle(cornerRadius: modern ? 13 : 15, style: .continuous)
-                    .fill(colors.accent)
-            }
-        }
+        EditorToolLabel(title: title, symbol: symbol, selected: selected, marked: marked,
+                        modern: style == .simple, colors: colors)
     }
     func action(
         _ title: String, _ symbol: String, selected: Bool = false, marked: Bool = false,
@@ -322,4 +303,38 @@ extension Editor {
         }
     }
 
+}
+
+private struct EditorToolLabel: View {
+    let title: String
+    let symbol: String
+    let selected: Bool
+    let marked: Bool
+    let modern: Bool
+    let colors: Palette
+
+    var body: some View {
+        return VStack(spacing: 2) {
+            Image(systemName: symbol).font(.system(size: modern ? 17 : 16, weight: .medium)).frame(height: 19)
+                .foregroundStyle(selected ? colors.contrast : colors.symbol(symbol))
+                .overlay(alignment: .topTrailing) {
+                    if marked {
+                        Circle().fill(selected ? colors.contrast : colors.accent)
+                            .frame(width: 6, height: 6).offset(x: 6, y: -1)
+                    }
+                }
+            Text(title).font(.system(size: modern ? 11 : 10, weight: .medium)).lineLimit(1).minimumScaleFactor(
+                0.85
+            )
+            .foregroundStyle(selected ? colors.contrast : colors.ink)
+        }
+        .frame(width: title.count >= 4 ? 54 : 44, height: 44)
+        .contentShape(RoundedRectangle(cornerRadius: 15))
+        .background {
+            if selected {
+                RoundedRectangle(cornerRadius: modern ? 13 : 15, style: .continuous)
+                    .fill(colors.accent)
+            }
+        }
+    }
 }
