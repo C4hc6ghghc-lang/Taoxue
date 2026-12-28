@@ -1,3 +1,14 @@
+# 涛学 2.1.1（29）验证
+
+[下载与覆盖安装](README.md)　·　[构建及验证](https://github.com/C4hc6ghghc-lang/Taoxue/actions/runs/52246599219)　·　[源码](https://github.com/C4hc6ghghc-lang/Taoxue/commit/1b08ed7c8c61a464e76ac76a34415320f41dea1b)
+
+- 2.1（27）崩溃日志报主线程 <code>Thread stack size exceeded</code>。匹配同一版本的 arm64 可执行文件，确认触发点在 Swift 解码含 <code>TrayPicker</code> 的工具栏类型时。拆分工具行、工具分类和按钮标签，移除编辑器中隐藏的导航栈。检查新旧真机版二进制，含该组件的最长 Swift 类型引用从 1,752 字节降至 286 字节。这个长度反映编译产物中的类型描述大小，不能换算成实际栈占用。新版 LC_MAIN 主线程栈配置为 4 MiB。资料格式不变。
+- 将简约布局的导航恢复到 2.0 所用的竖排四项和窄屏底栏。移除系统侧栏切换。编辑器按层隔离弹窗，打开前核对最新本子和当前页，避免重复打开。资料整理的行内操作共用一个背景。
+- iPhone 17 和 iPad Air 11 英寸 M3 模拟器均执行从 2.1（27）到 2.1.1 的覆盖测试，核对 PDF、图钉、笔迹和折起的笔记，另测 1,216 页批注和约 315 MB 的资料备份恢复。
+- [iPad 界面测试](Tests/OpeningTests.swift)在准备好测试资料后，启动 Release 配置的应用并通过 XCUITest 点击界面，验证书桌最近教材、草稿、笔记本、资料整理与收起、原件阅读、续写以及保存返回。入口测试沿用常规启动路径。还检查了教材内「功能」面板的展开和收起。测试使用合成样本，未在报告故障的实体 iPad 上验证。
+- 本地和 macOS 运行 201 项核心检查，另在本地核对 PDF 输出、笔迹和五科答题卡。两个 IPA 的 Info.plist 对比仅版本与构建号不同。下载分支解压后内容与交付 IPA 一致。真机覆盖仍要求签名团队和实际应用标识一致。
+- TX211.ipa 共 22,854,085 字节，SHA-256 为 <code>14082003c33d16f2013bf80e6e6a1e1c0375633548fe709d4bd5ce6dccb5b30e</code>。
+
 # 涛学 2.1（27）验证
 
 [操作指南](docs/2.1/TX21-guide.pdf)　·　[构建与检查](https://github.com/C4hc6ghghc-lang/Taoxue/actions/runs/52210761157)　·　[源代码](https://github.com/C4hc6ghghc-lang/Taoxue/commit/7e0657a9481a6b2f8dd395d51bcc553105931296)
