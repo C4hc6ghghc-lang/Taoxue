@@ -4,13 +4,21 @@
     import PDFKit
     import UniformTypeIdentifiers
 
+    // Keep the last completed stage in the isolated simulator sandbox. This
+    // survives crashes even when simctl has not attached its console yet.
+    private func upgradeStage(_ stage: String) {
+        try? Data((stage + "\n").utf8).write(to: FileManager.default.temporaryDirectory.appendingPathComponent("upgrade-check"))
+    }
+
     // Used only on a clean simulator started by ci/smoke.sh.
     extension Store {
         func verifyLegacyNotebook() {
+            upgradeStage("Opening data with speed \(UserDefaults.standard.double(forKey: PaperPan.key))")
             precondition(UserDefaults.standard.double(forKey: PaperPan.key) == 3.25, "Old drag preference missing")
             guard let book = library.books.first, let page = book.pages.first, let ink = page.ink,
                 let file = library.files.first, let link = page.objects.first
             else { fatalError("2.0 data missing") }
+            upgradeStage("Index loaded")
             precondition(book.name == "数学笔记" && link.reference == file.id && link.page == 1)
             precondition(PDFDocument(url: Disk.url(file.preview))?.pageCount == 2)
             let drawing = try! PKDrawing(data: Data(contentsOf: Disk.url(ink)))
@@ -20,6 +28,7 @@
             let legacy = try! PKDrawing(data: Data(contentsOf: Disk.url(noteInk)))
             precondition(note.text == "旧版随记" && note.join?.width == .whole
                 && note.join?.left == true && note.join?.folded == true && legacy.strokes.count == 2)
+            upgradeStage("Legacy ink, folded note and PDF verified")
             resume(book)
         }
         func verifyIntakeAndExport() async {
@@ -177,6 +186,7 @@
 
     extension Editor {
         @MainActor func checkEditor() {
+            upgradeStage("Editor open")
             guard let board = link.board, let pin = leaf.objects.first else {
                 preconditionFailure("Editor not ready")
             }
@@ -201,6 +211,7 @@
             let refined = Handwriting.refine(original, from: 1, paper: leaf.paper.size)
             precondition(refined?.strokes.count == 2 && refined?.strokes[0].path[1].location == points[1].location)
             precondition(refined?.strokes[1].path[1].location != points[1].location)
+            upgradeStage("Writing tools verified")
             if wide { board.openPin(pin) }
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(700))
@@ -208,6 +219,7 @@
                 precondition(
                     abs(paper.midX - board.bounds.midX) < 5 && abs(paper.minY - 3) < 5,
                     "Paper outside viewport: \(paper) vs \(board.bounds)")
+                upgradeStage("Checking resolution")
                 await PaperProbe.capture(in: board.window!, version: "new")
                 let marker = FileManager.default.temporaryDirectory.appendingPathComponent("editor-verified")
                 try! Data("OK".utf8).write(to: marker)

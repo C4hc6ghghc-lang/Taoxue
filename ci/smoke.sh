@@ -38,7 +38,7 @@ bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist
 legacy=7f602f1a195f78571fc400538357e1a8789c764f
 mkdir -p "$tmp/old"
 git archive "$legacy" Taoxue Taoxue.xcodeproj | tar -xf - -C "$tmp/old"
-sed -i '' 's/if wide { board.openPin(pin) }/UserDefaults.standard.set(3.25, forKey: "paper.speed"); board.replace(original); let legacyID = UUID(); store.saveMemoText("旧版随记", id: legacyID, at: PageAddress(book)); store.stageMemo(original, id: legacyID, at: PageAddress(book)); var joined = NoteJoin(leaf.paper.size, width: .whole, left: true); joined.folded = true; book.pages[0].memo?.join = joined; store.flush()/' "$tmp/old/Taoxue/SimulatorChecks.swift"
+sed -i '' 's/if wide { board.openPin(pin) }/UserDefaults.standard.set(3.25, forKey: "paper.speed"); UserDefaults.standard.synchronize(); board.replace(original); let legacyID = UUID(); store.saveMemoText("旧版随记", id: legacyID, at: PageAddress(book)); store.stageMemo(original, id: legacyID, at: PageAddress(book)); var joined = NoteJoin(leaf.paper.size, width: .whole, left: true); joined.folded = true; store.library.books[0].pages[0].memo?.join = joined; store.flush()/' "$tmp/old/Taoxue/SimulatorChecks.swift"
 sed -i '' 's/PaperProbe.capture(in: board.window!, version: "new")/PaperProbe.capture(in: board.window!, version: "old")/' "$tmp/old/Taoxue/SimulatorChecks.swift"
 xcodebuild -quiet -project "$tmp/old/Taoxue.xcodeproj" -scheme Taoxue -configuration Debug \
   -destination 'generic/platform=iOS Simulator' -derivedDataPath "$tmp/oldDD" \
@@ -48,13 +48,22 @@ test "$bundle" = "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$old
 run_screen() {
   local marker=$1 output=$2 launch pid root
   shift 2
-  launch=$(xcrun simctl launch --stderr="$tmp/launch.log" "$device" "$bundle" -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN "$@")
+  echo "Starting $label $marker $*"
+  root=$(xcrun simctl get_app_container "$device" "$bundle" data)
+  rm -f "$root/tmp/launch.log" "$root/tmp/upgrade-check"
+  launch=$(xcrun simctl launch --stderr="$root/tmp/launch.log" "$device" "$bundle" -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN "$@")
   pid=${launch##* }
   root=$(xcrun simctl get_app_container "$device" "$bundle" data)
   if [[ "$marker" != "-" ]]; then
     for i in {1..110}; do
       if ! kill -0 "$pid" 2>/dev/null; then
-        tail -60 "$tmp/launch.log" || true
+        echo "Stopped while waiting for $marker"
+        tail -40 "$root/tmp/launch.log" || true
+        cat "$root/tmp/upgrade-check" || true
+        xcrun simctl spawn "$device" log show --last 30s --style compact --predicate 'process == "Taoxue" AND (messageType == error OR messageType == fault)' 2>/dev/null | tail -20 || true
+        ls -t "$HOME"/Library/Logs/DiagnosticReports/Taoxue*.ips 2>/dev/null | head -1 | while read -r crash; do
+          grep -E 'exception|faultingThread|Taoxue|triggered' "$crash" | head -15 | cut -c1-1600
+        done || true
         for sample in "$root"/tmp/practice-*.pdf; do
           if [[ -f "$sample" ]]; then cp "$sample" "$out/"; fi
         done
@@ -83,6 +92,17 @@ while read -r device label model; do
   run_screen editor-verified - -checkEditor
   root=$(xcrun simctl get_app_container "$device" "$bundle" data)
   cp "$root/tmp/clarity-old.png" "$out/$label-clarity-old.png"
+  python3 - "$root" <<'CHECK'
+import json, sys
+from pathlib import Path
+folder=Path(sys.argv[1])/'Library'/'Application Support'/'Taoxue'
+data=json.loads((folder/'library.json').read_bytes())
+book=data['books'][0]
+page=book['pages'][0]
+print('2.0 on disk:', len(data['books']),len(data['files']),bool(page.get('ink')),bool(page.get('memo',{}).get('ink')),page.get('memo',{}).get('join',{}).get('folded'))
+assert book['id']==data['preferences']['recentBook'] and page['memo']['join']['folded']
+assert all((folder/k['ink']).is_file() for k in [page,page['memo']])
+CHECK
   xcrun simctl install "$device" "$app"
   run_screen editor-verified -editor -checkEditor -verifyUpgrade
   root=$(xcrun simctl get_app_container "$device" "$bundle" data)
