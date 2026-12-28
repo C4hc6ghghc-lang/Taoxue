@@ -1,3 +1,13 @@
+# 涛学 2.3（31）验证
+
+[下载说明](README.md)　·　[一页图解](docs/2.3/TX23-guide.pdf)　·　[构建及验证](https://github.com/C4hc6ghghc-lang/Taoxue/actions/runs/52294184306)　·　[代码](https://github.com/C4hc6ghghc-lang/Taoxue/commit/d7742049cdadf8eaf769931cccfa41cd6ca6a99d)
+
+- 在 iPhone 17 和 iPad Air 11 英寸 M3 模拟器上将 2.2（30）覆盖到 2.3。重读示例 PDF、图钉、笔迹、折起的接纸和最近书写位置。两个设备还验证了 1,216 页连续阅读、跨页批注和 315 MB 文件备份恢复。
+- iPad 发布版界面测试打开教材、常用和完整书写工具、分栏、拖动并双击分隔线，打开功能面板，再从书桌打开草稿和笔记。通过滑动导航进入资料库，整理、阅读原件、续写、保存返回。
+- 拖动中线时临时复用纸面图块，松手恢复屏幕密度。模拟器对同一画布连续提交 32 次页面内容不变的更新，均跳过重复配置，并保留画布和撤销记录。检查不代表真机续航、触感或温度实测。
+- 本地和 macOS 通过 221 项核心检查。另有 11 项答题卡及导出检查。模拟存储测试覆盖 32 次中断、23 次取消和 65,349 次笔迹数据核对。
+- 对比两版未签名 IPA 的 Info.plist，只有版本号和构建号改变。实际覆盖还需沿用相同的签名团队和应用标识。TX23.ipa 共 22,953,859 字节，SHA-256 为 <code>2df9e802818824f835383fca1725d97aaadc00a35d3d038f2f1c1a6804a3d05c</code>。
+
 # 涛学 2.2（30）验证
 
 [下载说明](README.md)　·　[构建及验证](https://github.com/C4hc6ghghc-lang/Taoxue/actions/runs/52256352770)　·　[代码](https://github.com/C4hc6ghghc-lang/Taoxue/commit/7b9f6286d85337d5a8eb66cfaaa53e487444d22c)
