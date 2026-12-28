@@ -11,6 +11,7 @@ struct WritingPane: View {
     @Environment(\.palette) private var colors
     let tools: Tools
     let continuous: Bool
+    let edge: BindingEdge
     let trackPet: Bool
     let activate: () -> Void
     let open: (UUID, Int) -> Void
@@ -30,7 +31,7 @@ struct WritingPane: View {
         Group {
             if continuous || leaf.memo?.visibleJoin != nil {
                 FlowCanvas(
-                    host: host, book: value, singlePage: !continuous, store: store,
+                    host: host, book: value, singlePage: !continuous, edge: edge, store: store,
                     select: { n in
                         guard value.pages.indices.contains(n), value.current != n else { return }
                         value.current = n
@@ -104,6 +105,7 @@ extension Editor {
             }
             WritingPane(
                 value: binding, link: owner, tools: tools, continuous: useFlow,
+                edge: solo == nil ? frames.bindingEdge(slot) : .free,
                 trackPet: main && !desk.open && store.library.preferences.editorCat.visible,
                 activate: { activate(slot) },
                 open: { id, n in
@@ -150,7 +152,7 @@ extension Editor {
                 HStack(spacing: 5) {
                     Image(systemName: active ? "pencil.circle.fill" : (main ? "doc.text" : target.paperSymbol))
                         .font(.system(size: 15, weight: .medium))
-                    Text(width < 175 ? label : name).font(.subheadline.weight(active ? .semibold : .regular))
+                    Text(width < (simple ? 540 : 175) ? label : name).font((simple ? Font.footnote : .subheadline).weight(active ? .medium : .regular))
                         .lineLimit(1).truncationMode(.middle)
                 }
                 .foregroundStyle(active ? colors.ink : colors.ink.opacity(0.62))
@@ -159,7 +161,7 @@ extension Editor {
             }.accessibilityLabel("选择\(label)《\(name)》").accessibilityAddTraits(active ? .isSelected : [])
             if !main && width >= (simple ? 345 : 296) {
                 JumpField(index: target.current, count: target.pages.count, back: returnTarget(slot, in: target)) { jump(slot, by: $0 - target.current) }
-            } else if (!simple && main) || width >= 268 {
+            } else if (!simple && main) || (!main && width >= 268) {
                 Button("第 \(target.current+1) 页") { catalog(slot) }
                     .font(.caption.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
                     .frame(minHeight: 40)
@@ -180,7 +182,6 @@ extension Editor {
                         Image(
                             systemName: solo == slot
                                 ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                        if width >= 472 { Text(solo == slot ? "还原" : "放大").font(.caption.weight(.medium)) }
                     }
                     .font(.system(size: 14, weight: .medium)).frame(minWidth: 40, minHeight: 40).contentShape(
                         Rectangle())
@@ -234,7 +235,7 @@ extension Editor {
             }
         }.padding(.leading, 10).padding(.trailing, 3)
             .buttonStyle(.plain).foregroundStyle(colors.icon)
-            .frame(height: 40).background(active ? colors.bar : colors.page)
+            .frame(height: 40).background(active ? colors.bar.opacity(0.65) : colors.page)
             .overlay(alignment: .bottomLeading) {
                 if active { Capsule().fill(colors.accent).frame(width: 28, height: 2).padding(.leading, 10) }
             }

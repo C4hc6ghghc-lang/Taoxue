@@ -176,6 +176,10 @@ struct DeskGeometry {
         if slot == layout.right { return rect(axis - right, right) }
         return rect(left > 0 ? left + gap : 0, space - left - right)
     }
+    func bindingEdge(_ slot: DeskSlot) -> BindingEdge {
+        guard !stacked, slot != .main, layout.visible(slot, wide: wide) else { return .free }
+        return slot == layout.left ? .right : .left
+    }
     func separator(_ slot: DeskSlot) -> CGRect {
         let value = space * fraction(slot)
         return rect(slot == layout.left ? value : axis - value - gap, gap)
@@ -192,6 +196,23 @@ struct DeskGeometry {
             result.secondFraction = Double(slot == .second ? change : fraction(.second))
         }
         return result
+    }
+}
+
+// Align the page in display coordinates. PencilKit and the page index keep
+// exactly the same coordinates in every pane.
+enum BindingEdge {
+    case free, left, right
+
+    func restingX(viewport: CGFloat, paper: CGFloat, proposed: CGFloat) -> CGFloat {
+        guard self != .free else { return proposed }
+        let excess = paper - viewport
+        if excess <= 0 { return self == .left ? 0 : excess }
+        return min(excess, max(0, proposed))
+    }
+
+    func room(viewport: CGFloat, paper: CGFloat, margin: CGFloat) -> CGFloat {
+        max(margin, (viewport - paper) * (self == .free ? 0.5 : 1))
     }
 }
 

@@ -30,13 +30,45 @@ extension Store {
         guard ensureMemo(id, at: address) != nil else { return }
         stage(ink, at: InkAddress(page: address, note: id))
     }
-    @discardableResult
-    func removeMemo(_ id: UUID, at address: PageAddress) -> Bool {
-        flush()
-        guard lastSaveOK, let (i, j) = InkAddress(page: address, note: id).resolve(library) else { return false }
-        library.books[i].pages[j].memo = nil
-        flush()
-        return lastSaveOK
+}
+
+// The request is bound to the original book, page AND memo. A delayed
+// confirmation can never consume a replacement note after paging.
+struct DeletePageNote: View {
+    @EnvironmentObject private var store: Store
+    let address: PageAddress
+    var fullTitle = false
+    var pause: () -> Void = {}
+    var finish: (Bool) -> Void = { _ in }
+    @State private var request: InkAddress?
+
+    var body: some View {
+        Button(role: .destructive) {
+            if let note = store.memo(at: address) {
+                request = InkAddress(page: address, note: note.id)
+            }
+        } label: {
+            Label(fullTitle ? "删除本页笔记" : "删除", systemImage: "trash")
+                .font(.footnote.weight(.medium)).foregroundStyle(.red)
+                .lineLimit(1).minimumScaleFactor(0.8).fixedSize(horizontal: true, vertical: false)
+                .frame(minWidth: 52, minHeight: 44).contentShape(Rectangle())
+        }
+        .accessibilityLabel("删除本页笔记")
+        .accessibilityIdentifier("memo.delete")
+        .disabled(store.memo(at: address) == nil)
+        .alert("删除第 \(address.index + 1) 页的笔记？",
+               isPresented: Binding(get: { request != nil }, set: { if !$0 { request = nil } }),
+               presenting: request) { original in
+            Button("取消", role: .cancel) {}
+            Button("删除", role: .destructive) {
+                guard original.page.id == address.id, original.page.bookID == address.bookID,
+                    let id = original.note, store.memo(at: original.page)?.id == id else { return }
+                pause()
+                finish(store.removeMemo(id, at: original.page))
+            }
+        } message: { _ in
+            Text("将删除这一页的接纸、手写笔迹和文字笔记，无法撤销。教材上的批注、独立草稿和其他页面都会保留。")
+        }
     }
 }
 
@@ -48,7 +80,6 @@ struct PageNotePanel: View {
     @State private var blank = PageMemo()
     @State private var tools: Tools
     @State private var inkWidth: Double
-    @State private var deleting = false
     @State private var closed = false
     @State private var paletteOpen = false
     @AppStorage("memo.left") private var left = false
@@ -112,16 +143,6 @@ struct PageNotePanel: View {
             if style == .simple { dockedPanel } else { classicPanel }
         }
         .onDisappear { store.flush() }
-        .alert("删除第 \(pageNumber) 页的笔记？", isPresented: $deleting) {
-            Button("取消", role: .cancel) {}
-            Button("删除", role: .destructive) {
-                link.board?.cancelCleanup()
-                closed = true
-                if store.removeMemo(note.id, at: address) { close() } else { closed = false }
-            }
-        } message: {
-            Text("只删除这里的文字和手写笔记。教材批注和草稿都会保留。")
-        }
         .sheet(isPresented: $paletteOpen) {
             PenPanel(
                 tools: $tools,
@@ -251,9 +272,11 @@ struct PageNotePanel: View {
             Divider()
             if handle { resizeHandle }
             HStack(spacing: wide ? 8 : 1) {
-                Text(wide ? "第 \(pageNumber) 页笔记" : "第 \(pageNumber) 页")
+                if available.width >= 364 || typing {
+                    Text(wide ? "第 \(pageNumber) 页笔记" : "第 \(pageNumber) 页")
                     .font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.64)
                     .monospacedDigit()
+                }
                 Spacer(minLength: 0)
                 if !typing { switcher(wide: wide) }
                 if roomy && showInk {
@@ -264,13 +287,7 @@ struct PageNotePanel: View {
                 if typing {
                     Button("完成") { typing = false }.frame(minWidth: 44, minHeight: 44)
                 } else {
-                    if available.width >= 350 || space.full {
-                        Button(role: .destructive) {
-                            deleting = true
-                        } label: {
-                            Image(systemName: "trash").font(.body).frame(width: 40, height: 44)
-                        }.disabled(store.memo(at: address) == nil).accessibilityLabel("删除本页笔记")
-                    }
+                    deleteButton
                     expandButton
                 }
                 Button("收起") { finishNote() }
@@ -320,6 +337,14 @@ struct PageNotePanel: View {
             close()
         }
     }
+    private var deleteButton: some View {
+        DeletePageNote(address: address, pause: {
+            link.board?.cancelCleanup()
+            closed = true
+        }, finish: { ok in
+            if ok { close() } else { closed = false }
+        })
+    }
     private var titleBar: some View {
         HStack(spacing: 4) {
             if available.width > 535 && !space.full {
@@ -336,12 +361,7 @@ struct PageNotePanel: View {
                 Button("完成") { typing = false }.frame(minHeight: 44)
             } else {
                 expandButton
-                Menu {
-                    Button("删除本页笔记", systemImage: "trash", role: .destructive) { deleting = true }
-                        .disabled(store.memo(at: address) == nil)
-                } label: {
-                    Image(systemName: "ellipsis").frame(width: 40, height: 44)
-                }
+                deleteButton
             }
             Button("收起") { finishNote() }.font(.subheadline.weight(.semibold)).frame(minWidth: 44, minHeight: 44)
         }.buttonStyle(.plain).padding(.horizontal, 12)
@@ -373,9 +393,8 @@ struct PageNotePanel: View {
                 Text(title).font(.system(size: 10))
             }.frame(maxWidth: .infinity, minHeight: 42)
                 .foregroundStyle(active ? colors.contrast : colors.symbol(icon))
-                .modifier(GlassChoice(selected: active))
                 .contentShape(Rectangle())
-        }.accessibilityAddTraits(active ? .isSelected : [])
+        }.buttonStyle(WritingKey(selected: active)).accessibilityAddTraits(active ? .isSelected : [])
     }
     private var actions: some View {
         HStack(spacing: 3) {

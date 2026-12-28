@@ -31,7 +31,6 @@ struct Editor: View {
     @State var noteSpace = NoteSpace()
     @State var marginControls: UUID?
     @State var openText = false
-    @State var expandedCommands = false
     @AppStorage("memo.dock.fraction") var noteFraction = 0.45
     @State var quietWriting = false
     @State var solo: DeskSlot?
@@ -222,7 +221,6 @@ struct Editor: View {
             }
             .onChange(of: tray.quickInk) { _, active in if active { marginControls = nil } }
             .onChange(of: tray.category) { _, category in
-                expandedCommands = false
                 if category != nil { marginControls = nil }
             }
             .onChange(of: quietWriting) { _, quiet in if quiet { marginControls = nil } }

@@ -442,6 +442,21 @@
             flow.jump(156)
             await settle()
             precondition(memo == nil && leaf.memo == nil, "a note must stay on its own page")
+            let otherPage = PageAddress(book)
+            let temporaryID = UUID()
+            let originalObjects = leaf.objects
+            store.saveMemoText("待删笔记", id: temporaryID, at: otherPage)
+            store.stageMemo(one, id: temporaryID, at: otherPage)
+            joinMargin()
+            await settle(260)
+            precondition(!store.removeMemo(note.id, at: otherPage), "stale deletion removed a newer note")
+            precondition(store.removeMemo(temporaryID, at: otherPage), "memo delete refused")
+            marginControls = nil
+            await settle(320)
+            let reloaded = try! Disk.load().books.first(where: { $0.id == book.id })!
+            precondition(reloaded.pages[156].memo == nil && flow.visibleMargins[156] == nil)
+            precondition(reloaded.pages[156].objects == originalObjects && reloaded.pages[155].memo?.id == note.id)
+            precondition(reloaded.pages[155].memo?.ink != nil && store.pendingInk(temporaryID) == nil)
             flow.jump(155)
             await settle()
             precondition(leaf.memo?.id == note.id)
@@ -494,6 +509,26 @@
             precondition(before(left, right), "document before draft")
             precondition(right.ink.drawing.strokes.count == 1, "swap reused the same draft")
             precondition(abs(restored.contentOffset.y) < 1, "fit width should show the draft header")
+            if tablet {
+                let scale = restored.zoomScale * 0.76
+                restored.setZoomScale(scale, animated: false)
+                restored.scrollViewDidEndZooming(restored, with: nil, atScale: scale)
+                await settle(260)
+                precondition(abs(restored.contentOffset.x) < 1, "gap at the divider after pinching")
+                precondition(restored.contentInset.left >= restored.bounds.width * 0.22)
+                snapshot("edge")
+                restored.contentOffset.x = -30
+                await settle(200)
+                precondition(abs(restored.contentOffset.x + 30) < 1, "draft locked to divider")
+                swap()
+                await settle(350)
+                precondition(abs(restored.contentOffset.x - (restored.contentSize.width - restored.bounds.width)) < 2)
+                swap()
+                await settle(350)
+                precondition(abs(restored.contentOffset.x) < 1 && firstLink.board === right)
+                restored.fitWidth()
+                await settle(220)
+            }
             snapshot("paired")
             await checkReadingSpace(right, main: showing)
             await verifyLayouts(on: showing, draft: right, page: at156)
@@ -508,7 +543,7 @@
             tray.show(.writing, on: .main)
             await settle(450)
             snapshot("tint")
-            expandedCommands = true
+            tray.expanded = true
             await settle(480)
             snapshot("more")
             tray.close()

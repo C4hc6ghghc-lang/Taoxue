@@ -1001,10 +1001,10 @@ do {
         for long in [true,false] {
             let plan = ToolLayout(width:CGFloat(size),longCount:long)
             let pager = 135 + (long ? 20 : 0) + (plan.arrows ? 88 : 0) + Int(plan.title ? plan.titleWidth : 0)
-            let tools = 264 + (plan.marker ? 44 : 0) + (plan.media ? 88 : 0) + (plan.redo ? 44 : 0)
-            let doc = (size >= 410 ? 54 : 44) + 88 + (plan.split ? 44 : 0) + (plan.library ? 44 : 0)
+            let tools = 264 + (plan.marker ? 44 : 0) + (plan.redo ? 44 : 0)
+            let doc = (size >= 410 ? 54 : 44) + 88 + (plan.split ? 44 : 0)
             let row = plan.single
-                ? pager + tools + doc + 44 + 50 + 9 + (plan.library ? 9 : 0)
+                ? pager + tools + doc + 44 + 50 + 9
                 : max(pager + doc + 12,tools + 44 + 6) + (size < 380 ? 6 : 16)
             precondition(row <= size, "toolbar \(row) exceeds \(size)")
             layouts += 1
@@ -1289,4 +1289,40 @@ do {
         }
     }
     check(minimum >= 4.5, "5,832 个自定义实色均选择至少 4.5 比 1 对比度的文字")
+}
+
+do {
+    let rail = RailTrack(length: 240, count: 4)
+    check([-40, 0, 59, 60, 119, 120, 179, 180, 300].map(rail.choice)
+        == [0, 0, 0, 1, 1, 2, 2, 3, 3], "导航拖动以四个实际热区为准")
+    var tray = EditorTray()
+    tray.show(.page, on: .main)
+    tray.expanded = true
+    tray.show(.writing, on: .first)
+    check(!tray.expanded && tray.category == .writing && tray.target == .first, "工具切换时只显示新栏常用项")
+    tray.toggleInk(on: .first)
+    tray.expanded = true
+    check(!tray.expanded && tray.quickInk && tray.category == nil, "笔色和工具面板互斥")
+    let desk = Workspace(first: UUID(), second: UUID(), firstShown: true, secondShown: true)
+    let g = DeskGeometry(size: CGSize(width: 1100, height: 788), layout: desk, tablet: true)
+    check(g.bindingEdge(.main) == .free && g.bindingEdge(.first) == .left && g.bindingEdge(.second) == .right,
+          "两侧草稿向分隔线对齐，正文独立定位")
+    let phone = DeskGeometry(size: CGSize(width: 385, height: 800), layout: desk, tablet: false)
+    check(phone.bindingEdge(.first) == .free, "上下分栏不改变原有横向手势")
+    for viewport in stride(from: CGFloat(190), through: 1500, by: 7) {
+        for scale in [CGFloat(0.72), 0.8, 0.99, 1, 1.5, 5] {
+            for edge: BindingEdge in [.free, .left, .right] {
+                let paper = viewport * scale
+                let x = edge.restingX(viewport: viewport, paper: paper, proposed: 12)
+                let room = edge.room(viewport: viewport, paper: paper, margin: 0)
+                if edge == .free { precondition(x == 12); continue }
+                precondition(x >= -room && x <= paper - viewport + room)
+                if scale <= 1 {
+                    precondition(x == (edge == .left ? 0 : paper - viewport))
+                    precondition(room >= viewport - paper)
+                }
+            }
+        }
+    }
+    check(true, "缩小、放大和拖动分隔线后保留两边平移空间")
 }

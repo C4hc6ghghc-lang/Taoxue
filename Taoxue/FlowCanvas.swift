@@ -39,6 +39,7 @@ struct FlowCanvas: UIViewRepresentable {
     var host: CanvasHost
     var book: Book
     var singlePage = false
+    var edge: BindingEdge = .free
     var pages: [Leaf] { singlePage ? [host.page] : book.pages }
     var store: Store
     var select: (Int) -> Void
@@ -135,6 +136,9 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
             current = i
             needsJump = true
             rebuild()
+        } else if old?.edge != input.edge {
+            // A left/right swap can keep exactly the same pane width.
+            rebuild()
         } else {
             refresh(configure: true)
         }
@@ -203,7 +207,9 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
         maximumZoomScale = max(6, fit * 5)
         zoomScale = max(minimumZoomScale, min(maximumZoomScale, fit * magnification))
         insets()
-        let x = centerX * zoomScale - bounds.width / 2
+        let proposed = centerX * zoomScale - bounds.width / 2
+        let x = (model?.edge ?? .free).restingX(
+            viewport: bounds.width, paper: strip.width * zoomScale, proposed: proposed)
         let maxY = max(0, contentSize.height - bounds.height + contentInset.bottom)
         contentOffset = CGPoint(
             x: max(-contentInset.left, min(x, contentSize.width - bounds.width + contentInset.right)),
@@ -215,7 +221,7 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
     private func insets() {
         guard let model, strip.tops.count >= 2 else { return }
         let margin = model.book.draft ? min(72, bounds.width * 0.12) : 0
-        let x = max(margin, (bounds.width - strip.width * zoomScale) / 2)
+        let x = model.edge.room(viewport: bounds.width, paper: strip.width * zoomScale, margin: margin)
         let lower = max(0, bounds.height - strip.frame(strip.tops.count - 2).height * zoomScale)
         let inset = UIEdgeInsets(top: margin, left: x, bottom: lower + margin, right: x)
         if contentInset != inset { contentInset = inset }
@@ -500,6 +506,12 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
         refresh(configure: false)
     }
     func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
+        // Pinch-out positioning is settled once. An ordinary pan afterwards
+        // remains free, even at less than fit-width zoom.
+        if let edge = model?.edge, edge != .free, strip.width * zoomScale <= bounds.width {
+            let x = edge.restingX(viewport: bounds.width, paper: strip.width * zoomScale, proposed: contentOffset.x)
+            contentOffset.x = x
+        }
         settlePaper()
     }
 }

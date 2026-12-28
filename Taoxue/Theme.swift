@@ -241,3 +241,48 @@ struct GlassChoice: ViewModifier {
         }
     }
 }
+
+// One native interactive lens, on a quiet track. Avoid layering multiple
+// glass surfaces over each other while a finger is moving.
+struct SelectionLens: ViewModifier {
+    @Environment(\.palette) private var colors
+    @Environment(\.accessibilityReduceTransparency) private var solid
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(iOS 26.0, *), colors.glass && !solid {
+            content.glassEffect(.regular.tint(colors.accent.opacity(0.09 + colors.opacity * 0.15))
+                .interactive(), in: Capsule())
+        } else {
+            content.background(colors.accent.opacity(0.14), in: Capsule())
+        }
+    }
+}
+
+struct SelectionTrack: ViewModifier {
+    @Environment(\.palette) private var colors
+    @Environment(\.accessibilityReduceTransparency) private var solid
+    func body(content: Content) -> some View {
+        content.background(colors.bar.opacity(colors.glass && !solid ? 0.78 : 1), in: Capsule())
+            .overlay { Capsule().strokeBorder(colors.ink.opacity(0.07), lineWidth: 0.6).allowsHitTesting(false) }
+            .shadow(color: .black.opacity(0.055), radius: 8, y: 3)
+    }
+}
+
+// The hit region and the material belong to the same button. Nearby keys
+// share a GlassEffectContainer, without another opaque plate behind them.
+struct WritingKey: ButtonStyle {
+    @Environment(\.palette) private var colors
+    @Environment(\.accessibilityReduceTransparency) private var solid
+    @Environment(\.isEnabled) private var enabled
+    var selected = false
+
+    @ViewBuilder func makeBody(configuration: Configuration) -> some View {
+        let label = configuration.label.opacity(enabled ? 1 : 0.36)
+        if #available(iOS 26.0, *), colors.glass && !solid {
+            let shade = selected ? colors.accent : colors.bar.opacity(colors.opacity * 0.2)
+            label.glassEffect(.regular.tint(shade).interactive(), in: Capsule())
+        } else {
+            label.background(selected ? colors.accent : colors.bar, in: Capsule())
+                .opacity(configuration.isPressed ? 0.57 : 1)
+        }
+    }
+}

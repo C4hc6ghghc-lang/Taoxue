@@ -57,9 +57,8 @@ extension Editor {
     }
     @inline(never)
     func shelf<Content: View>(@ViewBuilder _ content: () -> Content) -> AnyView {
-        AnyView(HStack(spacing: 0, content: content)
-            .padding(2).buttonStyle(.plain)
-            .surfaceFinish(radius: 17))
+        let row = HStack(spacing: 0, content: content).padding(2).buttonStyle(WritingKey())
+        return AnyView(GlassRow { row })
     }
     func cap(_ title: String, _ symbol: String, selected: Bool = false, marked: Bool = false) -> some View {
         EditorToolLabel(title: title, symbol: symbol, selected: selected, marked: marked,
@@ -70,6 +69,7 @@ extension Editor {
         perform: @escaping () -> Void
     ) -> some View {
         Button(action: perform) { cap(title, symbol, selected: selected, marked: marked) }
+            .buttonStyle(WritingKey(selected: selected))
             .accessibilityLabel(title).accessibilityAddTraits(selected ? .isSelected : [])
     }
     func undo(_ redo: Bool = false) {
@@ -174,14 +174,14 @@ extension Editor {
                 action("图片", "photo") { photoPicker = true }
                 action("文字", "textformat") { typeText() }
             }
+            let chosen = alternate || tools.mode == .highlight && width < 435
             Menu {
                 otherTools
             } label: {
-                let chosen = alternate || tools.mode == .highlight && width < 435
                 cap(
                     chosen ? tools.mode.rawValue : "工具", chosen ? tools.mode.symbol : "pencil.and.ruler",
                     selected: chosen)
-            }.accessibilityLabel("更多工具")
+            }.buttonStyle(WritingKey(selected: chosen)).accessibilityLabel("更多工具")
         }
     }
     func typeText() {
@@ -329,12 +329,6 @@ private struct EditorToolLabel: View {
             .foregroundStyle(selected ? colors.contrast : colors.ink)
         }
         .frame(width: title.count >= 4 ? 54 : 44, height: 44)
-        .contentShape(RoundedRectangle(cornerRadius: 15))
-        .background {
-            if selected {
-                RoundedRectangle(cornerRadius: modern ? 13 : 15, style: .continuous)
-                    .fill(colors.accent)
-            }
-        }
+        .contentShape(Rectangle())
     }
 }

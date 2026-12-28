@@ -39,7 +39,7 @@ private struct DeskPlan: View {
                 Text(title).font((compact ? Font.caption : .subheadline).weight(.semibold)).lineLimit(1)
                     .minimumScaleFactor(0.76).foregroundStyle(selected ? colors.contrast : colors.ink)
             }.frame(maxWidth: .infinity, minHeight: compact ? 58 : 48).surfaceFinish(
-                radius: 16, selected: selected, interactive: true
+                radius: 24, selected: selected, interactive: true
             ).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -51,8 +51,10 @@ extension Editor {
         let three = desk.both && allowsTwo
         let left = desk.left == desk.primary
         let compact = width < 522
-        return VStack(spacing: 8) {
-            HStack(spacing: 8) {
+        let row = width >= 960
+        let layout = row ? AnyLayout(HStackLayout(spacing: 14)) : AnyLayout(VStackLayout(spacing: 7))
+        return layout {
+            HStack(spacing: 6) {
                 DeskPlan(
                     title: "只看" + main, order: [true], selected: !desk.open, stacked: stacked,
                     compact: compact
@@ -111,6 +113,7 @@ extension Editor {
                     chooseDraft(target, beside: three)
                 }.accessibilityHint("从书桌选择已有草稿，或新建一张")
             }.buttonStyle(InlineButton())
-        }.frame(maxWidth: 695)
+                .frame(width: row ? (desk.open ? 335 : 120) : nil)
+        }.frame(maxWidth: row ? 1000 : 660)
     }
 }

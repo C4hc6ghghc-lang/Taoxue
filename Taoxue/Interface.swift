@@ -41,18 +41,33 @@ enum EditorCategory: String, CaseIterable, Identifiable {
 
 // Commands must never outlive the canvas they refer to. One tray replaces a stack of menus.
 struct EditorTray: Equatable {
-    private(set) var category: EditorCategory?
+    private enum Panel: Equatable {
+        case ink
+        case tools(EditorCategory, expanded: Bool)
+    }
+    private var panel: Panel?
     private(set) var target: DeskSlot?
-    private(set) var quickInk = false
+    var category: EditorCategory? {
+        if case .tools(let category, _) = panel { return category }
+        return nil
+    }
+    var quickInk: Bool { panel == .ink }
+    var expanded: Bool {
+        get {
+            if case .tools(_, let expanded) = panel { return expanded }
+            return false
+        }
+        set {
+            if let category { panel = .tools(category, expanded: newValue) }
+        }
+    }
     mutating func toggleInk(on slot: DeskSlot) {
         if quickInk && slot == target { close(); return }
-        category = nil
+        panel = .ink
         target = slot
-        quickInk = true
     }
     mutating func show(_ category: EditorCategory, on slot: DeskSlot) {
-        quickInk = false
-        self.category = category
+        panel = .tools(category, expanded: false)
         target = slot
     }
     mutating func toggle(_ category: EditorCategory, on slot: DeskSlot) {
@@ -307,9 +322,19 @@ struct ToolLayout {
     var split: Bool { single ? width >= minimum + 44 : width >= (longCount ? 375 : 355) }
     var redo: Bool { single ? width >= minimum + 88 : width >= 390 }
     var marker: Bool { single ? width >= minimum + 132 : width >= 440 }
-    var library: Bool { single ? width >= minimum + 194 : width >= (longCount ? 470 : 450) }
     var arrows: Bool { single ? width >= minimum + 286 : width >= 560 }
-    var title: Bool { single && width >= minimum + 410 }
-    var media: Bool { single ? width >= minimum + 524 : width >= 553 }
-    var titleWidth: CGFloat { media ? 108 : min(166, max(98,width - minimum - 322)) }
+    var title: Bool { single && width >= minimum + 358 }
+    var titleWidth: CGFloat { min(198, max(104, width - minimum - 268)) }
+}
+
+// A single moving selection tracks the finger. Only the final cell is
+// committed, so passing Focus never starts a renderer during a drag.
+struct RailTrack {
+    let length: CGFloat
+    let count: Int
+    var step: CGFloat { max(1, length / CGFloat(max(1, count))) }
+    func position(_ location: CGFloat) -> CGFloat {
+        min(CGFloat(max(0, count - 1)), max(0, location / step - 0.5))
+    }
+    func choice(_ location: CGFloat) -> Int { Int(position(location).rounded()) }
 }

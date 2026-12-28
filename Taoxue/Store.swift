@@ -169,6 +169,35 @@ import UIKit
             }
         }
     }
+    // Publish the removal before dropping the in-memory note. Failed
+    // writes leave both the editor and the last checkpoint intact.
+    @discardableResult
+    func removeMemo(_ id: UUID, at address: PageAddress) -> Bool {
+        guard ready, !saving, memo(at: address)?.id == id else { return false }
+        flush()
+        guard lastSaveOK, let (i, j) = InkAddress(page: address, note: id).resolve(library) else { return false }
+        var next = library
+        let prior = next.books[i].pages[j].memo
+        next.books[i].pages[j].memo = nil
+        if prior?.visibleJoin != nil, next.books[i].readingPoint?.page == address.id {
+            next.books[i].readingPoint = nil
+        }
+        do {
+            let batch = try ShelfCheckpoint.prepare(next, changes: [], from: base)
+            try accept(batch, replace: true)
+            generation &+= 1
+            if let ink = prior?.ink, ink.hasSuffix(".ink"), base?.protected.contains(ink) != true,
+                !next.blobs.contains(ink) {
+                obsolete.insert(ink)
+                retireFiles()
+            }
+            return true
+        } catch {
+            self.error = "删除未保存，原笔记已保留。" + error.localizedDescription
+            return false
+        }
+    }
+
     func flush() {
         guard ready, !saving else { return }
         task?.cancel()
@@ -187,12 +216,12 @@ import UIKit
             self.error = error.localizedDescription
         }
     }
-    private func accept(_ batch: ShelfCheckpoint) throws {
+    private func accept(_ batch: ShelfCheckpoint, replace: Bool = false) throws {
         saving = true
         defer { saving = false }
         try batch.publish()
         base = batch.base
-        if !pending.isEmpty {
+        if replace || !pending.isEmpty {
             library = batch.value
             pending.removeAll()
         }

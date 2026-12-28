@@ -107,22 +107,52 @@ struct InterfaceChooser: View {
 
 struct HomeNavigation: View {
     @Environment(\.accessibilityReduceMotion) private var still
-    @Namespace private var navigation
     @Environment(\.palette) private var colors
     @Binding var selection: HomeArea
     var count: Int
     var vertical: Bool
+    @GestureState private var drag: CGFloat?
+    @State private var size = CGSize.zero
+
+    private var track: RailTrack {
+        RailTrack(length: vertical ? size.height : size.width, count: HomeArea.allCases.count)
+    }
+    private var position: CGFloat {
+        if let drag { return track.position(drag) }
+        return CGFloat(selection.rawValue)
+    }
+    private func location(_ value: DragGesture.Value) -> CGFloat? {
+        let pt = value.location
+        guard CGRect(origin: .zero, size: size).insetBy(dx: -16, dy: -16).contains(pt) else { return nil }
+        return vertical ? pt.y : pt.x
+    }
+    private var slide: some Gesture {
+        DragGesture(minimumDistance: 7)
+            .updating($drag) { value, state, _ in state = location(value) }
+            .onEnded { value in
+                guard let point = location(value), let item = HomeArea(rawValue: track.choice(point)) else { return }
+                selection = item
+            }
+    }
+    private var lens: some View {
+        let step = track.step
+        let offset = position * step
+        return Color.clear
+            .frame(width: vertical ? size.width : step, height: vertical ? step : size.height)
+            .modifier(SelectionLens())
+            .offset(x: vertical ? 0 : offset, y: vertical ? offset : 0)
+            .animation(still || drag != nil ? nil : .snappy(duration: 0.24), value: position)
+            .accessibilityHidden(true)
+    }
     var body: some View {
-        let axis = vertical ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 2))
+        let axis = vertical ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
         axis {
             ForEach(HomeArea.allCases) { area in
-                let selected = selection == area
-                Button {
-                    selection = area
-                } label: {
-                    VStack(spacing: 4) {
+                let shown = Int(position.rounded()) == area.rawValue
+                Button { selection = area } label: {
+                    VStack(spacing: 3) {
                         Image(systemName: area.symbol).font(.system(size: 19, weight: .medium))
-                            .frame(height: 22).symbolVariant(selected ? .fill : .none)
+                            .frame(height: 22).symbolVariant(shown ? .fill : .none)
                             .overlay(alignment: .topTrailing) {
                                 if area == .library && count > 0 {
                                     Text(count > 99 ? "99+" : String(count))
@@ -132,28 +162,24 @@ struct HomeNavigation: View {
                                         .offset(x: 13, y: -4)
                                 }
                             }
-                        Text(area.title).font(.caption.weight(selected ? .semibold : .regular))
+                        Text(area.title).font(.caption.weight(shown ? .semibold : .regular))
                             .lineLimit(1).minimumScaleFactor(0.72)
                     }
-                    .foregroundStyle(selected ? colors.accent : colors.symbol(area.symbol).opacity(0.94))
-                    .frame(maxWidth: .infinity).frame(minHeight: vertical ? 60 : 49)
-                    .background {
-                        if selected {
-                            RoundedRectangle(cornerRadius: 17, style: .continuous)
-                                .fill(colors.accent.opacity(0.10))
-                                .overlay { RoundedRectangle(cornerRadius:17).strokeBorder(colors.bar.opacity(0.70)) }
-                                .matchedGeometryEffect(id: "nav", in: navigation)
-                        }
-                    }
+                    .foregroundStyle(shown ? colors.accent : colors.ink.opacity(0.73))
+                    .frame(maxWidth: .infinity).frame(height: vertical ? 60 : 52)
                     .contentShape(Rectangle())
                 }.buttonStyle(.plain)
                     .accessibilityIdentifier("home." + String(area.rawValue))
-                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .accessibilityAddTraits(selection == area ? .isSelected : [])
             }
         }
-        .animation(still ? nil : .snappy(duration: 0.29), value: selection)
-        .padding(5).surfaceFinish(radius: 22)
-        .frame(maxWidth: vertical ? 72 : 400)
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+        .background(alignment: .topLeading) { if size.width > 0 { lens } }
+        .contentShape(Rectangle())
+        .highPriorityGesture(slide)
+        .padding(4)
+        .modifier(SelectionTrack())
+        .frame(maxWidth: vertical ? 68 : 400)
     }
 }
 
