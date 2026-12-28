@@ -1269,3 +1269,24 @@ do {
     try Data("nan".utf8).write(to: destination)
     check(PanPreference.restore(defaults, at: destination) == 6 && PanPreference.read(defaults) == nil, "忽略损坏的本机副本")
 }
+
+do {
+    var palette = Palette()
+    check(!palette.usesDarkLabel && PaperTone.allCases.allSatisfy { tone in
+        var choice = Palette()
+        choice.tone = tone
+        return !choice.presented.usesDarkLabel
+    }, "新建按钮在黑白和三种淡彩主题下用浅色标签")
+    var minimum = 21.0
+    for r in stride(from: 0, through: 255, by: 15) {
+        for g in stride(from: 0, through: 255, by: 15) {
+            for b in stride(from: 0, through: 255, by: 15) {
+                palette.selection = r << 16 | g << 8 | b
+                let l = Palette.luminance(palette.selection)
+                let ratio = palette.usesDarkLabel ? (l + 0.05) / 0.05 : 1.05 / (l + 0.05)
+                minimum = min(minimum, ratio)
+            }
+        }
+    }
+    check(minimum >= 4.5, "5,832 个自定义实色均选择至少 4.5 比 1 对比度的文字")
+}

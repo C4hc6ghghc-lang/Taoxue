@@ -666,12 +666,19 @@ extension BookShelf {
     fileprivate func newBook() { editing = Book(name: "", draft: draft, subject: subject) }
 
     @ViewBuilder fileprivate var createNotebook: some View {
+        let button = Button(action: newBook) {
+            Label("新建", systemImage: "plus")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(colors.contrast)
+                .lineLimit(1)
+        }
+        .tint(colors.accent)
+        .controlSize(.large)
+        .accessibilityIdentifier("desk.create")
         if #available(iOS 26, *), colors.glass {
-            Button("新建", systemImage: "plus", action: newBook)
-                .buttonStyle(.glassProminent).controlSize(.large)
+            button.buttonStyle(.glassProminent)
         } else {
-            Button("新建", systemImage: "plus", action: newBook)
-                .buttonStyle(.borderedProminent).controlSize(.large)
+            button.buttonStyle(.borderedProminent)
         }
     }
 

@@ -7,12 +7,7 @@ extension Palette {
     var ink: Color { Color(uiColor: UIColor(rgb: text)) }
     var bar: Color { Color(uiColor: UIColor(rgb: toolbar)) }
     var accent: Color { Color(uiColor: UIColor(rgb: selection)) }
-    var contrast: Color {
-        let rgb =
-            Double((selection >> 16) & 255) * 0.299 + Double((selection >> 8) & 255) * 0.587 + Double(
-                selection & 255) * 0.114
-        return rgb > 158 ? .black : .white
-    }
+    var contrast: Color { usesDarkLabel ? .black : .white }
 }
 private struct PaletteKey: EnvironmentKey { static let defaultValue = Palette() }
 extension EnvironmentValues {

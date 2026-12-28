@@ -80,3 +80,19 @@ extension Palette {
         return copy
     }
 }
+
+extension Palette {
+    // sRGB relative luminance. Choose the more legible of black and white
+    // for both the preset accents and colors from the custom color picker.
+    static func luminance(_ rgb: Int) -> Double {
+        func linear(_ byte: Int) -> Double {
+            let c = Double(byte & 255) / 255
+            return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linear(rgb >> 16) + 0.7152 * linear(rgb >> 8) + 0.0722 * linear(rgb)
+    }
+    var usesDarkLabel: Bool {
+        let base = Self.luminance(selection) + 0.05
+        return base / 0.05 >= 1.05 / base
+    }
+}
