@@ -1,23 +1,33 @@
-# 涛学 2.0 · Taoxue
+# 涛学 2.1 · Taoxue
 
 iPhone 与 iPad 原生本地应用，支持 iOS / iPadOS 17 及以上。开发时用 Xcode 26 或更新版本打开共享方案 `Taoxue.xcodeproj`。原生液态玻璃需要 iOS 26。
 
-**[下载 2.0（23）](https://github.com/C4hc6ghghc-lang/Taoxue/archive/refs/heads/TX20.zip)**　·　[查看实测截图和验证范围](CHECKS.md)　·　[Xcode 构建](https://github.com/C4hc6ghghc-lang/Taoxue/actions/runs/52136821683)　·　[旧版 1.9](https://github.com/C4hc6ghghc-lang/Taoxue/archive/refs/heads/TX19.zip)
+**[下载 2.1（27）](https://github.com/C4hc6ghghc-lang/Taoxue/archive/refs/heads/TX21.zip)**　·　[查看实测截图和验证范围](CHECKS.md)　·　[Xcode 构建](https://github.com/C4hc6ghghc-lang/Taoxue/actions/runs/52210761157)　·　[旧版 2.0](https://github.com/C4hc6ghghc-lang/Taoxue/archive/refs/heads/TX20.zip)
 
-[上手图解（PDF）](docs/2.0/TX20-guide.pdf)　·　续写、找题、分栏、调笔、接纸和按页导出
+[上手图解（PDF）](docs/2.1/TX21-guide.pdf)　·　调速、试拖、续写、找题、分栏、调笔、接纸和按页导出
 
 | 晴海 | 青竹 | 暮紫 |
 | --- | --- | --- |
-| [![晴海](docs/2.0/iPad-sea.png)](docs/2.0/iPad-sea.png) | [![青竹](docs/2.0/iPad-pine.png)](docs/2.0/iPad-pine.png) | [![暮紫](docs/2.0/iPad-iris.png)](docs/2.0/iPad-iris.png) |
+| [![晴海](docs/2.1/iPad-sea.png)](docs/2.1/iPad-sea.png) | [![青竹](docs/2.1/iPad-pine.png)](docs/2.1/iPad-pine.png) | [![暮紫](docs/2.1/iPad-iris.png)](docs/2.1/iPad-iris.png) |
 
 ## 覆盖安装
 
 1. **保留旧版涛学。** 先在书桌点「完整备份」，选涛学文件夹以外的位置保存。正常覆盖安装后直接打开原笔记即可。
-2. 在 Safari 登录有权访问此仓库的 GitHub 账号，下载上面的 ZIP。在「文件」里点一下解压，打开文件夹，找到 **TX20.ipa**，约 23.1 MB。
-3. 在闪签里导入 **TX20.ipa**。沿用上次的签名团队、描述文件配置和实际应用标识，关闭多开。原包标识仍为 <code>com.taoxue.study</code>。如果要求先删除旧版，或出现第二个应用图标，先停下核对签名设置。
-4. 打开「书桌 → 外观 → 关于涛学」，核对 **2.0（23）**，再点「接着写」查看笔记。
+2. 在 Safari 登录有权访问此仓库的 GitHub 账号，下载上面的 ZIP。在「文件」里点一下解压，打开文件夹，找到 **TX21.ipa**，约 23.2 MB。
+3. 在闪签里导入 **TX21.ipa**。沿用上次的签名团队、描述文件配置和实际应用标识，关闭多开。原包标识仍为 <code>com.taoxue.study</code>。如果要求先删除旧版，或出现第二个应用图标，先停下核对签名设置。
+4. 打开「书桌 → 外观 → 关于涛学」，核对 **2.1（27）**，再点「接着写」查看笔记。
 
 下载页出现 503 时稍后重试。出现登录页时请先在 Safari 登录 GitHub。闪签提示 ZIP 格式错误时，先在「文件」中解开外层 ZIP，核对解压后的 IPA 大小。保留 IPA 的扩展名，勿再次解压。
+
+## 大纸快速移动
+
+**书桌 → 外观 → 拖纸速度** 可以直接选 **6×**，或按加减键逐档微调。支持 0.5 至 6 倍，每档 0.25 倍。优先沿用设备能读到的原值。2.1 起，选择速度会另存本机副本。升级时如果系统未返回旧偏好且没有副本，使用 6 倍。想恢复手指移动多少纸张就移动多少，选 1×。
+
+- 做题时点「工具 → 拖纸速度」。经典布局点「更多 → 拖纸速度」。在下方方格左右试拖，松手回中。这里不会在纸上留下笔迹。
+- 选「移动」单指拖纸，用笔时双指拖纸。草稿和批注共用这个速度。接纸跟着资料移动。手写、图片编辑、页码滑块和捏合缩放保留原有比例。
+- 到边缘后直接回拖即可。想精细对齐一道题，可以先用 6× 找到大致位置，再换成 1× 或 0.5×。
+
+[手机调速](docs/2.1/iPhone-17-panel-speed.png)　·　[平板调速](docs/2.1/iPad-panel-speed.png)　·　[批注里的快捷入口](docs/2.1/iPad-workspace-tint.png)
 
 ## 书桌上的三个手势
 
@@ -51,13 +61,13 @@ iPhone 与 iPad 原生本地应用，支持 iOS / iPadOS 17 及以上。开发�
 默认打开「简约」。在 **书桌 → 外观 → 界面布局** 点「简约」或「经典」即可切换。写题时也能从「功能 → 页面 → 更多 → 外观与护眼」进入。经典界面从「更多 → 外观、护眼与续航」进入。选择保存在本机，两套布局共用原有资料、笔记和计时记录。
 
 - 「书桌 → 外观 → 淡彩模式」默认关闭。开启可选晴海、青竹和暮紫。关闭后恢复之前的界面色，纸张和笔色不变。液态玻璃开关独立保留，iOS 26 前使用磨砂材质。降低透明度时使用实色。
-- 「工具」先显示其他笔型、套索和移对象。点「更多」看其余操作。页面和导出也可切换常用及完整列表。
-- iPad 宽窗口用左侧导航。窄窗口和手机用底栏。书桌顶端可直接续写，切换「草稿纸 / 笔记本」后，点「新建」可指定纸张。
+- 「工具」先显示拖纸速度、其他笔型、套索和移对象。点「更多」看其余操作。页面和导出也可切换常用及完整列表。
+- 默认使用系统标签栏，iPadOS 18 及以上可在宽窗口切换侧边栏。简约布局关闭玻璃后使用平面导航。书桌顶端可直接续写，切换「草稿纸 / 笔记本」后，点「新建」可指定纸张。
 - 点资料旁的「整理」，操作紧跟在这本书下方。点「导入方式」可选文件夹、相册、扫描或恢复备份。粘贴和收取本机文件在搜索框下方。
 - 批注时点「功能」，顶栏下出现「页面、书写、分栏、导出、学习」。点「关闭」恢复纸面。切换正在写的栏时，上一个操作区会收起。
 - 系统文件、照片、分享与签名选择仍使用系统或相应应用自己的界面。
 
-[书桌](docs/2.0/iPad.png)　·　[布局切换](docs/2.0/iPad-layout.png)　·　[整理资料](docs/2.0/iPad-actions.png)　·　[展开分栏操作](docs/2.0/iPad-workspace-commands.png)　·　[经典工具栏](docs/2.0/iPad-workspace-classic.png)
+[书桌](docs/2.1/iPad-sea.png)　·　[布局切换](docs/2.1/iPad-layout.png)　·　[整理资料](docs/2.0/iPad-actions.png)　·　[展开分栏操作](docs/2.0/iPad-workspace-commands.png)　·　[经典工具栏](docs/2.0/iPad-workspace-classic.png)
 
 ## 在资料旁边加一张纸
 
@@ -160,7 +170,7 @@ iPhone 与 iPad 原生本地应用，支持 iOS / iPadOS 17 及以上。开发�
 
 ### 已有 IPA 的兼容打包
 
-现有 GitHub 构建已成功时，可以直接下载原始产物，在工程根目录运行 `python3 ci/repack.py 原始路径/Taoxue-unsigned.ipa 输出目录/TX20.ipa`。脚本保留应用内容、权限和标识，生成短文件名 IPA 和只含该文件的 ZIP。它不会调用 Xcode 或签名，也不会覆盖已有输出。普通安装用户直接使用页首下载即可。
+现有 GitHub 构建已成功时，可以直接下载原始产物，在工程根目录运行 `python3 ci/repack.py 原始路径/Taoxue-unsigned.ipa 输出目录/TX21.ipa`。脚本保留应用内容、权限和标识，生成短文件名 IPA 和只含该文件的 ZIP。它不会调用 Xcode 或签名，也不会覆盖已有输出。普通安装用户直接使用页首下载即可。
 
 ## 构建可安装版本
 

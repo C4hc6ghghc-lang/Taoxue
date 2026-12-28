@@ -1,3 +1,25 @@
+# 涛学 2.1（27）验证
+
+[操作指南](docs/2.1/TX21-guide.pdf)　·　[构建与检查](https://github.com/C4hc6ghghc-lang/Taoxue/actions/runs/52210761157)　·　[源代码](https://github.com/C4hc6ghghc-lang/Taoxue/commit/7e0657a9481a6b2f8dd395d51bcc553105931296)
+
+| 模拟器 | 书桌 | 拖纸速度 | 批注工具 |
+| --- | --- | --- | --- |
+| iPhone 17 | [晴海](docs/2.1/iPhone-17-sea.png) | [调速](docs/2.1/iPhone-17-panel-speed.png) | [紧凑布局](docs/2.1/iPhone-17-workspace-tools.png) |
+| iPad Air 11 英寸 M3 | [晴海](docs/2.1/iPad-sea.png) | [调速](docs/2.1/iPad-panel-speed.png) | [分栏布局](docs/2.1/iPad-workspace-tint.png) |
+
+## 操作与设计
+
+- 对照 Apple 的[标签栏](https://developer.apple.com/design/human-interface-guidelines/tab-bars)、[工具栏](https://developer.apple.com/design/human-interface-guidelines/toolbars)和[滑块](https://developer.apple.com/design/human-interface-guidelines/sliders)指南，使用 SwiftUI 的系统导航、分段选择器、滑块及步进器。调速预设带选中语义和至少 44 点高的触控区域，辅助功能大字号下分两列。书写工具保留中文名称和精简模式。
+- 拖动时按屏幕点计算手指增量，边界截断后从当前纸面位置继续。遇到捏合时结束本次倍率计算，惯性仍由系统负责。内容偏移更新时跳过同步重入的重复绘制。
+- 本地和 macOS 各通过 201 项核心检查。测试 23 档各 200 次连续位移，另测起手、重复回调、小纸居中、越界和反向回拖。另测旧版速度键、已有值优先、偏好丢失、损坏副本和首次使用。另测 5,832 个实色背景上的标签配色，并检查手机和平板四种主题的「新建」按钮截图。未用手指在真机上测量。
+
+## 数据与安装
+
+- 两款模拟器先安装以 2.0（23）源码编译的调试版，写入 3.25 倍偏好、PDF、图钉、笔迹和收起的页边笔记。覆盖安装 2.1 后，检查旧内容和最近打开的本子。本轮两台模拟器均未取到旧速度，均启用了 6 倍。2.0 没有独立的速度副本，系统缺失该项时默认 6 倍。另在 2.1 测试库写入 4.75 倍副本，清掉速度偏好，多次重新启动后核对已恢复。
+- 复测 1,216 页连续批注、跨页查找、分栏、导出、整库备份与约 315 MB 合成资料恢复。另用 ci/check_print.py 核对中文文本、笔迹、长笔记续页及五科答题卡。
+- 与 2.0 的 36 项 Info.plist 字段逐一比对，只有版本和构建号变化。未签名 IPA 内应用标识为 com.taoxue.study。经 MiniZip、libarchive 和 unzip 检查，私有分支回下载解压后文件一致。TX21.ipa 共 23,150,235 字节，SHA-256 为 <code>5c74c86ca11c11ad95ad3ec7141303ced800654a460fc720ef1ddb934b9048d5</code>。
+- 覆盖安装取决于签名团队和实际应用标识。模拟器没有测试闪签、真机手写笔、耗电或温升。以下是以前版本的验证记录。
+
 # 涛学 2.0（23）验证
 
 [覆盖安装与操作说明](README.md)　·　[做题与书写图解](docs/2.0/TX20-guide.pdf)　·　[Actions 检查日志](https://github.com/C4hc6ghghc-lang/Taoxue/actions/runs/52136821683)　·　[源码 7f602f1](https://github.com/C4hc6ghghc-lang/Taoxue/commit/7f602f1a195f78571fc400538357e1a8789c764f)
