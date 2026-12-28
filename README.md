@@ -1,31 +1,38 @@
-# 涛学 2.1.1 · Taoxue
+# 涛学 2.2 · Taoxue
 
 iPhone 与 iPad 原生本地应用，支持 iOS / iPadOS 17 及以上。开发时用 Xcode 26 或更新版本打开共享方案 `Taoxue.xcodeproj`。原生液态玻璃需要 iOS 26。
 
-**[打开安装包 TX211.zip](https://github.com/C4hc6ghghc-lang/Taoxue/blob/TX211-ZIP/TX211.zip)**　·　[单独打开 IPA](https://github.com/C4hc6ghghc-lang/Taoxue/blob/TX211/TX211.ipa)
+**[打开安装包 TX22.zip](https://github.com/C4hc6ghghc-lang/Taoxue/blob/TX22-ZIP/TX22.zip)**　·　[单独打开 IPA](https://github.com/C4hc6ghghc-lang/Taoxue/blob/TX22/TX22.ipa)
 
-打开文件页后，找下载箭头或「Download raw file」。若看不到下载按钮，或跳到 Safari 显示 404，请在 Safari 登录能看到此仓库的 GitHub 账号，在同一浏览器里[打开仓库](https://github.com/C4hc6ghghc-lang/Taoxue)，再点[备用 ZIP 下载](https://github.com/C4hc6ghghc-lang/Taoxue/archive/refs/heads/TX211.zip)。
+打开文件页后，找下载箭头或「Download raw file」。若看不到下载按钮，或跳到 Safari 显示 404，请在 Safari 登录能看到此仓库的 GitHub 账号，在同一浏览器里[打开仓库](https://github.com/C4hc6ghghc-lang/Taoxue)，再点[备用 ZIP 下载](https://github.com/C4hc6ghghc-lang/Taoxue/archive/refs/heads/TX22.zip)。
 
-[查看实测截图和验证范围](CHECKS.md)　·　[Xcode 构建](https://github.com/C4hc6ghghc-lang/Taoxue/actions/runs/52246599219)　·　[旧版 2.0](https://github.com/C4hc6ghghc-lang/Taoxue/archive/refs/heads/TX20.zip)
+[查看实测截图和验证范围](CHECKS.md)　·　[Xcode 构建](https://github.com/C4hc6ghghc-lang/Taoxue/actions/runs/52256352770)　·　[旧版 2.1.1](https://github.com/C4hc6ghghc-lang/Taoxue/archive/refs/heads/TX211.zip)
 
 [2.1 书写图解（PDF，导航以新版截图为准）](docs/2.1/TX21-guide.pdf)　·　调速、试拖、续写、找题、分栏、调笔、接纸和按页导出
 
 | 晴海 | 青竹 | 暮紫 |
 | --- | --- | --- |
-| [![晴海](docs/2.1.1/iPad-sea.png)](docs/2.1.1/iPad-sea.png) | [![青竹](docs/2.1.1/iPad-pine.png)](docs/2.1.1/iPad-pine.png) | [![暮紫](docs/2.1.1/iPad-iris.png)](docs/2.1.1/iPad-iris.png) |
+| [![晴海](docs/2.2/iPad-sea.png)](docs/2.2/iPad-sea.png) | [![青竹](docs/2.2/iPad-pine.png)](docs/2.2/iPad-pine.png) | [![暮紫](docs/2.2/iPad-iris.png)](docs/2.2/iPad-iris.png) |
 
-## 2.1.1 更新
+## 2.2 书写与分栏
 
-针对 2.1 打开教材和笔记时的主线程栈溢出，拆分了编辑器工具栏，按需构建各个面板。简约模式恢复四项窄导航。点「资料库 → 整理」可就地展开或收起操作。批注本从书桌和资料库打开时共用一份数据，保留 6 倍拖纸与原有笔记。
+| 想做的事 | 操作 |
+| --- | --- |
+| 从书桌切到资料库 | 点左侧图标，或沿着竖栏滑到「资料库」再松手。窄窗口沿底栏横滑。 |
+| 看题时多留一些纸面 | 点「分栏」直接选资料和草稿的位置。宽屏横向排列，拖动中线调比例。缩小的草稿默认靠中线，仍能手动平移。 |
+| 插图和打字 | 点「工具」，选「图片」或「文字」。书写时从「功能 → 页面 → 资料库」打开资料。 |
+| 保留本页笔记 | 点「收纸」暂时隐藏，或点「完成」只收起按钮。 |
+| 永久删除本页笔记 | 点「本页笔记 → 删除」，核对页码再确认。文字和手写一起删除，教材批注与独立草稿保留。 |
+| 设置玻璃 | 书桌右上角「外观 → 液态玻璃」。系统开启「降低透明度」时尊重系统设置。 |
 
-[书桌](docs/2.1.1/iPad-recent.png)　·　[资料整理](docs/2.1.1/iPad-actions.png)　·　[手机](docs/2.1.1/iPhone-17-sea.png)
+[四格导航](docs/2.2/iPad-sea.png)　·　[分栏](docs/2.2/iPad-workspace-commands.png)　·　[草稿缩小后](docs/2.2/iPad-workspace-edge.png)　·　[本页笔记](docs/2.2/iPad-workspace-half.png)　·　[下方笔记](docs/2.2/iPad-workspace-note.png)　·　[书写工具](docs/2.2/iPad-workspace-tools.png)
 
 ## 覆盖安装
 
 1. **保留旧版涛学。** 先在书桌点「完整备份」，选涛学文件夹以外的位置保存。正常覆盖安装后直接打开原笔记即可。
-2. 如果下载的是 ZIP，在「文件」里点一下解压，找到 **TX211.ipa**，约 22.9 MB。直接下载的 IPA 无需解压。
-3. 在闪签里导入 **TX211.ipa**。沿用上次的签名团队、描述文件配置和实际应用标识，关闭多开。原包标识仍为 <code>com.taoxue.study</code>。如果要求先删除旧版，或出现第二个应用图标，先停下核对签名设置。
-4. 打开「书桌 → 外观 → 关于涛学」，核对 **2.1.1（29）**，再点「接着写」查看笔记。
+2. 如果下载的是 ZIP，在「文件」里点一下解压，找到 **TX22.ipa**，约 22.9 MB。直接下载的 IPA 无需解压。
+3. 在闪签里导入 **TX22.ipa**。沿用上次的签名团队、描述文件配置和实际应用标识，关闭多开。原包标识仍为 <code>com.taoxue.study</code>。如果要求先删除旧版，或出现第二个应用图标，先停下核对签名设置。
+4. 打开「书桌 → 外观 → 关于涛学」，核对 **2.2（30）**，再点「接着写」查看笔记。
 
 下载页出现 503 时稍后重试。出现登录页时请先在 Safari 登录 GitHub。闪签提示 ZIP 格式错误时，先在「文件」中解开外层 ZIP，核对解压后的 IPA 大小。保留 IPA 的扩展名，勿再次解压。
 
@@ -77,7 +84,7 @@ iPhone 与 iPad 原生本地应用，支持 iOS / iPadOS 17 及以上。开发�
 - 批注时点「功能」，顶栏下出现「页面、书写、分栏、导出、学习」。点「关闭」恢复纸面。切换正在写的栏时，上一个操作区会收起。
 - 系统文件、照片、分享与签名选择仍使用系统或相应应用自己的界面。
 
-[书桌](docs/2.1.1/iPad-sea.png)　·　[布局切换](docs/2.1/iPad-layout.png)　·　[整理资料](docs/2.0/iPad-actions.png)　·　[展开分栏操作](docs/2.0/iPad-workspace-commands.png)　·　[经典工具栏](docs/2.0/iPad-workspace-classic.png)
+[书桌](docs/2.2/iPad-sea.png)　·　[布局切换](docs/2.1/iPad-layout.png)　·　[整理资料](docs/2.2/iPad-actions.png)　·　[展开分栏操作](docs/2.2/iPad-workspace-commands.png)　·　[经典工具栏](docs/2.2/iPad-workspace-classic.png)
 
 ## 在资料旁边加一张纸
 
@@ -89,7 +96,7 @@ iPhone 与 iPad 原生本地应用，支持 iOS / iPadOS 17 及以上。开发�
 - **下方** 用原来的下方视图编辑同一份笔记。**文字** 在下面查看或输入文字。接纸显示手写部分，文字另存。点「接纸」就能回到页边。想让每页都有一张纸，在对应页面各点一次「本页笔记」。
 - **草稿** 可以从书桌打开，和本页接纸同时用。书桌草稿也会保存，跨页演算时不随资料页码更换。
 
-[右侧半张](docs/2.0/iPad-workspace-half.png)　·　[左侧一张](docs/2.0/iPad-workspace-left.png)　·　[右侧两张](docs/2.0/iPad-workspace-double.png)　·　[资料、接纸与草稿](docs/2.0/iPad-workspace-study.png)
+[右侧半张](docs/2.2/iPad-workspace-half.png)　·　[左侧一张](docs/2.0/iPad-workspace-left.png)　·　[右侧两张](docs/2.0/iPad-workspace-double.png)　·　[资料、接纸与草稿](docs/2.2/iPad-workspace-study.png)
 
 ## 看题、演算、随手记
 
@@ -111,7 +118,7 @@ iPhone 与 iPad 原生本地应用，支持 iOS / iPadOS 17 及以上。开发�
 
 **换机或分享**　完整备份包含两侧草稿、布局和本页笔记。单独分享可编辑的 `.taoxue` 文件会附带本页笔记和被引用的资料，独立草稿需单独发送。批注 PDF 和打印可选择是否附带页笔记。TXT 包含本页笔记的文字。
 
-[两栏演算](docs/2.0/iPad-workspace-paired.png)　·　[两侧同时展开](docs/2.0/iPad-workspace-triple.png)　·　[本页笔记](docs/2.0/iPad-workspace-note.png)　·　[手机分栏](docs/2.0/iPhone-17-workspace-paired.png)
+[两栏演算](docs/2.0/iPad-workspace-paired.png)　·　[两侧同时展开](docs/2.0/iPad-workspace-triple.png)　·　[本页笔记](docs/2.2/iPad-workspace-note.png)　·　[手机分栏](docs/2.0/iPhone-17-workspace-paired.png)
 
 ### 纸面清晰度
 
@@ -164,7 +171,7 @@ iPhone 与 iPad 原生本地应用，支持 iOS / iPadOS 17 及以上。开发�
 - **换色**　点「笔色」直接选颜色或细中粗。点右边的调节按钮打开「试笔与设置」，可以在试笔区写，不会写进本子。不同笔型分别记住颜色和粗细。
 - **自动整理笔迹**　在「试笔与设置」或「工具 → 更多 → 整理笔迹」中开启，默认关闭。停笔约一秒后，涛学会在本机修顺新笔画，微调相邻字的大小及基线。可撤销，不改已有笔迹。此功能依靠笔画几何特征，不能识别字义或学习个人笔体。画图、书写数学公式时可关掉。书写习惯和颜色保存在当前设备。
 - **移图**　刚插入的图片可直接拖动。旧图片先点「移对象」，拖图片中心移动，双指捏合或拖任意角等比缩放，也可点放大和缩小。点「写字」继续书写。
-- **图钉**　书写时打开「资料库」选一份 PDF，点「钉住第几页」或「指定页码」，输入页码和标签。用手指点纸上的图钉再次打开。iPad 宽窗口可拖动分隔条。用「移对象」可挪动标签并更改跳转位置。
+- **图钉**　书写时打开「功能 → 页面 → 资料库」选一份 PDF，点「钉住第几页」或「指定页码」，输入页码和标签。用手指点纸上的图钉再次打开。iPad 宽窗口可拖动分隔条。用「移对象」可挪动标签并更改跳转位置。
 - **传送**　两台设备建议使用同一版本。点「功能 → 导出 → 隔空投送」，或在资料库点该行的「整理 → 隔空投送」。系统分享面板里选择「隔空投送」。发送笔记会附带引用的原始资料，包含被裁剪部分以外的原件。接收端用涛学打开 .taoxue 即可，也可从「资料库 → 导入」导入。每次导入新增独立副本，后续修改需重新传送。完整备份仍需单独确认恢复。
 - **大学纸张**　从「功能 → 页面 → 更多 → 纸张设置」选择复旦、交大、浙大、南大或同济。南京大学与同济大学仅提供纸张。
 
@@ -180,7 +187,7 @@ iPhone 与 iPad 原生本地应用，支持 iOS / iPadOS 17 及以上。开发�
 
 ### 已有 IPA 的兼容打包
 
-现有 GitHub 构建已成功时，可以直接下载原始产物，在工程根目录运行 `python3 ci/repack.py 原始路径/Taoxue-unsigned.ipa 输出目录/TX211.ipa`。脚本保留应用内容、权限和标识，生成短文件名 IPA 和只含该文件的 ZIP。它不会调用 Xcode 或签名，也不会覆盖已有输出。普通安装用户直接使用页首下载即可。
+现有 GitHub 构建已成功时，可以直接下载原始产物，在工程根目录运行 `python3 ci/repack.py 原始路径/Taoxue-unsigned.ipa 输出目录/TX22.ipa`。脚本保留应用内容、权限和标识，生成短文件名 IPA 和只含该文件的 ZIP。它不会调用 Xcode 或签名，也不会覆盖已有输出。普通安装用户直接使用页首下载即可。
 
 ## 构建可安装版本
 
@@ -208,7 +215,7 @@ Set-Clipboard -Value ' '
 ## 使用路径
 
 - 在书桌切换草稿纸和笔记本。新建后自动进入书写页，已有本子点封面或「接着写」进入，在「功能」里调整纸张或导出。单页模式可向内拖动左右下角翻页。点「功能 → 页面 → 目录与书签」，可改标题、打书签、排序、删除和转入笔记。重排时按页面身份保留当前页。
-- 在顶部选择钢笔、橡皮或移动。点「工具」选择其他笔型、套索或移对象。点「工具 → 更多」插图、打字或缩放笔迹。点「笔色」直接配色，点右侧调节按钮进入试笔区。也可以再点一次当前笔打开参数面板。套索使用 PencilKit 原生操作菜单，框选完整笔迹后可独立缩放。「移动纸张」模式单指移动，双指缩放，再点一次恢复适合宽度。书写时可双指平移与缩放。
+- 在顶部选择钢笔、橡皮或移动。点「工具」选择其他笔型、套索或移对象。点「工具」插图或打字，在「工具 → 更多」缩放笔迹。点「笔色」直接配色，点右侧调节按钮进入试笔区。也可以再点一次当前笔打开参数面板。套索使用 PencilKit 原生操作菜单，框选完整笔迹后可独立缩放。「移动纸张」模式单指移动，双指缩放，再点一次恢复适合宽度。书写时可双指平移与缩放。
 - 点「书桌 → 外观」或「功能 → 页面 → 更多 → 外观与护眼」，设置背景、图标、文字、工具栏和选中颜色，调节或关闭玻璃效果。系统液态玻璃需要 iOS 26，旧系统采用磨砂材质。纸张底色与界面色调独立设置。
 - 点文字工具在纸上输入，键盘工具条可撤销、重做或进入排版。对象模式点选文字或图片后可拖动、缩放、旋转和删除。文本样式按文本框应用。标签在手形或对象模式点开。
 - 在资料库导入、扫描、编辑分类与标签。书写时打开资料库，可插标签、整页、局部或整份。整份按页引用，插入当前页后，以页码换页。iPad 常规宽度可在旁栏阅读。PDFKit 负责 PDF，图片和扫描件可作为分页资料。Office 用本地 WebKit 打印转换，文本用系统打印排版。系统转换失败时保留原文件、Quick Look 预览与资料标签。无法保证所有 Office 文件和其他系统格式都可按页裁切。加密文件需先由所有者在原应用解锁。
