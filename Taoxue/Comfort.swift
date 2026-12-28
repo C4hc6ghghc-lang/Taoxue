@@ -62,8 +62,25 @@ extension View {
         overlay { ReadingFilter(zone: zone).allowsHitTesting(false).accessibilityHidden(true) }
     }
 }
+struct PanSettingsLink: View {
+    @AppStorage(PaperPan.key) private var speed = PaperPan.initial
+    var body: some View {
+        Section {
+            NavigationLink {
+                PanSettings()
+            } label: {
+                LabeledContent {
+                    Text(PaperPan.label(speed)).monospacedDigit()
+                } label: {
+                    Label("拖纸速度", systemImage: "hand.draw")
+                }
+            }.buttonStyle(.automatic)
+        }
+    }
+}
+
 struct ComfortSettings: View {
-    @AppStorage("paper.speed") private var speed = 1.0
+    @Environment(\.dynamicTypeSize) private var typeSize
     @AppStorage("power.mode") private var power = Performance.balanced
     @AppStorage("eye.mode") private var mode = EyeStyle.off
     @AppStorage("eye.opacity") private var amount = 0.24
@@ -71,18 +88,12 @@ struct ComfortSettings: View {
     @AppStorage("eye.rgb") private var rgb = 0xF7CE95
     var body: some View {
         Section("书写与续航") {
-            HStack {
-                Text("拖动灵敏度")
-                Slider(value: $speed, in: 0.5...4, step: 0.25)
-                Text(String(format: "%.3g×", speed)).monospacedDigit()
-                Button("还原") { speed = 1 }.buttonStyle(.borderless)
-            }
-            Text("移动纸张时单指拖动，书写时双指拖动。只改变移动距离，不改变笔尖位置。").font(.footnote).foregroundStyle(.secondary)
             Picker("性能模式", selection: $power) {
                 ForEach(Performance.allCases, id: \.self) { v in Text(v.rawValue).tag(v) }
             }
-            .pickerStyle(.segmented)
-            .onChange(of: power) { _, _ in NotificationCenter.default.post(name: Performance.changed, object: nil)
+            .modifier(PerformanceChoices(large: typeSize.isAccessibilitySize))
+            .onChange(of: power) { _, _ in
+                NotificationCenter.default.post(name: Performance.changed, object: nil)
             }
             Text("大纸按屏幕分区绘制。长续航减少预加载和动效，保留格线、笔迹与导出清晰度。")
                 .font(.footnote).foregroundStyle(.secondary)
@@ -102,5 +113,151 @@ struct ComfortSettings: View {
                 Text("只改变屏幕显示。打印和导出保留原色。").font(.footnote).foregroundStyle(.secondary)
             }
         }
+    }
+}
+
+private struct PerformanceChoices: ViewModifier {
+    let large: Bool
+    func body(content: Content) -> some View {
+        if large { content.pickerStyle(.navigationLink) } else { content.pickerStyle(.segmented) }
+    }
+}
+
+struct PanSettingsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.palette) private var colors
+    var body: some View {
+        NavigationStack {
+            PanSettings()
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("完成") { dismiss() }
+                    }
+                }
+        }
+        .buttonStyle(.automatic)
+        .tint(colors.accent)
+        .presentationDragIndicator(.visible)
+    }
+}
+
+struct PanSettings: View {
+    @AppStorage(PaperPan.key) private var saved = PaperPan.initial
+    @Environment(\.palette) private var colors
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var rate: Double { PaperPan.speed(saved) }
+    private var value: Binding<Double> {
+        Binding(get: { rate }, set: { saved = PaperPan.speed($0) })
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                VStack(spacing: 12) {
+                    Stepper(value: value, in: PaperPan.range, step: PaperPan.step) {
+                        Text(PaperPan.label(rate))
+                            .font(.system(.largeTitle, design: .rounded, weight: .semibold))
+                            .foregroundStyle(colors.accent).monospacedDigit()
+                            .lineLimit(1).minimumScaleFactor(0.65)
+                    }.accessibilityLabel("微调速度").accessibilityValue("\(PaperPan.label(rate))")
+                    Slider(value: value, in: PaperPan.range, step: PaperPan.step) {
+                        Text("拖纸速度")
+                    } minimumValueLabel: {
+                        Image(systemName: "tortoise").accessibilityHidden(true)
+                    } maximumValueLabel: {
+                        Image(systemName: "hare").accessibilityHidden(true)
+                    }
+                    .accessibilityValue(PaperPan.label(rate))
+                    .accessibilityIdentifier("paper.speed.slider")
+                    LazyVGrid(
+                        columns: Array(
+                            repeating: GridItem(.flexible()), count: typeSize.isAccessibilitySize ? 2 : 4)
+                    ) {
+                        ForEach([1.0, 2.0, 4.0, 6.0], id: \.self) { preset in
+                            let picked = rate == preset
+                            Button {
+                                saved = preset
+                            } label: {
+                                Text(PaperPan.label(preset)).font(.body.weight(.semibold))
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                                    .foregroundStyle(picked ? colors.contrast : colors.accent)
+                                    .background(
+                                        picked ? colors.accent : colors.accent.opacity(0.08), in: Capsule()
+                                    )
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(picked ? .isSelected : [])
+                            .accessibilityIdentifier("paper.preset.\(Int(preset))")
+                        }
+                    }
+                }.padding(.vertical, 5)
+            } footer: {
+                Text("移动纸张时用单指拖，书写时用双指拖。写字和捏合缩放保持原来的手感。")
+            }
+            Section {
+                PanSample(rate: rate, tint: colors.accent)
+                    .frame(height: 164)
+                    .listRowInsets(EdgeInsets())
+            } header: {
+                Text("在这里试拖")
+            } footer: {
+                Text("单指左右拖动方格纸，松手回到中间。设置自动保存，草稿和资料批注共用。")
+            }
+        }
+        .buttonStyle(.automatic)
+        .navigationTitle("拖纸速度").navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+// Only this small sample updates while tracking. It owns no real page, undo
+// manager, or storage, and never writes to the user's book.
+private struct PanSample: View {
+    let rate: Double
+    let tint: Color
+    @GestureState private var travel: CGFloat = 0
+    var body: some View {
+        GeometryReader { proxy in
+            let factor = CGFloat(rate)
+            let shift = travel * factor
+            let center = proxy.size.width / 2
+            ZStack {
+                Canvas { context, size in
+                    var grid = Path()
+                    let step: CGFloat = 20
+                    let start = (center + shift).truncatingRemainder(dividingBy: step) - step
+                    for x in stride(from: start, through: size.width, by: step) {
+                        grid.move(to: CGPoint(x: x, y: 0))
+                        grid.addLine(to: CGPoint(x: x, y: size.height))
+                    }
+                    for y in stride(from: CGFloat(2), through: size.height, by: step) {
+                        grid.move(to: CGPoint(x: 0, y: y))
+                        grid.addLine(to: CGPoint(x: size.width, y: y))
+                    }
+                    context.stroke(grid, with: .color(tint.opacity(0.18)), lineWidth: 0.7)
+                    let pitch: CGFloat = 200
+                    let head = (center + shift).truncatingRemainder(dividingBy: pitch) - pitch
+                    let number = Int(((head - center - shift) / pitch).rounded())
+                    for (index, x) in stride(from: head, through: size.width + 35, by: pitch).enumerated() {
+                        let marker = Text("\(number + index)").font(.title3.monospacedDigit().weight(.medium))
+                            .foregroundColor(tint)
+                        context.fill(
+                            Path(ellipseIn: CGRect(x: x - 24, y: 58, width: 48, height: 48)),
+                            with: .color(tint.opacity(0.12)))
+                        context.draw(marker, at: CGPoint(x: x, y: 82))
+                    }
+                }
+                VStack {
+                    Image(systemName: "arrowtriangle.down.fill")
+                    Spacer()
+                    Image(systemName: "arrow.left.and.right")
+                }.padding(10).foregroundStyle(tint)
+            }
+            .clipped().contentShape(Rectangle())
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 8).updating($travel) { drag, value, _ in
+                    value = drag.translation.width
+                })
+        }.accessibilityHidden(true)
     }
 }

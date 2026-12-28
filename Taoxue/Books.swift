@@ -13,8 +13,6 @@ struct BookShelf: View {
     @State private var editing: Book?
     @State private var created: Book?
     @State private var draft = true
-    @Namespace private var tabs
-    @Environment(\.accessibilityReduceMotion) private var still
     @State private var finding = false
     @State private var search = ""
     @State private var subject: Subject?
@@ -588,13 +586,13 @@ extension BookShelf {
                     if !finding {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack(spacing: wide ? 21 : 15) {
-                                sectionTab("草稿纸", value: true)
-                                sectionTab("笔记本", value: false)
+                                Picker("本子类型", selection: $draft) {
+                                    Text("草稿纸").tag(true)
+                                    Text("笔记本").tag(false)
+                                }.pickerStyle(.segmented).frame(maxWidth: 264)
+                                    .accessibilityIdentifier("desk.collection")
                                 Spacer(minLength: 0)
-                                if !archived {
-                                    Button("新建", systemImage: "plus") { newBook() }.font(.subheadline.bold())
-                                        .frame(minHeight: 44).buttonStyle(TaoButton(selected: true))
-                                }
+                                if !archived { createNotebook.fixedSize(horizontal: true, vertical: false) }
                             }
                             if !store.library.books.isEmpty {
                                 ChoiceStrip(
@@ -667,16 +665,14 @@ extension BookShelf {
 
     fileprivate func newBook() { editing = Book(name: "", draft: draft, subject: subject) }
 
-    fileprivate func sectionTab(_ label: String, value: Bool) -> some View {
-        Button {
-            draft = value
-        } label: {
-            Text(label).font(.title3.bold()).lineLimit(1).minimumScaleFactor(0.82).foregroundStyle(
-                colors.ink.opacity(draft == value ? 1 : 0.50)
-            ).frame(minHeight: 44).overlay(alignment: .bottomLeading) {
-                if draft == value { Capsule().fill(colors.accent).frame(width: 29, height: 3).matchedGeometryEffect(id: "active", in: tabs) }
-            }
-        }.buttonStyle(.plain).animation(still ? nil : .snappy(duration: 0.24), value: draft).accessibilityAddTraits(draft == value ? .isSelected : [])
+    @ViewBuilder fileprivate var createNotebook: some View {
+        if #available(iOS 26, *), colors.glass {
+            Button("新建", systemImage: "plus", action: newBook)
+                .buttonStyle(.glassProminent).controlSize(.large)
+        } else {
+            Button("新建", systemImage: "plus", action: newBook)
+                .buttonStyle(.borderedProminent).controlSize(.large)
+        }
     }
 
     fileprivate func deskShortcuts(wide: Bool) -> some View {

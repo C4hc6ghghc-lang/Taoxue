@@ -135,7 +135,7 @@ struct HomeNavigation: View {
                         Text(area.title).font(.caption.weight(selected ? .semibold : .regular))
                             .lineLimit(1).minimumScaleFactor(0.72)
                     }
-                    .foregroundStyle(selected ? colors.accent : colors.symbol(area.symbol).opacity(0.78))
+                    .foregroundStyle(selected ? colors.accent : colors.symbol(area.symbol).opacity(0.94))
                     .frame(maxWidth: .infinity).frame(minHeight: vertical ? 60 : 49)
                     .background {
                         if selected {
@@ -188,6 +188,7 @@ struct BarButton: View {
 }
 
 struct InlineButton: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduce
     @Environment(\.palette) private var colors
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
@@ -196,7 +197,7 @@ struct InlineButton: ButtonStyle {
             .foregroundStyle(configuration.role == .destructive ? Color.red : colors.icon)
             .padding(.horizontal, 4).frame(maxWidth: .infinity, minHeight: 44)
             .surfaceFinish(radius: 17, interactive: true)
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .scaleEffect(configuration.isPressed && !reduce ? 0.97 : 1)
             .contentShape(Rectangle()).opacity(enabled ? 1 : 0.38)
     }
 }

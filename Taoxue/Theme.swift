@@ -98,30 +98,13 @@ struct TaoButton: ButtonStyle {
 struct AppearanceSettings: View {
     @Environment(\.dismiss) private var dismiss
     @Binding var palette: Palette
+    @State private var reset = false
     var body: some View {
         NavigationStack {
             Form {
+                PanSettingsLink()
                 InterfaceChooser()
                 ColorChoice(palette: $palette)
-                Section {
-                    HStack(spacing: 13) {
-                        Image(systemName: Instrument.pen.symbol).foregroundStyle(palette.presented.contrast)
-                            .frame(width: 44, height: 44).surfaceFinish(radius: 16, selected: true)
-                        Image(systemName: "hand.draw").foregroundStyle(palette.presented.icon)
-                            .frame(width: 44, height: 44).surfaceFinish(radius: 16)
-                        Text("移动纸张").font(.callout.weight(.medium))
-                        Spacer()
-                    }.padding(10).background(palette.presented.bar, in: RoundedRectangle(cornerRadius: 22))
-                }.listRowBackground(palette.presented.page)
-                ComfortSettings()
-                Section("关于涛学") {
-                    LabeledContent(
-                        "当前版本",
-                        value: (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-                            ?? "—") + " ("
-                            + (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—") + ")"
-                    )
-                }
                 Section {
                     Toggle("液态玻璃", isOn: $palette.glass)
                     if palette.glass { Adjust("着色浓度", $palette.opacity, 0.1...0.95) }
@@ -141,11 +124,30 @@ struct AppearanceSettings: View {
                         ColorPicker("选中状态", selection: $palette.selection.color, supportsOpacity: false)
                     }
                 }
-                Button("恢复默认黑白外观") { palette = Palette() }
+                ComfortSettings()
+                Section("关于涛学") {
+                    LabeledContent(
+                        "当前版本",
+                        value: (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+                            ?? "—") + " ("
+                            + (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—") + ")"
+                    )
+                }
+                Section {
+                    Button("恢复默认黑白外观", role: .destructive) { reset = true }
+                        .confirmationDialog("恢复默认黑白外观？", isPresented: $reset, titleVisibility: .visible) {
+                            Button("恢复默认", role: .destructive) { palette = Palette() }
+                        } message: {
+                            Text("会重置界面配色与玻璃效果，笔迹、纸张和拖纸速度保持不变。")
+                        }
+                }
             }.scrollContentBackground(.hidden).background(palette.presented.page)
                 .navigationTitle("外观").navigationBarTitleDisplayMode(.inline)
-                .toolbar { Button("完成") { dismiss() } }
-        }.themed(palette)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } }
+                }
+        }.environment(\.palette, palette.presented)
+            .tint(palette.presented.accent).buttonStyle(.automatic)
     }
 }
 

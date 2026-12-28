@@ -683,10 +683,11 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
         response.begin(scrollView)
     }
     func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
+        response.cancel()
         if !layingOut && flow == nil { activatePage?() }
     }
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
-        if flow == nil { response.adjust(scrollView) }
+        if flow == nil && !response.shouldRefresh(scrollView) { return }
         sync()
     }
     func scrollViewDidZoom(_ scrollView: UIScrollView) {

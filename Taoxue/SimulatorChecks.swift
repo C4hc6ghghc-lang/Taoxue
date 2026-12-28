@@ -7,9 +7,10 @@
     // Used only on a clean simulator started by ci/smoke.sh.
     extension Store {
         func verifyLegacyNotebook() {
+            precondition(UserDefaults.standard.double(forKey: PaperPan.key) == 3.25, "Old drag preference missing")
             guard let book = library.books.first, let page = book.pages.first, let ink = page.ink,
                 let file = library.files.first, let link = page.objects.first
-            else { fatalError("1.9 data missing") }
+            else { fatalError("2.0 data missing") }
             precondition(book.name == "数学笔记" && link.reference == file.id && link.page == 1)
             precondition(PDFDocument(url: Disk.url(file.preview))?.pageCount == 2)
             let drawing = try! PKDrawing(data: Data(contentsOf: Disk.url(ink)))

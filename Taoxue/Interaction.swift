@@ -159,3 +159,40 @@ struct PageTrail {
         }
     }
 }
+
+// Pan is the only gesture that uses a multiplier. Work in screen points,
+// not page coordinates, so the response stays constant at every zoom.
+struct PaperPan {
+    static let key = "paper.speed"
+    static let range = 0.5...6.0
+    static let step = 0.25
+    static let initial = range.upperBound
+
+    static func speed(_ value: Double) -> Double {
+        guard value.isFinite else { return 1 }
+        return min(range.upperBound, max(range.lowerBound, (value / step).rounded() * step))
+    }
+
+    static func label(_ value: Double) -> String {
+        String(format: "%.3g×", speed(value))
+    }
+
+    let factor: CGFloat
+    private(set) var offset: CGPoint
+    private var last: CGPoint
+    init(rate: Double, offset: CGPoint, translation: CGPoint = .zero) {
+        factor = CGFloat(Self.speed(rate))
+        self.offset = offset
+        last = translation
+    }
+
+    // Consume translation even when clamped. Reversing direction at the edge
+    // must move the paper immediately, without undoing a long overshoot.
+    mutating func move(_ translation: CGPoint, lower: CGPoint, upper: CGPoint) -> CGPoint {
+        guard translation.x.isFinite, translation.y.isFinite else { return offset }
+        offset.x = max(lower.x, min(upper.x, offset.x - (translation.x - last.x) * factor))
+        offset.y = max(lower.y, min(upper.y, offset.y - (translation.y - last.y) * factor))
+        last = translation
+        return offset
+    }
+}

@@ -42,6 +42,7 @@ struct Editor: View {
     @State var photoPicker = false
     @State var timer = false
     @State var appearance = false
+    @State var panSettings = false
     @State var settings = false
     @State var preparing = false
     @State var library = false
@@ -108,6 +109,7 @@ struct Editor: View {
             .sheet(isPresented: $switching, onDismiss: finishSwitch) {
                 BookSwitcher(current: book.id) { nextDocument = $0 }
             }
+            .sheet(isPresented: $panSettings) { PanSettingsSheet() }
             .sheet(isPresented: $timer) { TimerPanel() }
             .sheet(isPresented: $appearance) { AppearanceSettings(palette: $store.library.preferences.look) }
     }

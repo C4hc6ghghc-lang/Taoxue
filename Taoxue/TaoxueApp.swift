@@ -86,7 +86,10 @@ struct Home: View {
     @EnvironmentObject var store: Store
     @Environment(\.scenePhase) private var phase
     @Environment(\.taoStyle) private var style
-    private var tabVisibility: Visibility { style == .simple ? .hidden : .automatic }
+    // Native tab bars handle safe areas, size-class transitions and VoiceOver.
+    // Keep the flat navigation alternative when app glass has been turned off.
+    private var customNavigation: Bool { style == .simple && !store.library.preferences.look.glass }
+    private var tabVisibility: Visibility { customNavigation ? .hidden : .automatic }
     @State private var clockReset = 0
     private var schedule: StudySchedule? {
         store.loaded && phase == .active ? StudySchedule(store.library.journal) : nil
@@ -108,6 +111,14 @@ struct Home: View {
         .toolbar(tabVisibility, for: .tabBar)
     }
 
+    @ViewBuilder private var adaptivePages: some View {
+        if #available(iOS 18, *) {
+            pages.tabViewStyle(.sidebarAdaptable)
+        } else {
+            pages
+        }
+    }
+
     private func navigation(_ vertical: Bool) -> some View {
         HomeNavigation(selection: $store.tab, count: intake.available.count, vertical: vertical)
     }
@@ -118,12 +129,12 @@ struct Home: View {
                 GeometryReader { geo in
                     let rail = LayoutRules.useRail(width: geo.size.width, height: geo.size.height)
                     HStack(spacing: 0) {
-                        if style == .simple && rail {
+                        if customNavigation && rail {
                             navigation(true).padding(.leading, 12).padding(.trailing, 6)
                         }
                         VStack(spacing: 0) {
-                            pages
-                            if style == .simple && !rail {
+                            adaptivePages
+                            if customNavigation && !rail {
                                 navigation(false).padding(.horizontal, 14).padding(.vertical, 4)
                             }
                         }

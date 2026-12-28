@@ -76,15 +76,7 @@ extension Editor {
         }
         .buttonStyle(.plain)
         .padding(.horizontal, width < 380 ? 3 : 8).padding(.vertical, quietWriting ? 0 : 5)
-        .background {
-            LinearGradient(
-                colors: [
-                    colors.accent.opacity(colors.tone == nil ? 0.018 : 0.10), colors.page,
-                    colors.bar.opacity(0.54),
-                ],
-                startPoint: .topLeading, endPoint: .bottomTrailing
-            ).background(colors.page)
-        }
+        .background(colors.page)
         .accessibilityIdentifier("editor.simple")
     }
 
@@ -261,7 +253,7 @@ extension Editor {
                             Text(expandedCommands ? "常用" : "更多").font(.subheadline.weight(.semibold))
                             Image(systemName: expandedCommands ? "chevron.up" : "chevron.down").font(
                                 .caption2.bold())
-                        }.frame(width: compact ? 62 : 80, height: 40)
+                        }.frame(width: compact ? 62 : 80, height: 44)
                             .foregroundStyle(colors.accent)
                             .surfaceFinish(radius: 20, interactive: true)
                     }.buttonStyle(.plain)
@@ -281,7 +273,7 @@ extension Editor {
                             case .share: shareCommands(target)
                             case .study: studyCommands
                             }
-                        }.frame(maxWidth: expandedCommands ? 840 : (category == .study ? 642 : 506))
+                        }.frame(maxWidth: expandedCommands ? 840 : (category == .study || category == .writing ? 642 : 506))
                     }
                 }.padding(.horizontal, 6).padding(.vertical, 7)
             }.id(category).scrollClipDisabled()
@@ -372,6 +364,10 @@ extension Editor {
     }
 
     @ViewBuilder private var writingCommands: some View {
+        Button("拖纸速度", systemImage: "hand.draw") {
+            tray.close()
+            panSettings = true
+        }
         ForEach([Instrument.pen, .gel, .pencil, .lasso, .select].filter { $0 != pens.regular }, id: \.self) { mode in
             Button(mode.rawValue, systemImage: mode.symbol) { choose(mode) }
         }

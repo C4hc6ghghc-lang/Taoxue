@@ -4,32 +4,34 @@ import UIKit
 
 // Scale only touch translation. Pencil coordinates, zoom and native inertia remain independent.
 @MainActor final class PanResponse {
-    private var start = CGPoint.zero
+    private var pan: PaperPan?
     private var applying = false
-    private var rate: CGFloat = 1
+
     func begin(_ scroll: UIScrollView) {
-        start = scroll.contentOffset
-        rate = CGFloat(UserDefaults.standard.object(forKey: "paper.speed") as? Double ?? 1)
+        let value = UserDefaults.standard.object(forKey: PaperPan.key) as? Double ?? PaperPan.initial
+        guard PaperPan.speed(value) != 1, !scroll.isZooming else { cancel(); return }
+        pan = PaperPan(rate: value, offset: scroll.contentOffset,
+                       translation: scroll.panGestureRecognizer.translation(in: scroll.superview))
     }
-    func adjust(_ scroll: UIScrollView) {
-        guard !applying, rate != 1, scroll.isDragging, scroll.panGestureRecognizer.state == .changed else {
-            return
-        }
-        if scroll.isZooming {
-            rate = 1
-            return
-        }
-        let delta = scroll.panGestureRecognizer.translation(in: scroll.superview)
+    func cancel() { pan = nil }
+
+    // Setting contentOffset may synchronously reenter scrollViewDidScroll.
+    // Only the outer callback needs to refresh the visible paper and page index.
+    func shouldRefresh(_ scroll: UIScrollView) -> Bool {
+        guard !applying else { return false }
+        guard pan != nil, scroll.isDragging, scroll.panGestureRecognizer.state == .changed else { return true }
+        guard !scroll.isZooming else { cancel(); return true }
         let inset = scroll.adjustedContentInset
-        let x = max(
-            -inset.left,
-            min(scroll.contentSize.width - scroll.bounds.width + inset.right, start.x - delta.x * rate))
-        let y = max(
-            -inset.top,
-            min(scroll.contentSize.height - scroll.bounds.height + inset.bottom, start.y - delta.y * rate))
-        applying = true
-        scroll.setContentOffset(CGPoint(x: x, y: y), animated: false)
-        applying = false
+        let lower = CGPoint(x: -inset.left, y: -inset.top)
+        let upper = CGPoint(x: scroll.contentSize.width - scroll.bounds.width + inset.right,
+                            y: scroll.contentSize.height - scroll.bounds.height + inset.bottom)
+        let delta = scroll.panGestureRecognizer.translation(in: scroll.superview)
+        if let position = pan?.move(delta, lower: lower, upper: upper), position != scroll.contentOffset {
+            applying = true
+            scroll.setContentOffset(position, animated: false)
+            applying = false
+        }
+        return true
     }
 }
 
@@ -477,6 +479,7 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
         response.begin(self)
     }
     func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
+        response.cancel()
         model?.host.activated?()
     }
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { settlePaper() }
@@ -485,7 +488,7 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
     }
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         guard !working, !needsJump, model != nil else { return }
-        response.adjust(self)
+        guard response.shouldRefresh(self) else { return }
         refresh(configure: false)
         if isDragging || isDecelerating || isZooming {
             activate(strip.index((contentOffset.y + min(bounds.height * 0.32, 180)) / zoomScale))

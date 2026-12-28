@@ -1225,3 +1225,26 @@ do {
     let cut = try QuartzTextUpdate.appendix(for:data.dropLast(50),corrections:[name:fixed])
     check(again == nil && wrong == nil && cut == nil, "未知、截断和已更新的文件都不二次追加")
 }
+
+do {
+    let end = CGPoint(x: 2400, y: 2200)
+    check(PaperPan.speed(99) == 6 && PaperPan.speed(0) == 0.5 && PaperPan.speed(.nan) == 1, "拖纸倍率安全范围")
+    check(PaperPan.initial == 6 && PaperPan.label(6) == "6×", "新设备提供六倍拖纸")
+    var pan = PaperPan(rate: 6, offset: .zero, translation: CGPoint(x: 4, y: 4))
+    check(pan.move(CGPoint(x: -96, y: -46), lower: .zero, upper: end) == CGPoint(x: 600, y: 300), "6 倍拖纸，扣除起手位置")
+    check(pan.move(CGPoint(x: -96, y: -46), lower: .zero, upper: end) == CGPoint(x: 600, y: 300), "相同事件不累积")
+    check(pan.move(CGPoint(x: -700, y: -720), lower: .zero, upper: end) == end, "大纸边缘限位")
+    check(pan.move(CGPoint(x: -699, y: -718), lower: .zero, upper: end) == CGPoint(x: 2394, y: 2188), "触边回拉无空程")
+    var compatible = true
+    for speed in stride(from: 0.5, through: 6.0, by: 0.25) {
+        var test = PaperPan(rate: speed, offset: .zero)
+        for i in 1...200 {
+            let point = test.move(CGPoint(x: -i, y: -i), lower: .zero, upper: end)
+            compatible = compatible && point.x == CGFloat(i) * CGFloat(speed) && point.x == point.y
+        }
+    }
+    check(compatible, "23 档拖纸，保留旧版四分之一倍步进")
+    var tiny = PaperPan(rate: 6, offset: .zero)
+    check(tiny.move(CGPoint(x: 40, y: 50), lower: CGPoint(x: -8, y: -3), upper: CGPoint(x: -90, y: -20))
+        == CGPoint(x: -8, y: -3), "纸面小于窗口时保留居中留白")
+}

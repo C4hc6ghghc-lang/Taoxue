@@ -77,7 +77,12 @@ extension Editor {
         }
         .frame(width: title.count >= 4 ? 54 : 44, height: 44)
         .contentShape(RoundedRectangle(cornerRadius: 15))
-        .modifier(GlassChoice(selected: selected, radius: modern ? 13 : 15))
+        .background {
+            if selected {
+                RoundedRectangle(cornerRadius: modern ? 13 : 15, style: .continuous)
+                    .fill(colors.accent)
+            }
+        }
     }
     func action(
         _ title: String, _ symbol: String, selected: Bool = false, marked: Bool = false,
@@ -259,6 +264,7 @@ extension Editor {
             Button("学习统计", systemImage: "chart.bar") { leave(.statistics) }
             Button("小橘", systemImage: "cat") { store.library.preferences.editorCat.visible.toggle() }
         }
+        Button("拖纸速度", systemImage: "hand.draw") { panSettings = true }
         Button("外观、护眼与续航", systemImage: "paintpalette") { appearance = true }
         Button("清空本页", role: .destructive) { clear = PageAddress(target) }
     }

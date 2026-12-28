@@ -4,7 +4,7 @@
     import SwiftUI
 
     extension Store {
-        // Only used by the simulator after the 1.9 upgrade check. Keep the old PDF untouched.
+        // Only used by the simulator after the 2.0 upgrade check. Keep the old PDF untouched.
         func studyFixture() -> Material {
             let size = CGRect(x: 0, y: 0, width: 530, height: 740)
             let data = UIGraphicsPDFRenderer(bounds: size).pdfData { context in

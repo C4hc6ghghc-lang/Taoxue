@@ -41,6 +41,7 @@ struct RecentDesk: View {
     @Environment(\.accessibilityReduceMotion) private var reduce
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 27, style: .continuous)
+        let still = reduce
         Group {
             if books.count <= 1 {
                 ShelfHero(book: books.first, wide: wide, draft: draft, current: true, create: create)
@@ -54,8 +55,8 @@ struct RecentDesk: View {
                             ).containerRelativeFrame(.horizontal).scrollTransition(
                                 .interactive, axis: .horizontal
                             ) { card, phase in
-                                card.opacity(reduce || phase.isIdentity ? 1 : 0.30).scaleEffect(
-                                    reduce || phase.isIdentity ? 1 : 0.95)
+                                card.opacity(still || phase.isIdentity ? 1 : 0.30).scaleEffect(
+                                    still || phase.isIdentity ? 1 : 0.95)
                             }.id(book.id)
                         }
                     }.scrollTargetLayout()
