@@ -156,6 +156,9 @@
                 panSettings = false
                 try? await Task.sleep(for: .milliseconds(760))
                 UserDefaults.standard.set(oldRate, forKey: PaperPan.key)
+                // Exercise the local fallback across two real launches on the disposable simulator.
+                try! PanPreference.mirror(4.75)
+                UserDefaults.standard.removeObject(forKey: PaperPan.key)
                 openPenSettings()
                 try? await Task.sleep(for: .milliseconds(990))
                 panel("ink")
@@ -188,6 +191,7 @@
     extension Store {
         // Runs last, after all captures, in a disposable simulator only.
         @MainActor func exerciseBackup() async throws {
+            precondition(PanPreference.read() == 4.75, "Local speed missing after cold launch")
             flush()
             let original = library
             let bytes = original.files.compactMap(\.byteCount).reduce(Int64(0), +)

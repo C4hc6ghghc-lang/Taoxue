@@ -142,6 +142,7 @@ struct PanSettingsSheet: View {
 }
 
 struct PanSettings: View {
+    private static let mirrorQueue = DispatchQueue(label: "com.taoxue.study.speed", qos: .utility)
     @AppStorage(PaperPan.key) private var saved = PaperPan.initial
     @Environment(\.palette) private var colors
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -207,6 +208,10 @@ struct PanSettings: View {
         }
         .buttonStyle(.automatic)
         .navigationTitle("拖纸速度").navigationBarTitleDisplayMode(.inline)
+        .onChange(of: saved) { _, value in
+            // Serialize small writes so the last tick always wins. No writes on pan.
+            Self.mirrorQueue.async { try? PanPreference.mirror(value) }
+        }
     }
 }
 

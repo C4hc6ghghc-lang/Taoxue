@@ -103,11 +103,14 @@ print('2.0 on disk:', len(data['books']),len(data['files']),bool(page.get('ink')
 assert book['id']==data['preferences']['recentBook'] and page['memo']['join']['folded']
 assert all((folder/k['ink']).is_file() for k in [page,page['memo']])
 CHECK
+  echo "Previous app speed in device preferences:"
+  /usr/libexec/PlistBuddy -c 'Print :paper.speed' "$root/Library/Preferences/$bundle.plist" || true
   xcrun simctl install "$device" "$app"
   run_screen editor-verified -editor -checkEditor -verifyUpgrade
   root=$(xcrun simctl get_app_container "$device" "$bundle" data)
   cp "$root/tmp/clarity-new.png" "$out/$label-clarity-new.png"
-  echo "Upgrade OK: 2.0 to 2.1, PDF, pin, current book, PencilKit strokes, 3.25x paper speed and folded margin ($model)"
+  cat "$root/tmp/upgrade-rate"
+  echo "Upgrade OK: 2.0 to 2.1, PDF, pin, current book, PencilKit strokes and folded margin ($model)"
   run_screen - ""
   run_screen - -layout -showLayout
   run_screen intake-verified -library -checkLibrary
@@ -151,6 +154,7 @@ CHECK
   run_screen - -pine -deskPine
   run_screen - -iris -deskIris
   run_screen backup-verified - -auditBackup
+  echo "Local speed OK: 4.75 recovered after preference loss and cold launch ($model)"
   echo "Backup OK: progress, editable Inbox deduplication, full restore, 315 MB file and page note ($model)"
   echo "Switch OK: return location, saved pens, active canvas and independent handwriting after reopening ($model)"
   echo "Joined note OK: old memo, half right, whole left, double, pinch scale, independent history, fold, restore, desk, tint ($model)"

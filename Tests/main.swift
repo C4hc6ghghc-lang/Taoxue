@@ -1248,3 +1248,24 @@ do {
     check(tiny.move(CGPoint(x: 40, y: 50), lower: CGPoint(x: -8, y: -3), upper: CGPoint(x: -90, y: -20))
         == CGPoint(x: -8, y: -3), "纸面小于窗口时保留居中留白")
 }
+
+do {
+    let suite = "test.speed." + UUID().uuidString
+    let defaults = UserDefaults(suiteName: suite)!
+    let destination = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+    defer {
+        defaults.removePersistentDomain(forName: suite)
+        try? FileManager.default.removeItem(at: destination)
+    }
+    check(PanPreference.restore(defaults, at: destination) == 6, "无本机速度配置时采用 6 倍")
+    defaults.set(3.25, forKey: "paper.speed")
+    check(PanPreference.restore(defaults, at: destination) == 3.25, "读取 2.0 旧键并建立本机副本")
+    defaults.removeObject(forKey: PaperPan.key)
+    check(PanPreference.restore(defaults, at: destination) == 3.25 && PanPreference.read(defaults) == 3.25, "偏好丢失后恢复原速度")
+    try PanPreference.mirror(6, at: destination)
+    defaults.set(2.75, forKey: "paper.speed")
+    check(PanPreference.restore(defaults, at: destination) == 2.75, "当前偏好优先于过时副本")
+    defaults.removeObject(forKey: PaperPan.key)
+    try Data("nan".utf8).write(to: destination)
+    check(PanPreference.restore(defaults, at: destination) == 6 && PanPreference.read(defaults) == nil, "忽略损坏的本机副本")
+}

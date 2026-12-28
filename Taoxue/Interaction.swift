@@ -196,3 +196,30 @@ struct PaperPan {
         return offset
     }
 }
+
+// Device preference, deliberately outside the editable library. The original
+// 2.0 key wins. Mirror only explicit choices, never a fallback default.
+enum PanPreference {
+    static var local: URL { Disk.url("pan-speed.txt") }
+    static func read(_ defaults: UserDefaults = .standard) -> Double? {
+        guard let value = defaults.object(forKey: PaperPan.key) as? Double,
+              value.isFinite, PaperPan.range.contains(value) else { return nil }
+        return PaperPan.speed(value)
+    }
+    static func mirror(_ value: Double, at url: URL = local) throws {
+        try Data(String(PaperPan.speed(value)).utf8).write(to: url, options: .atomic)
+    }
+    // Called once on the storage worker after the application support folder exists.
+    @discardableResult
+    static func restore(_ defaults: UserDefaults = .standard, at url: URL = local) -> Double {
+        let disk = (try? String(contentsOf: url, encoding: .utf8)).flatMap { Double($0) }
+        if let value = read(defaults) {
+            if disk != value { try? mirror(value, at: url) }
+            return value
+        }
+        guard let disk, PaperPan.range.contains(disk) else { return PaperPan.initial }
+        let value = PaperPan.speed(disk)
+        defaults.set(value, forKey: PaperPan.key)
+        return value
+    }
+}

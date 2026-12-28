@@ -64,7 +64,11 @@ import UIKit
         opening = true
         defer { opening = false }
         do {
-            let shelf = try await Task.detached(priority: .userInitiated) { try ShelfOpen.recover() }.value
+            let shelf = try await Task.detached(priority: .userInitiated) {
+                let result = try ShelfOpen.recover()
+                PanPreference.restore()
+                return result
+            }.value
             library = shelf.value
             base = shelf.base
             intake.prepareFolder()

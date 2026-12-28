@@ -8,7 +8,7 @@ import UIKit
     private var applying = false
 
     func begin(_ scroll: UIScrollView) {
-        let value = UserDefaults.standard.object(forKey: PaperPan.key) as? Double ?? PaperPan.initial
+        let value = PanPreference.read() ?? PaperPan.initial
         guard PaperPan.speed(value) != 1, !scroll.isZooming else { cancel(); return }
         pan = PaperPan(rate: value, offset: scroll.contentOffset,
                        translation: scroll.panGestureRecognizer.translation(in: scroll.superview))

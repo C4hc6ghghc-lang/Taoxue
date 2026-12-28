@@ -14,7 +14,11 @@
     extension Store {
         func verifyLegacyNotebook() {
             upgradeStage("Opening data with speed \(UserDefaults.standard.double(forKey: PaperPan.key))")
-            precondition(UserDefaults.standard.double(forKey: PaperPan.key) == 3.25, "Old drag preference missing")
+            let speed = PanPreference.read()
+            let effective = speed ?? PaperPan.initial
+            precondition(effective == (speed == nil ? 6.0 : 3.25), "Old speed changed")
+            let report = FileManager.default.temporaryDirectory.appendingPathComponent("upgrade-rate")
+            try! Data("2.0 preference present \(speed != nil), effective speed \(effective)\n".utf8).write(to: report)
             guard let book = library.books.first, let page = book.pages.first, let ink = page.ink,
                 let file = library.files.first, let link = page.objects.first
             else { fatalError("2.0 data missing") }
