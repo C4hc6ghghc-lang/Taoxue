@@ -2,7 +2,11 @@
 
 iPhone 与 iPad 原生本地应用，支持 iOS / iPadOS 17 及以上。开发时用 Xcode 26 或更新版本打开共享方案 `Taoxue.xcodeproj`。原生液态玻璃需要 iOS 26。
 
-**[下载 2.1.1（29）](https://github.com/C4hc6ghghc-lang/Taoxue/archive/refs/heads/TX211.zip)**　·　[查看实测截图和验证范围](CHECKS.md)　·　[Xcode 构建](https://github.com/C4hc6ghghc-lang/Taoxue/actions/runs/52246599219)　·　[旧版 2.0](https://github.com/C4hc6ghghc-lang/Taoxue/archive/refs/heads/TX20.zip)
+**[打开安装包 TX211.zip](https://github.com/C4hc6ghghc-lang/Taoxue/blob/TX211-ZIP/TX211.zip)**　·　[单独打开 IPA](https://github.com/C4hc6ghghc-lang/Taoxue/blob/TX211/TX211.ipa)
+
+打开文件页后，找下载箭头或「Download raw file」。若看不到下载按钮，或跳到 Safari 显示 404，请在 Safari 登录能看到此仓库的 GitHub 账号，在同一浏览器里[打开仓库](https://github.com/C4hc6ghghc-lang/Taoxue)，再点[备用 ZIP 下载](https://github.com/C4hc6ghghc-lang/Taoxue/archive/refs/heads/TX211.zip)。
+
+[查看实测截图和验证范围](CHECKS.md)　·　[Xcode 构建](https://github.com/C4hc6ghghc-lang/Taoxue/actions/runs/52246599219)　·　[旧版 2.0](https://github.com/C4hc6ghghc-lang/Taoxue/archive/refs/heads/TX20.zip)
 
 [2.1 书写图解（PDF，导航以新版截图为准）](docs/2.1/TX21-guide.pdf)　·　调速、试拖、续写、找题、分栏、调笔、接纸和按页导出
 
@@ -19,7 +23,7 @@ iPhone 与 iPad 原生本地应用，支持 iOS / iPadOS 17 及以上。开发�
 ## 覆盖安装
 
 1. **保留旧版涛学。** 先在书桌点「完整备份」，选涛学文件夹以外的位置保存。正常覆盖安装后直接打开原笔记即可。
-2. 在 Safari 登录有权访问此仓库的 GitHub 账号，下载上面的 ZIP。在「文件」里点一下解压，打开文件夹，找到 **TX211.ipa**，约 22.9 MB。
+2. 如果下载的是 ZIP，在「文件」里点一下解压，找到 **TX211.ipa**，约 22.9 MB。直接下载的 IPA 无需解压。
 3. 在闪签里导入 **TX211.ipa**。沿用上次的签名团队、描述文件配置和实际应用标识，关闭多开。原包标识仍为 <code>com.taoxue.study</code>。如果要求先删除旧版，或出现第二个应用图标，先停下核对签名设置。
 4. 打开「书桌 → 外观 → 关于涛学」，核对 **2.1.1（29）**，再点「接着写」查看笔记。
 
