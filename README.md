@@ -1,10 +1,17 @@
-# 涛学 2.6（40） · Taoxue
+# 涛学 2.6.1（46） · Taoxue
 
-**[下载 TX26.ipa（23.0 MB）](https://raw.githubusercontent.com/C4hc6ghghc-lang/Taoxue/TX26/TX26.ipa)**　·　[备用 ZIP](https://raw.githubusercontent.com/C4hc6ghghc-lang/Taoxue/TX26-ZIP/TX26.zip)　·　[书写图解](docs/2.6/TX26-guide.pdf)
+**[下载 TX261.ipa（23.0 MB）](https://raw.githubusercontent.com/C4hc6ghghc-lang/Taoxue/TX261/TX261.ipa)**　·　[备用 ZIP](https://raw.githubusercontent.com/C4hc6ghghc-lang/Taoxue/TX261-ZIP/TX261.zip)　·　[按键反馈图解](docs/2.6.1/TX261-guide.pdf)
 
 适用于 iPhone 和 iPad，系统要求 iOS / iPadOS 17 或以上。原生液态玻璃需要系统 26 或以上。安装包未签名。先备份，保留旧版，沿用上次的签名团队和实际应用标识。详见[覆盖安装](#覆盖安装)。
 
-[查看测试结果](CHECKS.md)　·　[Xcode 构建](https://github.com/C4hc6ghghc-lang/Taoxue/actions/runs/52524620469)　·　[Mac 本地编译](LOCAL.md)　·　[上一版 2.5](https://github.com/C4hc6ghghc-lang/Taoxue/archive/refs/heads/TX25.zip)
+[查看测试结果](CHECKS.md)　·　[Xcode 构建](https://github.com/C4hc6ghghc-lang/Taoxue/actions/runs/52565522652)　·　[Mac 本地编译](LOCAL.md)　·　[上一版 2.6](https://github.com/C4hc6ghghc-lang/Taoxue/archive/refs/heads/TX26.zip)
+
+## 2.6.1 按键反馈
+
+- **按下和松开**　书写工具栏的每个按键单独响应触摸。切换工具时，当前工具会保持选中。左右滑选或上下滑选导航，松手才切换页面。
+- **切换玻璃**　从书桌打开「设置 → 全部设置 → 外观与显示」，开启「液态玻璃」。系统 26 及以上默认使用早期版本的「原版」，也可选择「清透」。开启系统「降低透明度」时使用实色。纸张和笔迹颜色不变。
+
+[左侧导航](docs/2.6.1/iPad-recent.png) · [底部导航](docs/2.6.1/iPad-bottom.png) · [分栏](docs/2.6.1/iPad-workspace-paired.png) · [原版](docs/2.6.1/iPad-workspace-floating.png) · [清透](docs/2.6.1/iPad-workspace-clear.png)
 
 ## 2.6 书桌与书写
 
@@ -75,9 +82,9 @@
 ## 覆盖安装
 
 1. **保留旧版涛学。** 先在书桌点「… → 完整备份」，选涛学文件夹以外的位置保存。正常覆盖安装后直接打开原笔记即可。
-2. 如果下载的是 ZIP，在「文件」里点一下解压，找到 **TX26.ipa**，约 23.0 MB。直接下载的 IPA 无需解压。
-3. 在闪签里导入 **TX26.ipa**。沿用上次的签名团队、描述文件配置和实际应用标识，关闭多开。原包标识仍为 <code>com.taoxue.study</code>。如果要求先删除旧版，或出现第二个应用图标，先停下核对签名设置。
-4. 打开「书桌 → 设置 → 全部设置 → 关于涛学」，核对 **2.6（40）**，再从「最近学习」打开原笔记。
+2. 如果下载的是 ZIP，在「文件」里点一下解压，找到 **TX261.ipa**，约 23.0 MB。直接下载的 IPA 无需解压。
+3. 在闪签里导入 **TX261.ipa**。沿用上次的签名团队、描述文件配置和实际应用标识，关闭多开。原包标识仍为 <code>com.taoxue.study</code>。如果要求先删除旧版，或出现第二个应用图标，先停下核对签名设置。
+4. 打开「书桌 → 设置 → 全部设置 → 关于涛学」，核对 **2.6.1（46）**，再从「最近学习」打开原笔记。
 
 下载页出现 503 时稍后重试。若下载到网页，回到页首使用备用 ZIP。闪签提示 ZIP 格式错误时，先在「文件」中解开外层 ZIP，核对解压后的 IPA 大小。保留 IPA 的扩展名，勿再次解压。
 
@@ -215,7 +222,7 @@
 
 ### 已有 IPA 的兼容打包
 
-现有 GitHub 构建已成功时，可以直接下载原始产物，在工程根目录运行 `python3 ci/repack.py 原始路径/Taoxue-unsigned.ipa 输出目录/TX26.ipa`。脚本保留应用内容、权限和标识，生成短文件名 IPA 和只含该文件的 ZIP。它不会调用 Xcode 或签名，也不会覆盖已有输出。普通安装用户直接使用页首下载即可。
+现有 GitHub 构建已成功时，可以直接下载原始产物，在工程根目录运行 `python3 ci/repack.py 原始路径/Taoxue-unsigned.ipa 输出目录/TX261.ipa`。脚本保留应用内容、权限和标识，生成短文件名 IPA 和只含该文件的 ZIP。它不会调用 Xcode 或签名，也不会覆盖已有输出。普通安装用户直接使用页首下载即可。
 
 ## 私有仓库的签名构建
 
