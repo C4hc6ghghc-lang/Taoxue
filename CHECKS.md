@@ -1,3 +1,18 @@
+# 涛学 2.6（40）验证
+
+[运行记录](https://github.com/C4hc6ghghc-lang/Taoxue/actions/runs/52524620469) · [构建代码](https://github.com/C4hc6ghghc-lang/Taoxue/commit/fb544783e7755c0ef5febd114fb72d6f9d81cd87) · [图解](docs/2.6/TX26-guide.pdf)
+
+- iPad 和 iPhone 模拟器从 2.5（37）原位升级，检查 PDF、图钉、最近书写位置、PencilKit 笔迹和已收起的本页笔记。
+- iPad 发布版界面测试检查导航、首页设置、悬浮栏、纸张分栏及实际拖动两侧翻页条。
+- 本地 240 项核心检查，另做 1,216 页存档升级、存取压力和笔迹回放。模拟器输出另做 11 项 PDF 和版面检查。
+- 真机目标编译通过，应用标识仍为 `com.taoxue.study`，与 2.5 相比 Info.plist 仅版本号和构建号改变。未签名，未在实体设备测试闪签、笔感、玻璃动态效果或耗电。
+- 已复核归档、CRC 和文件内容，备用 ZIP 中只有相同的 IPA。
+
+| 文件 | 字节数 | SHA-256 |
+| --- | ---: | --- |
+| TX26.ipa | 22963787 | `e1bf72fb5d255adcf483ece91e0ddf0be08f53ce51785018f8e5a13dce731827` |
+| TX26.zip | 11020130 | `593cf2fb98877191e928224014c62ad31f2bf51563348a55959b4e699221ef39` |
+
 # 涛学 2.5（37）验证
 
 [运行记录](https://github.com/C4hc6ghghc-lang/Taoxue/actions/runs/52474753368) · [构建代码](https://github.com/C4hc6ghghc-lang/Taoxue/commit/034baab5e556c066018e1b9fe2f779a2f904face) · [图解](docs/2.5/TX25-guide.pdf)
