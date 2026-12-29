@@ -59,7 +59,9 @@ run_screen() {
   pid=${launch##* }
   root=$(xcrun simctl get_app_container "$device" "$bundle" data)
   if [[ "$marker" != "-" ]]; then
-    for i in {1..110}; do
+    local attempts=110
+    if [[ "$marker" == share-verified ]]; then attempts=155; fi
+    for ((i=0; i<attempts; i++)); do
       if ! kill -0 "$pid" 2>/dev/null; then
         echo "Stopped while waiting for $marker"
         tail -40 "$root/tmp/launch.log" || true

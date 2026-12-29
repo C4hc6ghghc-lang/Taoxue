@@ -134,11 +134,20 @@
                 intake.available.contains(where: { $0.lastPathComponent == source.lastPathComponent }),
                 "Inbox fallback did not discover document")
             importCopy(source)
-            for _ in 0..<250 {
+            // submit() adds the input synchronously. Wait for the queue and
+            // preview to finish before inspecting the receipt, including on
+            // shared runners with slow disk I/O. Fail immediately on rejection.
+            let clock = ContinuousClock()
+            let deadline = clock.now.advanced(by: .seconds(90))
+            while intake.busy {
+                guard clock.now < deadline else {
+                    fatalError("Inbox import timed out: \(intake.activity), progress \(intake.fraction ?? -1)")
+                }
                 try? await Task.sleep(for: .milliseconds(100))
-                if !intake.busy && intake.last != nil { break }
             }
-            guard let item = file(intake.last) else { fatalError("No last item") }
+            guard let item = file(intake.last) else {
+                fatalError("Inbox import completed without a receipt: \(intake.errors), \(intake.notice)")
+            }
             precondition(item.pageCount == 2 && (item.byteCount ?? 0) > 315_200_000 && intake.errors.isEmpty)
             await intake.collect([intake.folder], store: self)
             precondition(library.files.count == 6 && intake.last == item.id)
