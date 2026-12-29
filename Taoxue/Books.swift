@@ -6,7 +6,7 @@ struct BookShelf: View {
     @Environment(\.taoStyle) private var style
     @Environment(\.palette) private var colors
     @State private var making = false
-    let openSettings: () -> Void
+    let openSettings: (() -> Void)?
     @AppStorage("paper.format") private var format = SheetSize.a4
     @AppStorage("paper.pattern") private var pattern = Pattern.grid
     @AppStorage("paper.campus") private var campus = ""
@@ -57,7 +57,7 @@ struct BookShelf: View {
                     }.presentationDetents([.large]).presentationSizingForExam()
                 }.sheet(isPresented: $timer) { TimerPanel() }.toolbar {
                     if style == .classic {
-                        Button("设置", systemImage: "gearshape", action: openSettings)
+                        if let openSettings { Button("设置", systemImage: "gearshape", action: openSettings) }
                         Button("完整备份", systemImage: "externaldrive.badge.plus") { store.export(nil) }
                     }
                 }.sheet(
@@ -652,9 +652,11 @@ extension BookShelf {
                     Button("完整备份", systemImage: "externaldrive.badge.plus") { store.export(nil) }
                 } label: { Image(systemName: "ellipsis").frame(width: 44, height: 44) }
                     .accessibilityLabel("更多")
-                Button(action: openSettings) {
-                    Image(systemName: "gearshape").frame(width: 44, height: 44)
-                }.accessibilityLabel("设置").accessibilityIdentifier("desk.settings")
+                if let openSettings {
+                    Button(action: openSettings) {
+                        Image(systemName: "gearshape").frame(width: 44, height: 44)
+                    }.accessibilityLabel("设置").accessibilityIdentifier("desk.settings")
+                }
             }.buttonStyle(.plain).surfaceFinish(radius: 24, interactive: true)
         }
     }

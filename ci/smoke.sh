@@ -48,9 +48,13 @@ test "$bundle" = "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$old
 run_screen() {
   local marker=$1 output=$2 launch pid root
   shift 2
+  if [[ "$marker" == "-" ]]; then
+    marker=home-ready
+    set -- "$@" -waitForHome
+  fi
   echo "Starting $label $marker $*"
   root=$(xcrun simctl get_app_container "$device" "$bundle" data)
-  rm -f "$root/tmp/launch.log" "$root/tmp/upgrade-check"
+  rm -f "$root/tmp/launch.log" "$root/tmp/upgrade-check" "$root/tmp/$marker"
   launch=$(xcrun simctl launch --stderr="$root/tmp/launch.log" "$device" "$bundle" -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN "$@")
   pid=${launch##* }
   root=$(xcrun simctl get_app_container "$device" "$bundle" data)
@@ -78,7 +82,7 @@ run_screen() {
     test -f "$root/tmp/$marker"
     rm -f "$root/tmp/$marker"
   fi
-  if [[ "$marker" = "-" ]]; then sleep 3; elif [[ "$output" != "-" ]]; then sleep 1; fi
+  if [[ "$marker" = home-ready ]]; then sleep 2; elif [[ "$output" != "-" ]]; then sleep 1; fi
   kill -0 "$pid"
   if [[ "$output" != "-" ]]; then
     xcrun simctl io "$device" screenshot "$out/$label$output.png"
@@ -190,7 +194,8 @@ CHECK
     if ! xcodebuild -project Taoxue.xcodeproj -scheme TaoxueOpening -configuration Release \
       -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$tmp/Taps" \
       -parallel-testing-enabled NO -disableAutomaticPackageResolution test-without-building > "$tmp/taps.log" 2>&1; then
-      tail -90 "$tmp/taps.log"
+      grep -E "Opening path|error:|Test Case" "$tmp/taps.log" || true
+      tail -115 "$tmp/taps.log"
       xcrun simctl spawn "$device" log show --last 70s --style compact --predicate 'process == "Taoxue" AND (messageType == error OR messageType == fault)' 2>/dev/null | tail -16 || true
       ls -t "$HOME"/Library/Logs/DiagnosticReports/Taoxue-*.ips 2>/dev/null | head -1 | while read -r crash; do
         grep -E 'exception|faultingThread|triggered' "$crash" | head -7 | cut -c1-3600

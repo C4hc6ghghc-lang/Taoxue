@@ -32,10 +32,10 @@ final class OpeningTests: XCTestCase {
             tap(entry, title)
             XCTAssertTrue(back.waitForExistence(timeout: 12))
             XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label == '撤销'")).firstMatch.waitForExistence(timeout: 5))
+            XCTAssertFalse(app.buttons["desk.settings"].exists)
+            XCTAssertFalse(app.buttons["settings.all"].exists)
             if title == "首页最近教材" {
                 let writing = app.buttons.matching(NSPredicate(format: "label == '书写工具'")).firstMatch
-                XCTAssertFalse(app.buttons["desk.settings"].exists)
-                XCTAssertFalse(app.buttons["settings.all"].exists)
                 func control(_ label: String, _ id: String) -> XCUIElement {
                     app.descendants(matching: .any).matching(NSPredicate(
                         format: "label == %@ OR identifier == %@", label, id)).firstMatch
@@ -100,11 +100,12 @@ final class OpeningTests: XCTestCase {
 
         let desk = app.buttons["home.0"].firstMatch
         let library = app.buttons["home.1"].firstMatch
+        let wake = app.buttons["home.wake"].firstMatch
+        if wake.exists { tap(wake, "启动后展开导航") }
         XCTAssertTrue(desk.waitForExistence(timeout: 15))
         XCTAssertTrue(library.exists)
         XCTAssertEqual(desk.frame.midX, library.frame.midX, accuracy: 3)
         XCTAssertLessThan(desk.frame.midY, library.frame.midY)
-        let wake = app.buttons["home.wake"].firstMatch
         tap(wake, "五秒收起后唤醒")
         tap(app.buttons["desk.settings"].firstMatch, "书桌设置")
         tap(app.buttons["settings.all"].firstMatch, "全部设置")
@@ -117,6 +118,7 @@ final class OpeningTests: XCTestCase {
         if !desk.exists { tap(wake, "恢复导航") }
         desk.press(forDuration: 0.2, thenDragTo: library)
         XCTAssertTrue(app.buttons["material.organize"].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["desk.settings"].exists)
         tap(app.buttons["material.organize"].firstMatch, "整理")
         XCTAssertTrue(app.buttons["重建预览"].waitForExistence(timeout: 8))
         tap(app.buttons["material.read"].firstMatch, "阅读原件")

@@ -165,6 +165,11 @@ struct Home: View {
                 if args.contains("-checkPicker") { await store.checkPicker() }
                 if args.contains("-checkLibrary") { await store.verifyIntakeAndExport() }
                 if args.contains("-showActions") { store.tab = .library }
+                if args.contains("-waitForHome") {
+                    // Screenshots must wait for storage and the selected tab on slow simulators.
+                    let ready = FileManager.default.temporaryDirectory.appendingPathComponent("home-ready")
+                    try! Data("OK".utf8).write(to: ready)
+                }
             #endif
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) {
@@ -220,7 +225,7 @@ private struct StudyHome: View {
 
     private var pages: some View {
         TabView(selection: $store.tab) {
-            BookShelf(openSettings: reveal).toolbar(tabVisibility, for: .tabBar)
+            BookShelf(openSettings: onDesk ? reveal : nil).toolbar(tabVisibility, for: .tabBar)
                 .tabItem { Label(HomeArea.desk.title, systemImage: HomeArea.desk.symbol) }.tag(HomeArea.desk)
             LibraryView().toolbar(tabVisibility, for: .tabBar)
                 .tabItem { Label(HomeArea.library.title, systemImage: HomeArea.library.symbol) }
@@ -290,9 +295,10 @@ private struct StudyHome: View {
         let simple = style == .simple
         return AnyView(ZStack {
             pages
-                .safeAreaPadding(.leading, simple && vertical ? 78 : 0)
-                .safeAreaPadding(.bottom, simple && !vertical ? 72 : 0)
-                .accessibilityHidden(quick)
+                .padding(.leading, simple && vertical ? 78 : 0)
+                .padding(.bottom, simple && !vertical ? 72 : 0)
+                .allowsHitTesting(!quick && store.writingID == nil)
+                .accessibilityHidden(quick || store.writingID != nil)
             if onDesk && !quick && !full {
                 Color.clear.frame(width: 18).contentShape(Rectangle())
                     .gesture(DragGesture(minimumDistance: 12).onEnded { value in
