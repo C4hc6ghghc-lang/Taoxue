@@ -1,14 +1,23 @@
-# 涛学 · Taoxue
+# 涛学 2.4（35） · Taoxue
 
-当前可下载的版本是 **2.3（31）**。**2.4（32）** 源码新增悬浮栏、可选自动沉浸、常用笔和月白配色。[Mac 本地构建及操作说明](LOCAL.md) · [本地验证](CHECKS.md)。2.4 尚未完成 iOS 编译，请保留已安装的应用。
+**[下载 TX24.ipa（23.0 MB）](https://raw.githubusercontent.com/C4hc6ghghc-lang/Taoxue/TX24/TX24.ipa)**　·　[备用 ZIP](https://raw.githubusercontent.com/C4hc6ghghc-lang/Taoxue/TX24-ZIP/TX24.zip)　·　[书写图解](docs/2.4/TX24-guide.pdf)
 
-iPhone 与 iPad 原生本地应用，支持 iOS / iPadOS 17 及以上。开发时用 Xcode 26 或更新版本打开共享方案 `Taoxue.xcodeproj`。原生液态玻璃需要 iOS 26。
+适用于 iPhone 和 iPad，系统要求 iOS / iPadOS 17 或以上。原生液态玻璃需要系统 26 或以上。安装包未签名。先备份，保留旧版，沿用上次的签名团队和实际应用标识。详见[覆盖安装](#覆盖安装)。
 
-**[打开安装包 TX23.zip](https://github.com/C4hc6ghghc-lang/Taoxue/blob/TX23-ZIP/TX23.zip)**　·　[单独打开 IPA](https://github.com/C4hc6ghghc-lang/Taoxue/blob/TX23/TX23.ipa)
+[查看测试结果](CHECKS.md)　·　[Xcode 构建](https://github.com/C4hc6ghghc-lang/Taoxue/actions/runs/52447419302)　·　[Mac 本地编译](LOCAL.md)　·　[上一版 2.3](https://github.com/C4hc6ghghc-lang/Taoxue/archive/refs/heads/TX23.zip)
 
-打开文件页后，找下载箭头或「Download raw file」。若看不到下载按钮，或跳到 Safari 显示 404，请在 Safari 登录能看到此仓库的 GitHub 账号，在同一浏览器里[打开仓库](https://github.com/C4hc6ghghc-lang/Taoxue)，再点[备用 ZIP 下载](https://github.com/C4hc6ghghc-lang/Taoxue/archive/refs/heads/TX23.zip)。
+## 2.4 悬浮工具栏与沉浸书写
 
-[查看实测截图和验证范围](CHECKS.md)　·　[Xcode 构建](https://github.com/C4hc6ghghc-lang/Taoxue/actions/runs/52294184306)　·　[旧版 2.2](https://github.com/C4hc6ghghc-lang/Taoxue/archive/refs/heads/TX22.zip)
+在简约模式点「工具 → 悬浮」，按住工具栏左端的六个点移动，轻点六个点固定回顶部。默认保留顶部栏。点向上箭头进入沉浸，点向下箭头展开。
+
+| 想做的事 | 操作 |
+| --- | --- |
+| 连续写字后自动收起 | 在「书桌 → 外观」打开「自动进入沉浸」。连续写四笔、停笔约 1.25 秒后自动进入。手动展开后暂停自动收起 15 秒。 |
+| 换一支常用笔 | 点工具栏上的笔位。长按可保存当前笔型、颜色和粗细。固定栏和窄窗口先点「笔色」。 |
+| 改成暖白底和灰蓝图标 | 在「书桌 → 外观」选择「月白」，保留原来的纸张和笔迹颜色。 |
+| 调整教材与草稿占比 | 拖中间分隔线，空间允许时可吸附到三七分、对半或七三分。拖另一栏阅读时不切换撤销目标。 |
+
+[悬浮书写](docs/2.4/iPad-workspace-floating.png)　·　[沉浸书写](docs/2.4/iPad-workspace-immersive.png)　·　[三支常用笔](docs/2.4/iPad-workspace-ink.png)　·　[iPhone](docs/2.4/iPhone-17-workspace-floating.png)
 
 [2.1 书写图解（PDF，导航以新版截图为准）](docs/2.1/TX21-guide.pdf)　·　调速、试拖、续写、找题、分栏、调笔、接纸和按页导出
 
@@ -18,7 +27,7 @@ iPhone 与 iPad 原生本地应用，支持 iOS / iPadOS 17 及以上。开发�
 
 ## 2.3 写题与分栏
 
-[一页看懂新版工具栏（PDF）](docs/2.3/TX23-guide.pdf)　·　[书写时](docs/2.3/iPad-workspace-paired.png)　·　[精简后](docs/2.3/iPad-workspace-quiet.png)
+[2.3 工具栏图解（PDF）](docs/2.3/TX23-guide.pdf)　·　[书写时](docs/2.3/iPad-workspace-paired.png)　·　[精简后](docs/2.3/iPad-workspace-quiet.png)
 
 简约布局按翻页、书写、工作区分组，每组共用一块可交互的系统玻璃。工具栏上的细箭头能收起次要功能。展开时，顶栏的「工具」和「分栏」各自就地显示选项。
 
@@ -36,11 +45,11 @@ iPhone 与 iPad 原生本地应用，支持 iOS / iPadOS 17 及以上。开发�
 ## 覆盖安装
 
 1. **保留旧版涛学。** 先在书桌点「完整备份」，选涛学文件夹以外的位置保存。正常覆盖安装后直接打开原笔记即可。
-2. 如果下载的是 ZIP，在「文件」里点一下解压，找到 **TX23.ipa**，约 23.0 MB。直接下载的 IPA 无需解压。
-3. 在闪签里导入 **TX23.ipa**。沿用上次的签名团队、描述文件配置和实际应用标识，关闭多开。原包标识仍为 <code>com.taoxue.study</code>。如果要求先删除旧版，或出现第二个应用图标，先停下核对签名设置。
-4. 打开「书桌 → 外观 → 关于涛学」，核对 **2.3（31）**，再点「接着写」查看笔记。
+2. 如果下载的是 ZIP，在「文件」里点一下解压，找到 **TX24.ipa**，约 23.0 MB。直接下载的 IPA 无需解压。
+3. 在闪签里导入 **TX24.ipa**。沿用上次的签名团队、描述文件配置和实际应用标识，关闭多开。原包标识仍为 <code>com.taoxue.study</code>。如果要求先删除旧版，或出现第二个应用图标，先停下核对签名设置。
+4. 打开「书桌 → 外观 → 关于涛学」，核对 **2.4（35）**，再点「接着写」查看笔记。
 
-下载页出现 503 时稍后重试。出现登录页时请先在 Safari 登录 GitHub。闪签提示 ZIP 格式错误时，先在「文件」中解开外层 ZIP，核对解压后的 IPA 大小。保留 IPA 的扩展名，勿再次解压。
+下载页出现 503 时稍后重试。若下载到网页，回到页首使用备用 ZIP。闪签提示 ZIP 格式错误时，先在「文件」中解开外层 ZIP，核对解压后的 IPA 大小。保留 IPA 的扩展名，勿再次解压。
 
 ## 大纸快速移动
 
@@ -186,16 +195,16 @@ iPhone 与 iPad 原生本地应用，支持 iOS / iPadOS 17 及以上。开发�
 ## 无需自己的 Mac
 
 1. 打开 [涛学构建页面](https://github.com/C4hc6ghghc-lang/Taoxue/actions/workflows/ios.yml)，确认使用默认分支。
-2. 构建模式 `unsigned` 不读取签名材料，`signed` 要求完整配置，`auto` 在三项签名 Secret 齐全时使用签名构建，否则生成未签名包。证书无效或不匹配会导致签名失败。
+2. 公开仓库只选 `unsigned`，不会读取签名材料。仅限私有仓库的 `signed` 要求完整配置，`auto` 在三项签名 Secret 齐全时使用签名构建，否则生成未签名包。证书无效或不匹配会导致签名失败。
 3. 在个人或组织的 **Billing and licensing** 核对 Actions 余量并设置超额停止使用。私有仓库的标准 macOS Runner 也会消耗额度。工作流不会查询账户账单或承诺零费用。
-4. 在仓库的 Actions → **Taoxue iOS IPA** → Run workflow 选择默认分支和 `unsigned`，首次先检验编译。工作流只允许私有仓库默认分支，使用标准 `macos-15`，自动选择预装的较新正式版 Xcode。一个任务最长 20 分钟，推送和 PR 不自动触发。可选的 smoke 启动测试会额外编译模拟器版本并上传两台设备的截图，默认关闭以节省额度。
+4. 在仓库的 Actions → **Taoxue iOS IPA** → Run workflow 选择默认分支和 `unsigned`，首次先检验编译。工作流只允许默认分支手动运行。公开时仅能构建未签名包。使用标准 `macos-15` 或勾选备用 `macos-15-intel`，自动选择预装的较新正式版 Xcode。一个任务最长 20 分钟，推送和 PR 不自动触发。可选的 smoke 启动测试会额外编译模拟器版本并上传两台设备的截图，默认关闭以节省额度。
 5. 运行成功后，在该次运行页面的 Artifacts 中下载压缩包并解压。产物保存 3 天。未签名产物 `Taoxue-unsigned.ipa` 是 arm64 真机程序包，**不能直接安装**。出现红色失败时，先查第一个 Xcode `error:` 或签名报错，修正后再运行以节省额度。
 
 ### 已有 IPA 的兼容打包
 
-现有 GitHub 构建已成功时，可以直接下载原始产物，在工程根目录运行 `python3 ci/repack.py 原始路径/Taoxue-unsigned.ipa 输出目录/TX23.ipa`。脚本保留应用内容、权限和标识，生成短文件名 IPA 和只含该文件的 ZIP。它不会调用 Xcode 或签名，也不会覆盖已有输出。普通安装用户直接使用页首下载即可。
+现有 GitHub 构建已成功时，可以直接下载原始产物，在工程根目录运行 `python3 ci/repack.py 原始路径/Taoxue-unsigned.ipa 输出目录/TX24.ipa`。脚本保留应用内容、权限和标识，生成短文件名 IPA 和只含该文件的 ZIP。它不会调用 Xcode 或签名，也不会覆盖已有输出。普通安装用户直接使用页首下载即可。
 
-## 构建可安装版本
+## 私有仓库的签名构建
 
 此流程使用 Development 或 Ad Hoc 描述文件，适用于描述文件中已登记的测试设备。要在 iPhone 和 iPad 上都安装，请确保两台设备均已登记。签名依赖可用的 Apple 开发者签名身份、证书对应的私钥及有效描述文件。GitHub Runner 不会替用户注册设备、签发证书或提供 Apple 会员资格。
 
