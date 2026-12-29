@@ -1,10 +1,19 @@
-# 涛学 2.4（35） · Taoxue
+# 涛学 2.5（37） · Taoxue
 
-**[下载 TX24.ipa（23.0 MB）](https://raw.githubusercontent.com/C4hc6ghghc-lang/Taoxue/TX24/TX24.ipa)**　·　[备用 ZIP](https://raw.githubusercontent.com/C4hc6ghghc-lang/Taoxue/TX24-ZIP/TX24.zip)　·　[书写图解](docs/2.4/TX24-guide.pdf)
+**[下载 TX25.ipa（23.1 MB）](https://raw.githubusercontent.com/C4hc6ghghc-lang/Taoxue/TX25/TX25.ipa)**　·　[备用 ZIP](https://raw.githubusercontent.com/C4hc6ghghc-lang/Taoxue/TX25-ZIP/TX25.zip)　·　[书写图解](docs/2.5/TX25-guide.pdf)
 
 适用于 iPhone 和 iPad，系统要求 iOS / iPadOS 17 或以上。原生液态玻璃需要系统 26 或以上。安装包未签名。先备份，保留旧版，沿用上次的签名团队和实际应用标识。详见[覆盖安装](#覆盖安装)。
 
-[查看测试结果](CHECKS.md)　·　[Xcode 构建](https://github.com/C4hc6ghghc-lang/Taoxue/actions/runs/52447419302)　·　[Mac 本地编译](LOCAL.md)　·　[上一版 2.3](https://github.com/C4hc6ghghc-lang/Taoxue/archive/refs/heads/TX23.zip)
+[查看测试结果](CHECKS.md)　·　[Xcode 构建](https://github.com/C4hc6ghghc-lang/Taoxue/actions/runs/52474753368)　·　[Mac 本地编译](LOCAL.md)　·　[上一版 2.4](https://github.com/C4hc6ghghc-lang/Taoxue/archive/refs/heads/TX24.zip)
+
+## 2.5 接纸与草稿近写
+
+- **这页要留笔记**　点「本页笔记」，新笔记默认在右侧贴半张纸。可以换到左边、加宽或收起。原有纯文字笔记仍然打开文字编辑器。
+- **整本书共用草稿**　点「分栏 → 资料在左」，草稿自动靠住教材。中间只留一个短手柄，拖它可以改比例。缩小草稿时，空白留到外侧。
+- **草稿上的字太小**　在简约布局的草稿标题栏点放大镜。在宽屏沉浸模式也可点「近写」。接着上次落笔的位置写，教材放大倍数保持不变。再点恢复纸宽。
+- **清透玻璃**　在「书桌 → 外观」打开「液态玻璃」。系统 26 及以上使用苹果的清透样式。应用尊重系统的降低透明度设置。
+
+[右接半张](docs/2.5/iPad-workspace-half.png)　·　[左接整张](docs/2.5/iPad-workspace-left.png)　·　[并排](docs/2.5/iPad-workspace-paired.png)　·　[近写](docs/2.5/iPad-workspace-near.png)　·　[沉浸](docs/2.5/iPad-workspace-immersive.png)
 
 ## 2.4 悬浮工具栏与沉浸书写
 
@@ -34,7 +43,7 @@
 | 想做的事 | 操作 |
 | --- | --- |
 | 从书桌切到资料库 | 点左侧图标，或沿着竖栏滑到「资料库」再松手。窄窗口沿底栏横滑。 |
-| 看题时多留一些纸面 | 点「分栏」直接选资料和草稿的位置。宽屏横向排列，拖动中线调比例。缩小的草稿默认靠中线，仍能手动平移。 |
+| 看题时多留一些纸面 | 点「分栏」直接选资料和草稿的位置。宽屏横向排列，拖动中线调比例。缩小后松手，草稿自动靠向中线。 |
 | 插图和打字 | 点「工具」，选「图片」或「文字」。宽屏上常用工具排成一行，点「更多」展开全部。书写时从「功能 → 页面 → 资料库」打开资料。 |
 | 保留本页笔记 | 点「收纸」暂时隐藏，或点「完成」只收起按钮。 |
 | 永久删除本页笔记 | 点「本页笔记 → 删除」，核对页码再确认。文字和手写一起删除，教材批注与独立草稿保留。 |
@@ -45,9 +54,9 @@
 ## 覆盖安装
 
 1. **保留旧版涛学。** 先在书桌点「完整备份」，选涛学文件夹以外的位置保存。正常覆盖安装后直接打开原笔记即可。
-2. 如果下载的是 ZIP，在「文件」里点一下解压，找到 **TX24.ipa**，约 23.0 MB。直接下载的 IPA 无需解压。
-3. 在闪签里导入 **TX24.ipa**。沿用上次的签名团队、描述文件配置和实际应用标识，关闭多开。原包标识仍为 <code>com.taoxue.study</code>。如果要求先删除旧版，或出现第二个应用图标，先停下核对签名设置。
-4. 打开「书桌 → 外观 → 关于涛学」，核对 **2.4（35）**，再点「接着写」查看笔记。
+2. 如果下载的是 ZIP，在「文件」里点一下解压，找到 **TX25.ipa**，约 23.1 MB。直接下载的 IPA 无需解压。
+3. 在闪签里导入 **TX25.ipa**。沿用上次的签名团队、描述文件配置和实际应用标识，关闭多开。原包标识仍为 <code>com.taoxue.study</code>。如果要求先删除旧版，或出现第二个应用图标，先停下核对签名设置。
+4. 打开「书桌 → 外观 → 关于涛学」，核对 **2.5（37）**，再点「接着写」查看笔记。
 
 下载页出现 503 时稍后重试。若下载到网页，回到页首使用备用 ZIP。闪签提示 ZIP 格式错误时，先在「文件」中解开外层 ZIP，核对解压后的 IPA 大小。保留 IPA 的扩展名，勿再次解压。
 
@@ -202,7 +211,7 @@
 
 ### 已有 IPA 的兼容打包
 
-现有 GitHub 构建已成功时，可以直接下载原始产物，在工程根目录运行 `python3 ci/repack.py 原始路径/Taoxue-unsigned.ipa 输出目录/TX24.ipa`。脚本保留应用内容、权限和标识，生成短文件名 IPA 和只含该文件的 ZIP。它不会调用 Xcode 或签名，也不会覆盖已有输出。普通安装用户直接使用页首下载即可。
+现有 GitHub 构建已成功时，可以直接下载原始产物，在工程根目录运行 `python3 ci/repack.py 原始路径/Taoxue-unsigned.ipa 输出目录/TX25.ipa`。脚本保留应用内容、权限和标识，生成短文件名 IPA 和只含该文件的 ZIP。它不会调用 Xcode 或签名，也不会覆盖已有输出。普通安装用户直接使用页首下载即可。
 
 ## 私有仓库的签名构建
 

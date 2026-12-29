@@ -1,3 +1,20 @@
+# 涛学 2.5（37）验证
+
+[运行记录](https://github.com/C4hc6ghghc-lang/Taoxue/actions/runs/52474753368) · [构建代码](https://github.com/C4hc6ghghc-lang/Taoxue/commit/034baab5e556c066018e1b9fe2f779a2f904face) · [图解](docs/2.5/TX25-guide.pdf)
+
+- iPad 和 iPhone 模拟器从 2.4（35）原位升级，检查 PDF、图钉、最近书写位置、PencilKit 笔迹和已收起的本页笔记。
+- 接纸验证采用实际画布坐标，检查右半张、左整张与右双张的相邻纸边。iPad 上还检查草稿缩小、松手、交换两边、近写再还原，验证近写时资料缩放不变。
+- [缩小草稿](docs/2.5/iPad-workspace-edge.png) · [双张接纸](docs/2.5/iPad-workspace-double.png) · [三栏](docs/2.5/iPad-workspace-triple.png) · [iPhone](docs/2.5/iPhone-17-workspace-floating.png)
+- 另用 2.4 源码保存 1,216 页测试书，2.5 读取、保存并重开后，第 156 页、关联草稿和三份模拟笔迹数据一致。
+- 本地核心检查 236 项，另有笔迹存取压力和回放检查，模拟器输出另做 11 项 PDF 和版面检查。
+- 真机目标编译通过，应用标识仍为 `com.taoxue.study`，与 2.4 相比 Info.plist 仅版本号和构建号改变。未签名，未在实体设备测试闪签、笔感、玻璃动态效果或耗电。
+- 已复核归档、CRC 和文件内容，备用 ZIP 中只有相同的 IPA。
+
+| 文件 | 字节数 | SHA-256 |
+| --- | ---: | --- |
+| TX25.ipa | 23053595 | `9245db98b848d2d0c85eba9048af05ac6deab2cf3c6cb7610989cb9148be5eac` |
+| TX25.zip | 11057636 | `99bccfa60c11fb38a84a4527bd0795e512639f32c5b3091bd2995924511ac2a1` |
+
 # 涛学 2.4（35）验证
 
 [下载与使用](README.md) · [运行记录](https://github.com/C4hc6ghghc-lang/Taoxue/actions/runs/52447419302) · [构建代码](https://github.com/C4hc6ghghc-lang/Taoxue/commit/a74297a0587005fdea1333737ad144a3ec71dc26) · [书写图解](docs/2.4/TX24-guide.pdf)
