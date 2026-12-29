@@ -141,8 +141,8 @@ struct DeskDivider: View {
     var body: some View {
         let upright = !geometry.stacked
         ZStack {
-            colors.page
-            Capsule().fill(adjusting ? colors.keyInk : colors.ink.opacity(0.28))
+            if upright { Color.clear } else { colors.page }
+            Capsule().fill(adjusting ? colors.keyInk : colors.ink.opacity(0.32))
                 .frame(width: upright ? 4 : 46, height: upright ? 46 : 4)
         }.contentShape(Rectangle())
             .overlay {
@@ -197,6 +197,14 @@ extension Editor {
     var activeLeaf: Leaf {
         let target = activeBook.wrappedValue
         return target.pages[target.current]
+    }
+    func writeCloser(_ slot: DeskSlot) {
+        guard slot != .main, desk.visible(slot, wide: allowsTwo),
+              let flow = linkFor(slot).board?.flow else { return }
+        tray.close()
+        activate(slot)
+        if !tools.mode.canWrite { choose(lastWriter) }
+        flow.zoomForWriting(nearInk: true)
     }
     func isolate(_ slot: DeskSlot) {
         guard desk.open, desk.visible(slot, wide: allowsTwo) else { return }

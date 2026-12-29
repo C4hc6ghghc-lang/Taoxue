@@ -27,7 +27,6 @@ extension Editor {
             }
             .buttonStyle(.plain)
             .padding(.horizontal, width < 380 ? 3 : 8).padding(.vertical, quietWriting ? 0 : 5)
-            .background(colors.page)
             .accessibilityIdentifier("editor.simple")
         )
     }
@@ -133,6 +132,11 @@ extension Editor {
         }.accessibilityLabel("进入沉浸").accessibilityIdentifier("writing.immerse")
             .accessibilityHint("只保留书写、移动和撤销等常用按钮")
     }
+    private var draftZoomKey: some View {
+        action("近写", "plus.magnifyingglass") {
+            writeCloser(active == .main ? desk.primary : active)
+        }.accessibilityLabel("放大草稿书写，再点适应纸宽")
+    }
     private func compactTools(_ width: CGFloat) -> some View {
         HStack(spacing: 0) {
             exitImmersion
@@ -146,6 +150,7 @@ extension Editor {
             tool(.eraser)
             tool(.move, short: true)
             Spacer(minLength: 0)
+            if width >= 700 && desk.open && solo == nil { draftZoomKey }
             if width >= 520 { noteButton(width) }
             if solo != nil {
                 action("还原", "arrow.down.right.and.arrow.up.left") { solo = nil }
@@ -559,7 +564,7 @@ extension Editor {
                         }.buttonStyle(NoteChoice(selected: joined.width == size))
                             .accessibilityLabel(size.title + "，" + size.measure)
                     }
-                }.padding(3)
+                }.writingCluster()
                 HStack(spacing: 2) {
                     action("文字", "text.alignleft", marked: leaf.memo?.text.isEmpty == false) {
                         openDock(text: true)
@@ -575,7 +580,7 @@ extension Editor {
                     deleteCurrentNote()
                     action("完成", "checkmark", selected: true) { marginControls = nil }
                         .accessibilityHint("保留接纸，隐藏设置")
-                }.padding(3).buttonStyle(.plain)
+                }.buttonStyle(.plain).writingCluster()
             }.padding(.horizontal, 6).padding(.bottom, 4).frame(maxWidth: .infinity)
                 .background(colors.page)
                 .accessibilityIdentifier("memo.margin.controls")
@@ -707,7 +712,8 @@ extension Editor {
 
     @inline(never)
     func floatingTools(in size: CGSize) -> AnyView {
-        let layout = FloatingLayout(size: size, header: desk.open && !quietWriting)
+        let layout = FloatingLayout(size: size, header: desk.open && !quietWriting,
+                                    includeDraft: quietWriting && desk.open && solo == nil)
         return AnyView(FloatingInstruments(layout: layout, pin: {
             tray.close()
             floating = false
@@ -724,6 +730,7 @@ extension Editor {
             tool(.eraser)
             tool(.move, short: true)
             if layout.marker { tool(.highlight) }
+            if layout.draftZoom { draftZoomKey }
             if quietWriting { exitImmersion } else { writingButton(marker: layout.marker) }
         })
     }

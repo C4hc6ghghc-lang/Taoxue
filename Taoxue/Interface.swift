@@ -116,7 +116,7 @@ struct PaperWindow: Equatable {
             x: cell.minX * zoom, y: cell.minY * zoom, width: cell.width * zoom, height: cell.height * zoom)
         let visible = sheet.intersection(viewport.insetBy(dx: -20, dy: -20))
         guard !visible.isEmpty else { return nil }
-        let scale = (cell.width - 6) * zoom / paper.width
+        let scale = cell.width * zoom / paper.width
         if let previous, previous.cell == sheet, previous.scale == scale, previous.frame.contains(visible),
             previous.frame.width <= viewport.width + 340, previous.frame.height <= viewport.height + 340
         {
@@ -132,7 +132,7 @@ struct PaperWindow: Equatable {
         self.frame = CGRect(origin: start, size: size)
         self.scale = scale
         self.offset = CGPoint(
-            x: start.x - aligned(sheet.minX + 3 * zoom), y: start.y - aligned(sheet.minY + 3 * zoom))
+            x: start.x - aligned(sheet.minX), y: start.y - aligned(sheet.minY + 3 * zoom))
     }
 }
 
@@ -346,10 +346,12 @@ struct RailTrack {
 struct FloatingLayout {
     let size: CGSize
     let header: Bool
+    var includeDraft = false
+    var draftZoom: Bool { includeDraft && size.width >= 640 }
     var redo: Bool { size.width >= 372 }
     var marker: Bool { size.width >= 416 }
     var presets: Bool { size.width >= 574 }
-    var extent: CGFloat { CGFloat(7 + (redo ? 1 : 0) + (marker ? 1 : 0)) * 44 + 6 + (presets ? 150 : 0) }
+    var extent: CGFloat { CGFloat(7 + (redo ? 1 : 0) + (marker ? 1 : 0)) * 44 + 6 + (presets ? 150 : 0) + (draftZoom ? 44 : 0) }
     var canFloat: Bool { size.width >= 320 && size.height >= (header ? 116 : 72) }
     private var xInset: CGFloat { min(14, max(0, (size.width - extent) / 2)) }
     private var yInset: CGFloat { header ? 50 : 10 }

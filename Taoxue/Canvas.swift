@@ -350,6 +350,22 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
     var edit: ((Element) -> Void)?
     private var start = CGPoint.zero
     private var previousSize = CGSize.zero, pageSize = CGSize.zero
+    var bindingEdge: BindingEdge = .free {
+        didSet {
+            if oldValue != bindingEdge && flow == nil && !bounds.isEmpty {
+                align()
+                settleEdge()
+            }
+        }
+    }
+    private func settleEdge() {
+        guard flow == nil, bindingEdge != .free, !layingOut, pageSize.width > 0 else { return }
+        let fit = bounds.width / pageSize.width
+        if bindingEdge == .both && ink.zoomScale < fit { ink.zoomScale = fit }
+        let x = bindingEdge.restingX(viewport: bounds.width, paper: pageSize.width * ink.zoomScale,
+                                     proposed: ink.contentOffset.x)
+        if abs(ink.contentOffset.x - x) > 0.01 { ink.contentOffset.x = x }
+    }
     var initialNoteBounds: CGRect?
     private lazy var drag = UIPanGestureRecognizer(target: self, action: #selector(pan(_:)))
     private lazy var tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
@@ -397,7 +413,7 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
         }
         guard pageSize.width > 0 else { return }
         let center = centerOnPage
-        let fit = (bounds.width - 6) / pageSize.width
+        let fit = bounds.width / pageSize.width
         let goal = min(ink.maximumZoomScale, max(1, fit * 1.75))
         if ink.zoomScale >= goal * 0.96 {
             fitPaper()
@@ -601,7 +617,7 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
         let oldCenter = CGPoint(
             x: (previousOffset.x + previousSize.width / 2) / previousZoom,
             y: (previousOffset.y + previousSize.height / 2) / previousZoom)
-        let oldFit = max(0.05, (previousSize.width - 6) / pageSize.width)
+        let oldFit = max(0.05, previousSize.width / pageSize.width)
         let relativeZoom = previousZoom / oldFit
         let fitted = first || abs(relativeZoom - 1) < 0.01
         let ratio = fitted ? 1 : relativeZoom
@@ -616,7 +632,7 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
         backdrop.bounds = CGRect(origin: .zero, size: pageSize)
         backdrop.layer.shadowPath = UIBezierPath(rect: backdrop.bounds).cgPath
 
-        let fit = max(0.05, (bounds.width - 6) / pageSize.width)
+        let fit = max(0.05, bounds.width / pageSize.width)
         ink.minimumZoomScale = min(fit, bounds.height / pageSize.height) * 0.6
         ink.zoomScale = min(8, max(ink.minimumZoomScale, fit * ratio))
         layingOut = false
@@ -634,13 +650,14 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
             }
         }
         ink.contentOffset = offset
+        settleEdge()
         sync()
     }
     func align() {
         guard !layingOut else { return }
         let paperWidth = pageSize.width * ink.zoomScale
         let paperHeight = pageSize.height * ink.zoomScale
-        let dx = max(bounds.width * 0.36, (bounds.width - paperWidth) / 2)
+        let dx = bindingEdge.room(viewport: bounds.width, paper: paperWidth, margin: bounds.width * 0.36)
         let dy = max(bounds.height * 0.33, (bounds.height - paperHeight) / 2)
         let inset = UIEdgeInsets(
             top: dy, left: dx, bottom: max(dy, bounds.height - paperHeight - 3), right: dx)
@@ -680,6 +697,7 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
             padding: tilePadding)
     }
     func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
+        settleEdge()
         updateResolution()
     }
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
@@ -698,6 +716,10 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
         align()
         sync()
     }
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        if !decelerate { settleEdge() }
+    }
+    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { settleEdge() }
     func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
         activatePage?()
         cleanupTask?.cancel()
@@ -888,6 +910,7 @@ final class PageStack: UIView {
         host.link.trackPet = host.trackPet
         board.activatePage = host.activated
         board.strokeContact = host.strokeContact
+        board.bindingEdge = host.edge
         board.saved = host.saved
         board.update = host.update
         board.open = host.open
@@ -938,6 +961,7 @@ struct CanvasHost: UIViewRepresentable {
     var activated: (() -> Void)? = nil
     var strokeContact: ((Bool) -> Void)? = nil
     var pending: PKDrawing? = nil
+    var edge: BindingEdge = .free
     var revealNote = false
     func makeUIView(context: Context) -> PageStack { PageStack(frame: .zero) }
     func updateUIView(_ stack: PageStack, context: Context) { stack.show(self) }

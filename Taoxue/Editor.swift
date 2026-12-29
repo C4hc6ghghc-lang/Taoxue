@@ -180,8 +180,7 @@ struct Editor: View {
         AnyView(sourcePanels)
             .overlay {
                 if preparing {
-                    ProgressView("正在整理页面…").padding().background(
-                        .regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+                    ProgressView("正在整理页面…").padding().surfaceFinish(radius: 16)
                 }
             }
             .disabled(preparing)
@@ -257,7 +256,7 @@ struct Editor: View {
             let full = memo != nil && noteSpace.full
             VStack(spacing: 0) {
                 editorBar(width: box.size.width, height: box.size.height)
-                    .frame(height: full ? 0 : nil).clipped().opacity(full ? 0 : 1)
+                    .frame(height: full ? 0 : nil).opacity(full ? 0 : 1)
                     .allowsHitTesting(!full).accessibilityHidden(full)
                 SaveWarning(feedback: store.saveFeedback) { store.flush() }
                 if !full { Divider() }
@@ -438,8 +437,6 @@ struct Editor: View {
             foldMargin()
         } else if !attached && onlyText(leaf.memo) {
             openDock(text: true)
-        } else if style == .classic && !attached {
-            openDock()
         } else {
             joinMargin()
         }
@@ -504,10 +501,8 @@ struct Editor: View {
             book.current = n
             if onlyText(leaf.memo) && !attached {
                 openDock(text: true)
-            } else if leaf.memo?.join != nil && style == .simple {
-                joinMargin()
             } else {
-                openDock()
+                joinMargin()
             }
         } else {
             openText = onlyText(store.memo(at: address))

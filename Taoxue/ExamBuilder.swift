@@ -99,7 +99,7 @@ struct ExamBuilder: View {
                                 Button("上一面") { selected = i - 1 }.disabled(i == 0)
                                 Slider(value: $magnification, in: 0.35...1.8).accessibilityLabel("放大预览")
                                 Button("下一面") { selected = i + 1 }.disabled(i + 1 >= b.pages.count)
-                            }.padding().background(.regularMaterial)
+                            }.padding().surfaceFinish()
                         }
                 }
             }

@@ -181,7 +181,7 @@ struct Companion: View {
                                 Text(store.bubble).font(.caption.bold()).fixedSize(
                                     horizontal: false, vertical: true
                                 )
-                                .padding(8).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+                                .padding(8).surfaceFinish(radius: 14)
                                 .offset(y: -18).allowsHitTesting(false)
                             }
                         }

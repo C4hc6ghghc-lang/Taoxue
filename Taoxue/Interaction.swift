@@ -71,7 +71,7 @@ extension PageDestination {
 
 // A compact height index. Only views intersecting the viewport are instantiated.
 struct PageStrip {
-    let width: CGFloat = 800
+    let width = PageSpread.width
     private(set) var tops: [CGFloat] = [0]
     init(_ pages: [Leaf]) {
         tops.reserveCapacity(pages.count + 1)

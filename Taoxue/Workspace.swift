@@ -144,7 +144,7 @@ struct DeskGeometry {
     let stacked: Bool
     var double: Bool { layout.both && wide }
     var axis: CGFloat { stacked ? size.height : size.width }
-    var gap: CGFloat { min(22, axis / 12) }
+    var gap: CGFloat { stacked ? min(22, axis / 12) : 0 }
     var space: CGFloat { max(0, axis - (layout.open ? (double ? gap * 2 : gap) : 0)) }
     init(size: CGSize, layout: Workspace, tablet: Bool, keepNarrowStack: Bool = false) {
         self.size = size
@@ -170,17 +170,29 @@ struct DeskGeometry {
             : CGRect(x: start, y: 0, width: max(0, length), height: size.height)
     }
     func frame(_ slot: DeskSlot) -> CGRect {
+        // All three panes share the same two cut coordinates, including at odd widths.
         let left = space * fraction(layout.left)
-        let right = space * fraction(layout.right)
+        let right = axis - space * fraction(layout.right)
         if slot == layout.left { return rect(0, left) }
-        if slot == layout.right { return rect(axis - right, right) }
-        return rect(left > 0 ? left + gap : 0, space - left - right)
+        if slot == layout.right { return rect(right, axis - right) }
+        let start = left > 0 ? left + gap : 0
+        return rect(start, (right < axis ? right - gap : axis) - start)
     }
     func bindingEdge(_ slot: DeskSlot) -> BindingEdge {
-        guard !stacked, slot != .main, layout.visible(slot, wide: wide) else { return .free }
+        guard !stacked, layout.open, layout.visible(slot, wide: wide) else { return .free }
+        if slot == .main {
+            if double { return .both }
+            return layout.visible(layout.left, wide: wide) ? .left : .right
+        }
         return slot == layout.left ? .right : .left
     }
     func separator(_ slot: DeskSlot) -> CGRect {
+        let cut = slot == layout.left ? frame(slot).maxX : frame(slot).minX
+        // Only the short handle captures input. The rest of the seam is writable.
+        if !stacked {
+            return CGRect(x: cut - 22, y: max(0, (size.height - 74) / 2),
+                          width: 44, height: min(74, size.height))
+        }
         let value = space * fraction(slot)
         return rect(slot == layout.left ? value : axis - value - gap, gap)
     }
@@ -225,12 +237,12 @@ struct DividerPreview: Equatable {
 // Align the page in display coordinates. PencilKit and the page index keep
 // exactly the same coordinates in every pane.
 enum BindingEdge {
-    case free, left, right
+    case free, left, right, both
 
     func restingX(viewport: CGFloat, paper: CGFloat, proposed: CGFloat) -> CGFloat {
         guard self != .free else { return proposed }
         let excess = paper - viewport
-        if excess <= 0 { return self == .left ? 0 : excess }
+        if excess <= 0 { return self == .right ? excess : 0 }
         return min(excess, max(0, proposed))
     }
 
@@ -306,23 +318,22 @@ struct NoteJoin: Codable, Equatable {
     }
 }
 
-// One row, one zoom scale, two independent ink histories. Each cell includes
-// three points of padding per edge, just like a normal page in PaperWindow.
+// One row, one zoom scale, two independent ink histories. Neither cell has
+// horizontal padding. The two frames share an exact cut, leaving only
+// vertical room for the boundary between successive pages.
 struct PageSpread {
+    static let width: CGFloat = 800
     let original: CGRect
     let margin: CGRect?
     init(_ page: Leaf, top: CGFloat) {
         let join = page.memo?.visibleJoin
-        let available: CGFloat = join == nil ? 794 : 788
-        let body = available / (1 + (join?.width.factor ?? 0))
+        let body = Self.width / (1 + (join?.width.factor ?? 0))
         let height = body * CGFloat(page.paper.height / page.paper.width) + 6
-        let left = join?.left == true
-        original = CGRect(x: left ? 800 - body - 6 : 0, y: top, width: body + 6, height: height)
-        if join != nil {
-            margin = CGRect(x: left ? 0 : body + 6, y: top, width: 794 - body, height: height)
-        } else {
-            margin = nil
-        }
+        let cut = join?.left == true ? Self.width - body : body
+        let left = CGRect(x: 0, y: top, width: cut, height: height)
+        let right = CGRect(x: cut, y: top, width: Self.width - cut, height: height)
+        original = join?.left == true ? right : left
+        margin = join == nil ? nil : (join?.left == true ? left : right)
     }
 }
 

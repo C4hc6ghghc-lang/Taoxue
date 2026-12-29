@@ -215,6 +215,7 @@ struct PagePeek: View {
 struct PageRail: View {
     let index: Int
     let count: Int
+    var leading = false
     var preview: ((Int) -> PageHint?)? = nil
     var go: (Int) -> Void
     @Environment(\.palette) private var colors
@@ -228,25 +229,27 @@ struct PageRail: View {
                 let top = cursor.fraction * travel
                 let roomy = area.size.height > 235 && area.size.width > 220
                 let half: CGFloat = roomy ? 90 : 24
-                ZStack(alignment: .topTrailing) {
-                    Capsule().fill(colors.icon.opacity(0.12)).frame(width: 2).padding(.trailing, 11)
+                let peekInset: CGFloat = roomy ? 109 : 86
+                let peekX = leading ? min(area.size.width - 62, peekInset) : max(62, area.size.width - peekInset)
+                ZStack(alignment: leading ? .topLeading : .topTrailing) {
+                    Capsule().fill(colors.icon.opacity(0.12)).frame(width: 2).padding(leading ? .leading : .trailing, 11)
                         .allowsHitTesting(false)
                     if drag != nil {
                         PagePeek(index: cursor.index, count: count, hint: preview?(cursor.index),
                                  showPicture: roomy, fine: cursor.fine)
                             .fixedSize()
-                            .position(x: max(62,area.size.width - (roomy ? 109 : 86)),
+                            .position(x: peekX,
                                       y: max(half,min(area.size.height - half,top + height/2)))
                     }
                     Image(systemName: "line.3.horizontal").font(.system(size: 10, weight: .bold))
                         .foregroundStyle(drag == nil ? colors.ink : colors.contrast)
                         .frame(width: drag == nil ? 22 : 28, height: height - 4)
                         .surfaceFinish(radius: 14, selected: drag != nil)
-                        .frame(width: 42, height: height, alignment: .trailing)
+                        .frame(width: 42, height: height, alignment: leading ? .leading : .trailing)
                         .overlay {
                             RailTouch { shift, ended in
                                 var state = drag ?? PageScrub(index: index, count:count)
-                                state.move(shift, travel: travel)
+                                state.move(CGPoint(x: leading ? -shift.x : shift.x, y: shift.y), travel: travel)
                                 if ended {
                                     drag = nil
                                     if state.index != index && state.index < count { go(state.index) }
@@ -256,12 +259,12 @@ struct PageRail: View {
                         .offset(y: top)
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel("快速翻页").accessibilityValue("第\(cursor.index + 1)页")
-                        .accessibilityHint("上下拖动快速浏览，向左移动后逐页调整，松手跳转")
+                        .accessibilityHint("上下拖动快速浏览，向纸内移动后逐页调整，松手跳转")
                         .accessibilityAdjustableAction {
                             go(PageDestination.safe(index + ($0 == .increment ? 1 : -1), count: count))
                         }
-                }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-            }.padding(.vertical, 10).padding(.trailing, 2)
+                }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: leading ? .topLeading : .topTrailing)
+            }.padding(.vertical, 10).padding(leading ? .leading : .trailing, 2)
                 .onChange(of: count) { _, _ in drag = nil }
         }
     }

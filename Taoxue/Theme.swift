@@ -28,15 +28,12 @@ private struct Finish: ViewModifier {
         let opacity = selected ? 0.93 : colors.opacity
         if colors.glass && !solid {
             if #available(iOS 26.0, *) {
-                let fill =
-                    selected
-                    ? base.opacity(0.92)
-                    : (colors.tone == nil ? base : colors.accent).opacity(
-                        opacity * (colors.tone == nil ? 0.38 : 0.18))
+                // Keep the system lens untinted except for active controls.
+                let glass = selected ? Glass.clear.tint(base.opacity(0.86)) : Glass.clear
                 if interactive {
-                    content.glassEffect(.regular.tint(fill).interactive(), in: shape)
+                    content.glassEffect(glass.interactive(), in: shape)
                 } else {
-                    content.glassEffect(.regular.tint(fill), in: shape)
+                    content.glassEffect(glass, in: shape)
                 }
             } else {
                 content.background(base.opacity(opacity), in: shape)
@@ -103,10 +100,16 @@ struct AppearanceSettings: View {
                 ColorChoice(palette: $palette)
                 Section {
                     Toggle("液态玻璃", isOn: $palette.glass)
-                    if palette.glass { Adjust("着色浓度", $palette.opacity, 0.1...0.95) }
+                    if palette.glass {
+                        if #available(iOS 26.0, *) {
+                            Text("清透").foregroundStyle(.secondary)
+                        } else {
+                            Adjust("着色浓度", $palette.opacity, 0.1...0.95)
+                        }
+                    }
                 } footer: {
                     if #available(iOS 26.0, *) {
-                        Text("使用系统液态玻璃。开启系统的降低透明度后，控件会使用实色。")
+                        Text("使用原生清透玻璃。系统开启「降低透明度」时会改用实色。")
                     } else {
                         Text("当前系统使用磨砂玻璃。iOS 26 及以上支持系统液态玻璃。")
                     }
@@ -254,7 +257,7 @@ struct SelectionLens: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var solid
     @ViewBuilder func body(content: Content) -> some View {
         if #available(iOS 26.0, *), colors.glass && !solid {
-            content.glassEffect(.regular.tint(colors.accent.opacity(0.09 + colors.opacity * 0.15))
+            content.glassEffect(.clear.tint(colors.accent.opacity(0.12))
                 .interactive(), in: Capsule())
         } else {
             content.background(colors.accent.opacity(0.14), in: Capsule())
@@ -265,10 +268,13 @@ struct SelectionLens: ViewModifier {
 struct SelectionTrack: ViewModifier {
     @Environment(\.palette) private var colors
     @Environment(\.accessibilityReduceTransparency) private var solid
-    func body(content: Content) -> some View {
-        content.background(colors.bar.opacity(colors.glass && !solid ? 0.78 : 1), in: Capsule())
-            .overlay { Capsule().strokeBorder(colors.ink.opacity(0.07), lineWidth: 0.6).allowsHitTesting(false) }
-            .shadow(color: .black.opacity(0.055), radius: 8, y: 3)
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(iOS 26.0, *), colors.glass && !solid {
+            content.glassEffect(.clear.interactive(), in: Capsule())
+        } else {
+            content.background(colors.bar.opacity(colors.glass && !solid ? 0.78 : 1), in: Capsule())
+                .overlay { Capsule().strokeBorder(colors.ink.opacity(0.07), lineWidth: 0.6).allowsHitTesting(false) }
+        }
     }
 }
 
@@ -313,8 +319,8 @@ struct WritingKey: ButtonStyle {
                     .padding(2)
             }
         } else if #available(iOS 26.0, *), colors.glass && !solid {
-            let shade = selected ? colors.accent : colors.bar.opacity(colors.opacity * 0.2)
-            label.glassEffect(.regular.tint(shade).interactive(), in: Capsule())
+            let glass = selected ? Glass.clear.tint(colors.accent.opacity(0.86)) : Glass.clear
+            label.glassEffect(glass.interactive(), in: Capsule())
         } else {
             label.background(selected ? colors.accent : colors.bar, in: Capsule())
                 .opacity(configuration.isPressed ? 0.57 : 1)

@@ -29,7 +29,7 @@ struct WritingPane: View {
             saved: { store.stage($0, at: InkAddress(page: address)) },
             update: { store.replaceElement($0, at: address) },
             open: open, edit: edit, failure: { store.error = $0.localizedDescription },
-            activated: activate, strokeContact: strokeContact, pending: store.pendingInk(leaf.id))
+            activated: activate, strokeContact: strokeContact, pending: store.pendingInk(leaf.id), edge: edge)
         Group {
             if continuous || leaf.memo?.visibleJoin != nil {
                 FlowCanvas(
@@ -44,7 +44,7 @@ struct WritingPane: View {
         }
         .background(colors.page).readingTint()
         .overlay {
-            PageRail(index: index, count: value.pages.count, preview: { n in
+            PageRail(index: index, count: value.pages.count, leading: edge == .right, preview: { n in
                 guard value.pages.indices.contains(n) else { return nil }
                 var hint = PageHint(value.pages[n], in: store.library)
                 let sheet = value.pages[n]
@@ -82,7 +82,7 @@ extension Editor {
                     setWidths(origin.resize(slot, translation: delta, final: true))
                 })
             .opacity(solo == nil ? 1 : 0).allowsHitTesting(solo == nil).accessibilityHidden(solo != nil)
-            .placed(in: frames.separator(slot))
+            .placed(in: frames.separator(slot)).zIndex(1)
     }
     func stage(in size: CGSize) -> some View {
         let origin = DeskGeometry(size: size, layout: desk, tablet: tablet, keepNarrowStack: style == .simple)
@@ -204,6 +204,12 @@ extension Editor {
                 .accessibilityLabel("加一页草稿")
             }
             if simple {
+                if !main && width >= 380 {
+                    Button { writeCloser(slot) } label: {
+                        Image(systemName: "plus.magnifyingglass")
+                            .font(.system(size: 16)).frame(width: 40, height: 40).contentShape(Rectangle())
+                    }.accessibilityLabel("放大草稿书写，再点适应纸宽")
+                }
                 Button {
                     isolate(slot)
                 } label: {

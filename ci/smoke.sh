@@ -33,16 +33,16 @@ xcodebuild -quiet -project Taoxue.xcodeproj -scheme Taoxue -configuration Debug 
   ONLY_ACTIVE_ARCH=NO ARCHS="$(uname -m)" build
 app="$tmp/DD/Build/Products/Debug-iphonesimulator/Taoxue.app"
 bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
-# Install a genuine 2.3 simulator build first. Only the DEBUG smoke harness
-# seeds two PencilKit strokes and a page memo before the normal 2.3 save path runs.
-legacy=d7742049cdadf8eaf769931cccfa41cd6ca6a99d
+# Install a genuine 2.4 simulator build first. Only the DEBUG smoke harness
+# seeds two PencilKit strokes and a page memo before the normal 2.4 save path runs.
+legacy=a74297a0587005fdea1333737ad144a3ec71dc26
 mkdir -p "$tmp/old"
 git archive "$legacy" Taoxue Taoxue.xcodeproj | tar -xf - -C "$tmp/old"
 sed -i '' 's/if wide { board.openPin(pin) }/UserDefaults.standard.set(3.25, forKey: "paper.speed"); UserDefaults.standard.synchronize(); board.replace(original); let legacyID = UUID(); store.saveMemoText("旧版随记", id: legacyID, at: PageAddress(book)); store.stageMemo(original, id: legacyID, at: PageAddress(book)); var joined = NoteJoin(leaf.paper.size, width: .whole, left: true); joined.folded = true; store.library.books[0].pages[0].memo?.join = joined; store.flush()/' "$tmp/old/Taoxue/SimulatorChecks.swift"
 sed -i '' 's/PaperProbe.capture(in: board.window!, version: "new")/PaperProbe.capture(in: board.window!, version: "old")/' "$tmp/old/Taoxue/SimulatorChecks.swift"
 xcodebuild -quiet -project "$tmp/old/Taoxue.xcodeproj" -scheme Taoxue -configuration Debug \
   -destination 'generic/platform=iOS Simulator' -derivedDataPath "$tmp/oldDD" \
-  ONLY_ACTIVE_ARCH=NO ARCHS="$(uname -m)" CURRENT_PROJECT_VERSION=31 build
+  ONLY_ACTIVE_ARCH=NO ARCHS="$(uname -m)" CURRENT_PROJECT_VERSION=35 build
 old="$tmp/oldDD/Build/Products/Debug-iphonesimulator/Taoxue.app"
 test "$bundle" = "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$old/Info.plist")"
 run_screen() {
@@ -106,7 +106,7 @@ folder=Path(sys.argv[1])/'Library'/'Application Support'/'Taoxue'
 data=json.loads((folder/'library.json').read_bytes())
 book=data['books'][0]
 page=book['pages'][0]
-print('2.3 on disk:', len(data['books']),len(data['files']),bool(page.get('ink')),bool(page.get('memo',{}).get('ink')),page.get('memo',{}).get('join',{}).get('folded'))
+print('2.4 on disk:', len(data['books']),len(data['files']),bool(page.get('ink')),bool(page.get('memo',{}).get('ink')),page.get('memo',{}).get('join',{}).get('folded'))
 assert book['id']==data['preferences']['recentBook'] and page['memo']['join']['folded']
 assert all((folder/k['ink']).is_file() for k in [page,page['memo']])
 CHECK
@@ -117,7 +117,7 @@ CHECK
   root=$(xcrun simctl get_app_container "$device" "$bundle" data)
   cp "$root/tmp/clarity-new.png" "$out/$label-clarity-new.png"
   cat "$root/tmp/upgrade-rate"
-  echo "Upgrade OK: 2.3 to 2.4, PDF, pin, current book, PencilKit strokes and folded margin ($model)"
+  echo "Upgrade OK: 2.4 to 2.5, PDF, pin, current book, PencilKit strokes and folded margin ($model)"
   run_screen - ""
   run_screen - -layout -showLayout
   run_screen intake-verified -library -checkLibrary
@@ -179,6 +179,7 @@ CHECK
   if [[ "$label" == "iPad" ]]; then
     test -s "$out/$label-workspace-triple.png"
     test -s "$out/$label-workspace-edge.png"
+    test -s "$out/$label-workspace-near.png"
     echo "Divider OK: pinch below fit, manual pan, swap in both directions, restore zoom and canvas"
     echo "Wide iPad viewport OK: both linked drafts visible, independent undo+redo and PencilKit storage verified"
   fi

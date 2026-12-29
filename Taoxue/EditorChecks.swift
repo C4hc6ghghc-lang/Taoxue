@@ -307,7 +307,7 @@
             snapshot("detail")
             let manager = board.ink.undoManager
             for ratio: CGFloat in [1.2, 0.82, 1.45] {
-                scroll.setZoomScale((3000.0 / 794.0) * ratio, animated: false)
+                scroll.setZoomScale((3000.0 / PageSpread.width) * ratio, animated: false)
                 for amount: CGFloat in [0, 0.42, 0.91] {
                     scroll.contentOffset = CGPoint(
                         x: max(0, scroll.contentSize.width - scroll.bounds.width) * amount,
@@ -327,7 +327,7 @@
                     let y = scroll.bounds.midY
                     let mapped = scroll.convert(CGPoint(x: x, y: y), to: board.backdrop)
                     let intended = CGPoint(
-                        x: (x - 3 * scroll.zoomScale) / actual, y: (y - 3 * scroll.zoomScale) / actual)
+                        x: x / actual, y: (y - 3 * scroll.zoomScale) / actual)
                     precondition(
                         abs(mapped.x - intended.x) < 1.4 && abs(mapped.y - intended.y) < 1.4, "ink registration")
                     precondition(board.ink.undoManager === manager && board.ink.drawing.strokes.count == 2)
@@ -353,6 +353,12 @@
             precondition(changingMargin && leaf.memo?.visibleJoin?.width == .half)
             precondition(side.frame.midX > paper.frame.midX && !side.isHidden)
             precondition(side.ink.drawing.strokes.count == 1 && side.ink.undoManager !== paper.ink.undoManager)
+            func joined(_ a: Board, _ b: Board) -> Bool {
+                let one = a.backdrop.convert(a.backdrop.bounds, to: flow)
+                let two = b.backdrop.convert(b.backdrop.bounds, to: flow)
+                return abs(one.maxX - two.minX) < 1.2
+            }
+            precondition(joined(paper, side), "right margin gap")
             snapshot("half")
             let history = side.ink.undoManager
             side.activatePage?()
@@ -367,12 +373,14 @@
             await settle(480)
             precondition(side === flow.visibleMargins[pos] && side.frame.midX < paper.frame.midX, "fail to swap")
             precondition(abs(side.frame.width - paper.frame.width) < 2)
+            precondition(joined(side, paper), "left margin gap")
             snapshot("left")
             joinMargin(.twice, left: false)
             await settle(400)
             precondition(
                 side.ink.undoManager === history && side.backdrop.doubleMargin
                     && side.frame.width > paper.frame.width * 1.8)
+            precondition(joined(paper, side), "double margin gap")
             snapshot("double")
             flow.zoomMargin()
             marginControls = nil
@@ -550,11 +558,17 @@
                 restored.scrollViewDidEndZooming(restored, with: nil, atScale: scale)
                 await settle(260)
                 precondition(abs(restored.contentOffset.x) < 1, "gap at the divider after pinching")
-                precondition(restored.contentInset.left >= restored.bounds.width * 0.22)
+                precondition(abs(restored.contentInset.left) < 0.01 && restored.contentInset.right >= restored.bounds.width * 0.22)
+                let a = showing.convert(showing.bounds, to: nil as UIView?)
+                let b = restored.convert(restored.bounds, to: nil as UIView?)
+                let distance = min(abs(a.maxX - b.minX), abs(b.maxX - a.minX),
+                                   abs(a.maxY - b.minY), abs(b.maxY - a.minY))
+                precondition(distance < 1.5, "gap between panes")
                 snapshot("edge")
                 restored.contentOffset.x = -30
+                restored.scrollViewDidEndDragging(restored, willDecelerate: false)
                 await settle(200)
-                precondition(abs(restored.contentOffset.x + 30) < 1, "draft locked to divider")
+                precondition(abs(restored.contentOffset.x) < 1, "draft separated after pan")
                 swap()
                 await settle(350)
                 precondition(abs(restored.contentOffset.x - (restored.contentSize.width - restored.bounds.width)) < 2)
@@ -565,6 +579,18 @@
                 await settle(220)
             }
             snapshot("paired")
+            if tablet {
+                let previous = showing.zoomScale
+                let full = restored.zoomScale
+                writeCloser(.first)
+                await settle(450)
+                precondition(restored.zoomScale > full * 1.5 && abs(previous - showing.zoomScale) < 0.01)
+                precondition(firstLink.board === right && right.ink.drawing.strokes.count == 1)
+                snapshot("near")
+                writeCloser(.first)
+                await settle(450)
+                precondition(abs(restored.zoomScale - full) < 0.01)
+            }
             await checkFloating(right, main: showing)
             await checkReadingSpace(right, main: showing)
             await verifyLayouts(on: showing, draft: right, page: at156)

@@ -511,8 +511,14 @@ do {
                             let start = g.stacked ? center.minY : center.minX
                             let end = g.stacked ? center.maxY : center.maxX
                             precondition(
-                                min(end, till) <= max(from, start) && from >= -0.001 && till <= g.axis + 0.001)
-                            precondition(abs((g.stacked ? gap.height : gap.width) - g.gap) < 0.001)
+                                min(end, till) <= max(from, start) + 0.001 && from >= -0.001 && till <= g.axis + 0.001)
+                            if g.stacked {
+                                precondition(abs(gap.height - g.gap) < 0.001)
+                            } else {
+                                let cut = slot == moved.left ? center.minX : center.maxX
+                                precondition(abs((slot == moved.left ? side.maxX : side.minX) - cut) < 0.001)
+                                precondition(abs(gap.midX - cut) < 0.001 && gap.width == 44 && gap.height <= 74)
+                            }
                             let sign: CGFloat = slot == moved.left ? 1 : -1
                             precondition((g.fraction(slot) - geometry.fraction(slot)) * delta * sign >= -0.0001)
                             if g.double {
@@ -775,9 +781,9 @@ do {
                 let target = row.margin!
                 let canvas = page.memo!.sheet.paper.size
                 precondition(canvas.width >= drawing.maxX - 0.01 && canvas.height >= drawing.maxY - 0.01)
-                precondition(abs((target.width - 6) / (row.original.width - 6) - size.factor) < 0.00001)
+                precondition(abs(target.width / row.original.width - size.factor) < 0.00001)
                 precondition(
-                    abs((target.width - 6) / (target.height - 6) - canvas.width / canvas.height) < 0.00001)
+                    abs(target.width / (target.height - 6) - canvas.width / canvas.height) < 0.00001)
                 precondition(
                     abs(target.height - row.original.height) < 0.00001
                         && abs(target.maxY - strip.tops[2]) < 0.00001)
@@ -790,6 +796,18 @@ do {
                         viewport: CGRect(x: target.minX * zoom, y: target.minY * zoom, width: 320, height: 450),
                         zoom: zoom, display: 2, previous: nil)!
                     precondition(abs(cell.scale * canvas.height - (target.height - 6) * zoom) < 0.01)
+                    for density: CGFloat in [2, 3] {
+                        let x = (left ? target.maxX : target.minX) * zoom
+                        let v = CGRect(x: x - 90, y: target.minY * zoom, width: 180, height: 340)
+                        let a = PaperWindow(cell: row.original, paper: page.paper.size, viewport: v,
+                                            zoom: zoom, display: density, previous: nil)!
+                        let b = PaperWindow(cell: target, paper: canvas, viewport: v,
+                                            zoom: zoom, display: density, previous: nil)!
+                        let abut = left ? (b.frame.maxX - a.frame.minX) : (a.frame.maxX - b.frame.minX)
+                        precondition(abs(abut) < 0.0001)
+                        let seam = left ? a : b
+                        precondition(abs(seam.offset.x) < 0.0001)
+                    }
                     cases += 1
                 }
                 page.memo?.join?.folded = true
@@ -1305,8 +1323,15 @@ do {
     check(!tray.expanded && tray.quickInk && tray.category == nil, "笔色和工具面板互斥")
     let desk = Workspace(first: UUID(), second: UUID(), firstShown: true, secondShown: true)
     let g = DeskGeometry(size: CGSize(width: 1100, height: 788), layout: desk, tablet: true)
-    check(g.bindingEdge(.main) == .free && g.bindingEdge(.first) == .left && g.bindingEdge(.second) == .right,
-          "两侧草稿向分隔线对齐，正文独立定位")
+    check(g.bindingEdge(.main) == .both && g.bindingEdge(.first) == .left && g.bindingEdge(.second) == .right,
+          "三栏正文占满中间，两侧草稿向各自接缝对齐")
+    var pair = Workspace(first: UUID(), firstShown: true)
+    for left in [false, true] {
+        pair.firstOnLeft = left
+        let panes = DeskGeometry(size: CGSize(width: 1100, height: 788), layout: pair, tablet: true)
+        check(panes.bindingEdge(.main) == (left ? .left : .right) &&
+              panes.bindingEdge(.first) == (left ? .right : .left), "教材和草稿向内对齐，左草稿 \(left)")
+    }
     let phone = DeskGeometry(size: CGSize(width: 385, height: 800), layout: desk, tablet: false)
     check(phone.bindingEdge(.first) == .free, "上下分栏不改变原有横向手势")
     for viewport in stride(from: CGFloat(190), through: 1500, by: 7) {
@@ -1367,6 +1392,8 @@ do {
         for header in [false, true] {
             let layout = FloatingLayout(size: CGSize(width: width, height: 410), header: header)
             precondition(layout.canFloat && layout.extent <= CGFloat(width))
+            let paired = FloatingLayout(size: layout.size, header: header, includeDraft: true)
+            precondition(paired.extent <= CGFloat(width) && paired.draftZoom == (width >= 640))
             for offset in [-2000, -35, 0, 10, 2000] {
                 let shift = CGSize(width: offset, height: offset)
                 let end = layout.moved(dock, by: shift)

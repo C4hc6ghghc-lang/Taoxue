@@ -226,7 +226,7 @@ struct Celebration: View {
     @StateObject var pet = PetState()
     var body: some View {
         VStack {
-            Text("我好爱你呀！❤️❤️❤️").padding().background(.regularMaterial, in: Capsule())
+            Text("我好爱你呀！❤️❤️❤️").padding().surfaceFinish(radius: 32)
             OrangeView(state: pet).frame(
                 width: 150, height: 158)
         }.overlay { BurstView(point: CGPoint(x: 0.5, y: 0.5), kind: .hearts) }

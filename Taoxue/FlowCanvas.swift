@@ -252,7 +252,7 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
             stack.frame = CGRect(origin: .zero, size: target)
             contentSize = target
         }
-        minimumZoomScale = fit * 0.72
+        minimumZoomScale = model?.edge == .both ? fit : fit * 0.72
         maximumZoomScale = max(6, fit * 5)
         zoomScale = max(minimumZoomScale, min(maximumZoomScale, fit * magnification))
         insets()
@@ -272,7 +272,8 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
         let margin = model.book.draft ? min(72, bounds.width * 0.12) : 0
         let x = model.edge.room(viewport: bounds.width, paper: strip.width * zoomScale, margin: margin)
         let lower = max(0, bounds.height - strip.frame(strip.tops.count - 2).height * zoomScale)
-        let inset = UIEdgeInsets(top: margin, left: x, bottom: lower + margin, right: x)
+        let inset = UIEdgeInsets(top: margin, left: model.edge == .free || model.edge == .right ? x : 0,
+                                 bottom: lower + margin, right: model.edge == .free || model.edge == .left ? x : 0)
         if contentInset != inset { contentInset = inset }
     }
     func jump(_ n: Int, returning: ReadingPoint? = nil) {
@@ -310,7 +311,7 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
         else { return }
         let aim = board.ink.drawing.bounds
         let top =
-            aim.isNull ? 0 : max(0, aim.minY - 28) * (frame.width - 6) / board.backdrop.page.paper.size.width
+            aim.isNull ? 0 : max(0, aim.minY - 28) * frame.width / board.backdrop.page.paper.size.width
         working = true
         setZoomScale(min(maximumZoomScale, bounds.width / frame.width), animated: false)
         insets()
@@ -322,23 +323,36 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
         refresh(configure: false)
         remember()
     }
-    func zoomForWriting() {
+    func zoomForWriting(nearInk: Bool = false) {
         guard let model, model.pages.indices.contains(current), previousWidth > 0 else { return }
         let spread = PageSpread(model.pages[current], top: strip.tops[current])
         let source =
             editingBoard === visibleMargins[current] ? (spread.margin ?? spread.original) : spread.original
         let width = editingBoard?.backdrop.page.paper.size.width ?? model.pages[current].paper.size.width
         let target = min(
-            maximumZoomScale, max(bounds.width / strip.width * 1.75, width / max(1, source.width - 6)))
+            maximumZoomScale, max(bounds.width / strip.width * 1.75, width / max(1, source.width)))
         if zoomScale >= target * 0.96 {
             fitWidth()
             return
         }
         let logicalCenter = CGPoint(x: bounds.midX / zoomScale, y: bounds.midY / zoomScale)
         let sheet = strip.frame(current)
-        let center = CGPoint(
+        var center = CGPoint(
             x: spread.margin == nil ? logicalCenter.x : source.midX,
             y: max(sheet.minY, min(sheet.maxY, logicalCenter.y)))
+        if nearInk, let board = editingBoard {
+            // Go straight to the latest stroke, leaving room to continue below it.
+            // On a blank draft start beside the textbook, at the top of the page.
+            let scale = source.width / max(1, width)
+            if let last = board.ink.drawing.strokes.last {
+                let box = last.renderBounds
+                center.x = source.minX + box.midX * scale
+                center.y = source.minY + 3 + box.midY * scale + bounds.height * 0.18 / target
+            } else {
+                center.x = model.edge == .right ? source.maxX : source.minX
+                center.y = source.minY
+            }
+        }
         working = true
         setZoomScale(target, animated: false)
         insets()
@@ -525,6 +539,10 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
         }
     }
     private func settlePaper() {
+        if let edge = model?.edge, edge != .free, !working && !needsJump {
+            let x = edge.restingX(viewport: bounds.width, paper: strip.width * zoomScale, proposed: contentOffset.x)
+            if abs(contentOffset.x - x) > 0.01 { contentOffset.x = x }
+        }
         updateWindows(settled: true)
         warmNeighbor()
         remember()
@@ -557,12 +575,6 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
         refresh(configure: false)
     }
     func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
-        // Pinch-out positioning is settled once. An ordinary pan afterwards
-        // remains free, even at less than fit-width zoom.
-        if let edge = model?.edge, edge != .free, strip.width * zoomScale <= bounds.width {
-            let x = edge.restingX(viewport: bounds.width, paper: strip.width * zoomScale, proposed: contentOffset.x)
-            contentOffset.x = x
-        }
         settlePaper()
     }
 }
