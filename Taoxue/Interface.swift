@@ -406,3 +406,26 @@ struct SavedPen: Codable, Equatable {
         return list
     }
 }
+
+@MainActor final class ImmersionPace {
+    private var burst = WritingBurst()
+    private var pending: Task<Void, Never>?
+    func cancel() {
+        pending?.cancel()
+        pending = nil
+    }
+    func reset(pause: Bool = false) {
+        cancel()
+        burst.reset(until: pause ? ProcessInfo.processInfo.systemUptime + 15 : 0)
+    }
+    func ended(_ enter: @escaping @MainActor () -> Void) {
+        cancel()
+        guard burst.finish(at: ProcessInfo.processInfo.systemUptime) else { return }
+        pending = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .milliseconds(1250)) } catch { return }
+            guard let self, !Task.isCancelled else { return }
+            self.pending = nil
+            enter()
+        }
+    }
+}

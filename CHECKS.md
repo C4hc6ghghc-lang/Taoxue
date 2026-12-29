@@ -1,3 +1,14 @@
+# 涛学 2.4（32）开发版
+
+[构建记录](https://github.com/C4hc6ghghc-lang/Taoxue/actions/runs/52436584407) · [本地构建](LOCAL.md)
+
+GitHub Actions 在分配 macOS 运行器之前提示账户付款或限额问题。没有生成新版 IPA。下列测试在 Linux 的 Swift 环境运行，iOS 编译、真机签名覆盖、模拟器手势与能耗仍待验证。
+
+- `bash ci/core.sh` 通过 234 项检查，含悬浮栏位置、窗口边界、常用笔、两栏比例以及停笔等待、取消和展开后的保护时间。
+- `bash ci/core.sh --upgrade23` 用 2.3 源码写入本地目录，用当前源码读取，切换月白、保存并重新打开。1,216 页教材的第 156 页、折起的接纸、关联草稿和原配色保持一致。三份笔迹使用模拟字节，未调用 PencilKit。
+- `bash ci/core.sh --stress` 处理 72 次写入替换和 288 次文件读回，无过期或临时文件残留。`bash ci/core.sh --replay` 通过 65,349 次笔迹数据核对，含 32 次中断和 23 次取消。
+- 新增模拟器检查，用于验证悬浮栏移动、进入与退出沉浸、固定回顶部和分栏撤销。下方截图均为对应的旧版本。
+
 # 涛学 2.3（31）验证
 
 [下载说明](README.md)　·　[一页图解](docs/2.3/TX23-guide.pdf)　·　[构建及验证](https://github.com/C4hc6ghghc-lang/Taoxue/actions/runs/52294184306)　·　[代码](https://github.com/C4hc6ghghc-lang/Taoxue/commit/d7742049cdadf8eaf769931cccfa41cd6ca6a99d)

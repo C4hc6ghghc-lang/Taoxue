@@ -1414,3 +1414,21 @@ do {
         }
     }
 }
+
+@MainActor func checkImmersionPause() async throws {
+    let pace = ImmersionPace()
+    var entries = 0
+    for _ in 0..<4 { pace.ended { entries += 1 } }
+    try await Task.sleep(for: .milliseconds(100))
+    pace.cancel()
+    try await Task.sleep(for: .milliseconds(1350))
+    check(entries == 0, "抬笔后重新落笔会取消等待中的沉浸")
+    pace.ended { entries += 1 }
+    try await Task.sleep(for: .milliseconds(1500))
+    check(entries == 1, "连续书写结束并停笔后只进入一次沉浸")
+    pace.reset(pause: true)
+    for _ in 0..<4 { pace.ended { entries += 1 } }
+    try await Task.sleep(for: .milliseconds(1350))
+    check(entries == 1, "手动展开后不被下一组笔画立即收起")
+}
+try await checkImmersionPause()

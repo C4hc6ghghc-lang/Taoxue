@@ -5,6 +5,18 @@ dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 swiftc -parse Taoxue/*.swift
 sources=(Taoxue/{ShelfIndex,PageOutput,QuartzText,TextMatch,Journal,Preferences,Word,Storage,Models,Archive,Mesh,PetMotion,Handwriting,Interaction,Workspace,Interface,Stationery,LocalFiles}.swift)
+if [[ "${1:-}" == "--upgrade23" ]]; then
+  legacy=d7742049cdadf8eaf769931cccfa41cd6ca6a99d
+  mkdir "$dir/v23"
+  git archive "$legacy" -- 'Taoxue/*.swift' | tar -xf - -C "$dir/v23"
+  old=()
+  for source in "${sources[@]}"; do old+=("$dir/v23/$source"); done
+  swiftc -D CORE_TEST -D LEGACY "${old[@]}" Tests/LocalUpgrade/main.swift -o "$dir/legacy"
+  "$dir/legacy" "$dir/library"
+  swiftc -D CORE_TEST "${sources[@]}" Tests/LocalUpgrade/main.swift -o "$dir/current"
+  "$dir/current" "$dir/library"
+  exit 0
+fi
 if [[ "${1:-}" == "--upgrade" ]]; then
   # Isolated old and new readers, same large file. Requires the 1.9 commit.
   legacy=a992ca2f5212cd5814013e42eac153d393d29fb0

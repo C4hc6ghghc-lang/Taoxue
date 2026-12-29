@@ -223,6 +223,7 @@ struct Editor: View {
                 checkpoint()
             }
             .onChange(of: active) { _, slot in
+                pace.reset()
                 tray.focusChanged(to: slot)
                 if slot != .main { marginControls = nil }
             }
@@ -230,15 +231,17 @@ struct Editor: View {
             .onChange(of: tray.category) { _, category in
                 if category != nil { marginControls = nil }
             }
-            .onChange(of: quietWriting) { _, quiet in if quiet { marginControls = nil } }
+            .onChange(of: quietWriting) { old, quiet in
+                pace.reset(pause: old && !quiet)
+                if quiet { marginControls = nil }
+            }
     }
 
     var body: some View {
         AnyView(toolbarEvents)
+            .onChange(of: floating) { _, _ in pace.reset() }
             .onChange(of: automatic) { _, _ in pace.reset() }
             .onChange(of: tray) { _, _ in pace.reset() }
-            .onChange(of: active) { _, _ in pace.reset() }
-            .onChange(of: quietWriting) { old, now in pace.reset(pause: old && !now) }
             .onChange(of: store.received?.id) { _, id in if id != nil { checkpoint() } }
             .onChange(of: phase) { _, now in if now != .active { pace.reset(); checkpoint() } }
             .onAppear(perform: enter)
@@ -292,6 +295,7 @@ struct Editor: View {
     private var canImmerse: Bool {
         automatic && style == .simple && !quietWriting && phase == .active && tools.mode.canWrite
             && memo == nil && !changingMargin && !tray.quickInk && tray.category == nil
+            && !photoPicker && clear == nil && pdfRequest == nil && pdfDelivery == nil
             && !settings && !appearance && !panSettings && !library && !timer && !switching
             && directory == nil && typing == nil && editPaper == nil && draftRequest == nil
             && opened == nil && !preparing && dividerPreview == nil && store.error == nil
@@ -299,8 +303,7 @@ struct Editor: View {
     }
     func penContact(_ down: Bool, slot: DeskSlot) {
         guard automatic else { return }
-        pace.cancel()
-        guard !down else { return }
+        if down { pace.cancel(); return }
         guard canImmerse, slot == active else { pace.reset(); return }
         let page = activeLeaf.id
         pace.ended {
@@ -749,27 +752,5 @@ extension Material {
             pages.append(leaf)
         }
         return pages
-    }
-}
-
-@MainActor private final class ImmersionPace {
-    private var burst = WritingBurst()
-    private var pending: Task<Void, Never>?
-    func cancel() {
-        pending?.cancel()
-        pending = nil
-    }
-    func reset(pause: Bool = false) {
-        cancel()
-        burst.reset(until: pause ? ProcessInfo.processInfo.systemUptime + 15 : 0)
-    }
-    func ended(_ enter: @escaping @MainActor () -> Void) {
-        guard burst.finish(at: ProcessInfo.processInfo.systemUptime) else { return }
-        pending = Task { @MainActor [weak self] in
-            do { try await Task.sleep(for: .milliseconds(1250)) } catch { return }
-            guard let self, !Task.isCancelled else { return }
-            self.pending = nil
-            enter()
-        }
     }
 }
