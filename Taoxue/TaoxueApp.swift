@@ -64,6 +64,7 @@ extension Store {
     }
 }
 @main struct TaoxueApp: App {
+    @AppStorage(GlassAppearance.key) private var glassAppearance = GlassAppearance.original
     @StateObject private var store = Store()
     @AppStorage(InterfaceStyle.key) private var style = InterfaceStyle.simple
     var body: some Scene {
@@ -72,6 +73,7 @@ extension Store {
                 store.library.preferences.look
             )
             .environment(\.taoStyle, style)
+            .environment(\.glassAppearance, glassAppearance)
             .preferredColorScheme(.light)
             .environment(\.locale, Locale(identifier: "zh_CN"))
         }

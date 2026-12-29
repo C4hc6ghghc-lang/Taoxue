@@ -254,6 +254,15 @@
             await settle(650)
             precondition(usesFloatingBar && !quietWriting && firstLink.board === draft)
             snapshot("floating")
+            let defaults = UserDefaults.standard
+            let previous = defaults.string(forKey: GlassAppearance.key)
+            defaults.set(GlassAppearance.clear.rawValue, forKey: GlassAppearance.key)
+            await settle(660)
+            snapshot("clear")
+            defaults.set(previous, forKey: GlassAppearance.key)
+            await settle(520)
+            precondition(firstLink.board === draft && draft.ink.undoManager === history)
+            precondition(link.board?.flow === main && book.current == page)
             for _ in 0..<4 {
                 draft.strokeContact?(true)
                 draft.strokeContact?(false)

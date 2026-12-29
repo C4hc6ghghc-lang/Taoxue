@@ -171,13 +171,14 @@ struct HomeNavigation: View {
                     .foregroundStyle(shown ? colors.accent : colors.ink.opacity(0.73))
                     .frame(maxWidth: .infinity).frame(height: vertical ? 60 : 52)
                     .contentShape(Rectangle())
-                }.buttonStyle(.plain)
+                }.buttonStyle(SelectionKey(selected: drag == nil && shown))
                     .accessibilityIdentifier("home." + String(area.rawValue))
                     .accessibilityAddTraits(selection == area ? .isSelected : [])
             }
         }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
-        .background(alignment: .topLeading) { if size.width > 0 { lens } }
+        .background(alignment: .topLeading) { if drag != nil && size.width > 0 { lens } }
+        .sensoryFeedback(.selection, trigger: selection)
         .contentShape(Rectangle())
         .highPriorityGesture(slide)
         .padding(4)

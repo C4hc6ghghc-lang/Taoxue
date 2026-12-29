@@ -69,9 +69,9 @@ struct QuickInkShelf: View {
                 .padding(.horizontal,roomy ? 10 : 0).frame(minWidth:44,minHeight:44).contentShape(Rectangle())
             }.accessibilityLabel("试笔与设置").accessibilityIdentifier("ink.settings")
         }
-        .buttonStyle(.plain)
+        .buttonStyle(IconPress())
         .padding(.horizontal, roomy ? 8 : 3).padding(.vertical, 3)
-        .surfaceFinish(radius: 22)
+        .background(palette.bar.opacity(0.74), in: Capsule())
         .accessibilityIdentifier("ink.quick")
     }
 }
@@ -207,9 +207,8 @@ struct FavoritePens: View {
                             .overlay(Capsule().stroke(.black.opacity(0.1), lineWidth: 0.5))
                     }
                     .frame(width: 44, height: 44).contentShape(Rectangle())
-                    .background(colors.accent.opacity(selected ? 0.12 : 0), in: Circle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(WritingKey(selected: selected))
                 .contextMenu {
                     Button("保存当前笔到第 \(i+1) 位", systemImage: "pin") { store(i) }
                         .disabled(!tools.mode.canWrite)

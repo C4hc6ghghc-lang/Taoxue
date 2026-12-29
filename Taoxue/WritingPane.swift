@@ -259,7 +259,7 @@ extension Editor {
                 }.accessibilityLabel("收起\(target.name)")
             }
         }.padding(.leading, 10).padding(.trailing, 3)
-            .buttonStyle(.plain).foregroundStyle(colors.icon)
+            .buttonStyle(IconPress()).foregroundStyle(colors.icon)
             .frame(height: 40).background(!simple && active ? colors.bar.opacity(0.65) : colors.page)
             .overlay(alignment: .bottomLeading) {
                 if active { Capsule().fill(colors.accent).frame(width: 28, height: 2).padding(.leading, 10) }

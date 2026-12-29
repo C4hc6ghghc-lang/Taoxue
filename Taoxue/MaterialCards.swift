@@ -69,7 +69,7 @@ struct MaterialCard: View {
                         .frame(width: 44, height: 44).contentShape(Rectangle())
                 }.accessibilityIdentifier(selected ? "material.fold" : "material.organize")
                     .accessibilityLabel((selected ? "收起" : "整理") + "《" + file.name + "》")
-            }.buttonStyle(.plain)
+            }.buttonStyle(ShelfPress())
         }.padding(.horizontal, 6)
     }
 }

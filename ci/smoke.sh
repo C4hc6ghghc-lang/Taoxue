@@ -33,16 +33,16 @@ xcodebuild -quiet -project Taoxue.xcodeproj -scheme Taoxue -configuration Debug 
   ONLY_ACTIVE_ARCH=NO ARCHS="$(uname -m)" build
 app="$tmp/DD/Build/Products/Debug-iphonesimulator/Taoxue.app"
 bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
-# Install a genuine 2.5 simulator build first. Only the DEBUG smoke harness
-# seeds two PencilKit strokes and a page memo before the normal 2.5 save path runs.
-legacy=034baab5e556c066018e1b9fe2f779a2f904face
+# Install a genuine 2.6 simulator build first. Only the DEBUG smoke harness
+# seeds two PencilKit strokes and a page memo before the normal 2.6 save path runs.
+legacy=0c894f095ca6375b643898f33ff210639af72c63
 mkdir -p "$tmp/old"
 git archive "$legacy" Taoxue Taoxue.xcodeproj | tar -xf - -C "$tmp/old"
 sed -i '' 's/if wide { board.openPin(pin) }/UserDefaults.standard.set(3.25, forKey: "paper.speed"); UserDefaults.standard.synchronize(); board.replace(original); let legacyID = UUID(); store.saveMemoText("旧版随记", id: legacyID, at: PageAddress(book)); store.stageMemo(original, id: legacyID, at: PageAddress(book)); var joined = NoteJoin(leaf.paper.size, width: .whole, left: true); joined.folded = true; store.library.books[0].pages[0].memo?.join = joined; store.flush()/' "$tmp/old/Taoxue/SimulatorChecks.swift"
 sed -i '' 's/PaperProbe.capture(in: board.window!, version: "new")/PaperProbe.capture(in: board.window!, version: "old")/' "$tmp/old/Taoxue/SimulatorChecks.swift"
 xcodebuild -quiet -project "$tmp/old/Taoxue.xcodeproj" -scheme Taoxue -configuration Debug \
   -destination 'generic/platform=iOS Simulator' -derivedDataPath "$tmp/oldDD" \
-  ONLY_ACTIVE_ARCH=NO ARCHS="$(uname -m)" CURRENT_PROJECT_VERSION=37 build
+  ONLY_ACTIVE_ARCH=NO ARCHS="$(uname -m)" CURRENT_PROJECT_VERSION=40 build
 old="$tmp/oldDD/Build/Products/Debug-iphonesimulator/Taoxue.app"
 test "$bundle" = "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$old/Info.plist")"
 run_screen() {
@@ -110,7 +110,7 @@ folder=Path(sys.argv[1])/'Library'/'Application Support'/'Taoxue'
 data=json.loads((folder/'library.json').read_bytes())
 book=data['books'][0]
 page=book['pages'][0]
-print('2.5 on disk:', len(data['books']),len(data['files']),bool(page.get('ink')),bool(page.get('memo',{}).get('ink')),page.get('memo',{}).get('join',{}).get('folded'))
+print('2.6 on disk:', len(data['books']),len(data['files']),bool(page.get('ink')),bool(page.get('memo',{}).get('ink')),page.get('memo',{}).get('join',{}).get('folded'))
 assert book['id']==data['preferences']['recentBook'] and page['memo']['join']['folded']
 assert all((folder/k['ink']).is_file() for k in [page,page['memo']])
 CHECK
@@ -121,7 +121,7 @@ CHECK
   root=$(xcrun simctl get_app_container "$device" "$bundle" data)
   cp "$root/tmp/clarity-new.png" "$out/$label-clarity-new.png"
   cat "$root/tmp/upgrade-rate"
-  echo "Upgrade OK: 2.5 to 2.6, PDF, pin, current book, PencilKit strokes and folded margin ($model)"
+  echo "Upgrade OK: 2.6 to 2.6.1, PDF, pin, current book, PencilKit strokes and folded margin ($model)"
   run_screen - ""
   run_screen - -layout -showLayout
   run_screen intake-verified -library -checkLibrary
@@ -174,6 +174,8 @@ CHECK
   test -s "$out/$label-workspace-paired.png"
   test -s "$out/$label-workspace-commands.png"
   test -s "$out/$label-workspace-tools.png"
+  test -s "$out/$label-workspace-clear.png"
+  echo "Glass OK: two materials, retained ink, undo manager, page and canvas ($model)"
   test -s "$out/$label-workspace-page.png"
   test -s "$out/$label-actions.png"
   test -s "$out/$label-workspace-classic.png"
@@ -191,6 +193,29 @@ CHECK
   if [[ "$label" == "iPad" ]]; then
     wait "$opening_build" || { tail -60 "$tmp/build-taps.log"; exit 1; }
     echo "Testing taps on $model (optimized Release)"
+    # Only inspect the disposable runner's explicitly named test images.
+    # No display polling or screenshot code goes into the shipping app.
+    (
+      apps="$HOME/Library/Developer/CoreSimulator/Devices/$device/data/Containers/Data/Application"
+      for _ in {1..960}; do
+        for shot in "$apps"/*/tmp/taoxue-touch-before.png; do
+          [[ -f "$shot" ]] || continue
+          cp "$shot" "$out/iPad-touch-before.png"
+          sleep 1.65
+          xcrun simctl io "$device" screenshot "$out/iPad-touch-held.png"
+          for _ in {1..80}; do
+            if [[ -f "${shot%before.png}after.png" ]]; then
+              cp "${shot%before.png}after.png" "$out/iPad-touch-after.png"
+              break
+            fi
+            sleep 0.25
+          done
+          exit 0
+        done
+        sleep 0.25
+      done
+    ) &
+    evidence_pid=$!
     if ! xcodebuild -project Taoxue.xcodeproj -scheme TaoxueOpening -configuration Release \
       -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$tmp/Taps" \
       -parallel-testing-enabled NO -disableAutomaticPackageResolution test-without-building > "$tmp/taps.log" 2>&1; then
@@ -203,6 +228,7 @@ CHECK
       xcrun simctl io "$device" screenshot "$out/iPad-opening-failed.png" || true
       exit 1
     fi
+    kill "$evidence_pid" 2>/dev/null || true
     grep -E 'Opening path|Test Case|TEST SUCCEEDED' "$tmp/taps.log" || true
     echo "Release UI OK: desk, recent, annotation notebook, organize, reader, resume and return"
   fi

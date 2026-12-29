@@ -16,7 +16,52 @@ extension EnvironmentValues {
         set { self[PaletteKey.self] = newValue }
     }
 }
+// A local display preference. Changing material never changes stored ink or paper.
+enum GlassAppearance: String, CaseIterable {
+    static let key = "interface.glassAppearance"
+    case original, clear
+
+    @available(iOS 26.0, *)
+    var material: Glass {
+        switch self {
+        case .original: .regular
+        case .clear: .clear
+        }
+    }
+}
+
+private struct GlassAppearanceKey: EnvironmentKey {
+    static let defaultValue = GlassAppearance.original
+}
+extension EnvironmentValues {
+    var glassAppearance: GlassAppearance {
+        get { self[GlassAppearanceKey.self] }
+        set { self[GlassAppearanceKey.self] = newValue }
+    }
+}
+
+// Let the system animate the material. Give the glyph a separate, immediate
+// response even for a short tap or a white backdrop. Never shrink the hit area.
+private struct PressResponse: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var still
+    let down: Bool
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(down && !still ? 0.89 : 1)
+            .opacity(down ? (still ? 0.54 : 0.72) : 1)
+            .animation(still || down ? nil : .spring(duration: 0.30, bounce: 0.27), value: down)
+    }
+}
+
+struct IconPress: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.modifier(PressResponse(down: configuration.isPressed))
+            .contentShape(Rectangle())
+    }
+}
+
 private struct Finish: ViewModifier {
+    @Environment(\.glassAppearance) private var appearance
     @Environment(\.palette) private var colors
     @Environment(\.accessibilityReduceTransparency) private var solid
     let radius: CGFloat
@@ -28,8 +73,8 @@ private struct Finish: ViewModifier {
         let opacity = selected ? 0.93 : colors.opacity
         if colors.glass && !solid {
             if #available(iOS 26.0, *) {
-                // Keep the system lens untinted except for active controls.
-                let glass = selected ? Glass.clear.tint(base.opacity(0.86)) : Glass.clear
+                let material = appearance.material
+                let glass = selected ? material.tint(base.opacity(0.88)) : material
                 if interactive {
                     content.glassEffect(glass.interactive(), in: shape)
                 } else {
@@ -127,7 +172,7 @@ struct QuickPreferences: View {
                     Image(systemName: "chevron.right").font(.footnote)
                 }.frame(minHeight: 44).contentShape(Rectangle())
             }.accessibilityIdentifier("settings.all")
-        }.buttonStyle(.plain).padding(20).background(.background, in: RoundedRectangle(cornerRadius: 26))
+        }.buttonStyle(IconPress()).padding(20).background(.background, in: RoundedRectangle(cornerRadius: 26))
             .shadow(color: .black.opacity(0.1), radius: 20, y: 5)
             .accessibilityAddTraits(.isModal)
     }
@@ -139,7 +184,7 @@ private enum SettingPage: String, CaseIterable {
     case storage = "存储与备份", about = "关于涛学"
     var details: (String, String) {
         switch self {
-        case .display: ("sun.max", "护眼 色调 清透 液态玻璃 夜读")
+        case .display: ("sun.max", "护眼 色调 原版 清透 液态玻璃 夜读")
         case .layout: ("rectangle.split.2x1", "简约 经典 位置 左侧 底部 自动隐藏 悬浮 固定 工具栏 沉浸")
         case .pen: ("pencil.tip", "自动整理笔迹 钢笔 中性笔 铅笔 粗细 颜色 手指 手写笔")
         case .pan: ("hand.draw", "移动 速度 灵敏度 试拖")
@@ -158,6 +203,7 @@ struct StudySettings: View {
     @Environment(\.dismiss) private var dismiss
     @State private var search = ""
     @AppStorage(InterfaceStyle.key) private var layout = InterfaceStyle.simple
+    @AppStorage(GlassAppearance.key) private var glassAppearance = GlassAppearance.original
     @AppStorage("home.dock") private var dock = DockLocation.automatic
     @AppStorage("home.hide") private var hide = true
     @AppStorage("paper.format") private var format = SheetSize.a4
@@ -191,8 +237,14 @@ struct StudySettings: View {
             return AnyView(Form {
                 Section {
                     Toggle("液态玻璃", isOn: $store.library.preferences.look.glass)
+                    if #available(iOS 26.0, *), store.library.preferences.look.glass {
+                        Picker("玻璃样式", selection: $glassAppearance) {
+                            Text("原版").tag(GlassAppearance.original)
+                            Text("清透").tag(GlassAppearance.clear)
+                        }.pickerStyle(.segmented).accessibilityIdentifier("settings.glass")
+                    }
                 } footer: {
-                    Text("系统 26 起支持清透玻璃。开启系统的降低透明度后显示实色。")
+                    Text("系统 26 起可选原版或清透玻璃。开启系统的降低透明度后显示实色。")
                 }
                 ComfortSettings()
             })
@@ -327,30 +379,40 @@ struct GlassChoice: ViewModifier {
     }
 }
 
-// One native interactive lens, on a quiet track. Avoid layering multiple
-// glass surfaces over each other while a finger is moving.
+// Keep the track quiet. Only the selection moves and refracts the background.
+// Use the same material at rest, under a finger, and during a slide.
 struct SelectionLens: ViewModifier {
     @Environment(\.palette) private var colors
+    @Environment(\.glassAppearance) private var appearance
     @Environment(\.accessibilityReduceTransparency) private var solid
+    var visible = true
     @ViewBuilder func body(content: Content) -> some View {
         if #available(iOS 26.0, *), colors.glass && !solid {
-            content.background(colors.ink.opacity(0.09), in: Capsule())
+            let lens = appearance.material.tint(colors.ink.opacity(0.14)).interactive()
+            content.glassEffect(visible ? lens : .identity, in: Capsule())
         } else {
-            content.background(colors.accent.opacity(0.14), in: Capsule())
+            content.background(colors.accent.opacity(visible ? 0.14 : 0), in: Capsule())
         }
+    }
+}
+
+struct SelectionKey: ButtonStyle {
+    let selected: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .modifier(PressResponse(down: configuration.isPressed))
+            .modifier(SelectionLens(visible: selected || configuration.isPressed))
+            .contentShape(Rectangle())
     }
 }
 
 struct SelectionTrack: ViewModifier {
     @Environment(\.palette) private var colors
     @Environment(\.accessibilityReduceTransparency) private var solid
-    @ViewBuilder func body(content: Content) -> some View {
-        if #available(iOS 26.0, *), colors.glass && !solid {
-            content.glassEffect(.clear.interactive(), in: Capsule())
-        } else {
-            content.background(colors.bar.opacity(colors.glass && !solid ? 0.78 : 1), in: Capsule())
-                .overlay { Capsule().strokeBorder(colors.ink.opacity(0.07), lineWidth: 0.6).allowsHitTesting(false) }
-        }
+    func body(content: Content) -> some View {
+        content.background(colors.bar.opacity(colors.glass && !solid ? 0.72 : 1), in: Capsule())
+            .overlay { Capsule().strokeBorder(colors.ink.opacity(0.075), lineWidth: 0.6).allowsHitTesting(false) }
+            .shadow(color: .black.opacity(0.05), radius: 7, y: 3)
     }
 }
 
@@ -372,34 +434,40 @@ extension Palette {
 }
 
 extension View {
-    // One interactive native glass surface per related group. Child keys
-    // supply their own tap target and state, with no glass stacked on glass.
+    // Share a rendering container, not one touch surface. Each button
+    // owns its glass so a press only deforms the control under the finger.
     func writingCluster() -> some View {
-        environment(\.inWritingCluster, true)
-            .padding(3).surfaceFinish(radius: 25, interactive: true)
+        GlassRow { self.environment(\.inWritingCluster, true).padding(3) }
     }
 }
 
 struct WritingKey: ButtonStyle {
     @Environment(\.palette) private var colors
+    @Environment(\.glassAppearance) private var appearance
     @Environment(\.accessibilityReduceTransparency) private var solid
     @Environment(\.isEnabled) private var enabled
     @Environment(\.inWritingCluster) private var grouped
     var selected = false
 
     @ViewBuilder func makeBody(configuration: Configuration) -> some View {
-        let label = configuration.label.opacity(enabled ? 1 : 0.36)
-        if grouped {
+        let down = enabled && configuration.isPressed
+        let label = configuration.label
+            .modifier(PressResponse(down: down))
+            .opacity(enabled ? 1 : 0.36)
+            .contentShape(Rectangle())
+        if #available(iOS 26.0, *), colors.glass && !solid {
+            let glass = appearance.material
+            let dark = selected && !grouped
+            let base = dark ? glass.tint(colors.accent.opacity(0.9)) : glass
             label.background {
-                Capsule().fill(colors.accent.opacity(configuration.isPressed ? 0.21 : selected ? 0.12 : 0))
+                // Keep selection visible even where adjacent glass keys merge.
+                Capsule().fill(colors.ink.opacity(down ? 0.22 : selected && grouped ? 0.13 : 0))
                     .padding(2)
             }
-        } else if #available(iOS 26.0, *), colors.glass && !solid {
-            let glass = selected ? Glass.clear.tint(colors.accent.opacity(0.86)) : Glass.clear
-            label.glassEffect(glass.interactive(), in: Capsule())
+            .glassEffect(base.interactive(), in: Capsule())
         } else {
-            label.background(selected ? colors.accent : colors.bar, in: Capsule())
-                .opacity(configuration.isPressed ? 0.57 : 1)
+            let active = grouped ? colors.ink.opacity(0.13) : colors.accent
+            label.background(selected ? active : colors.bar, in: Capsule())
         }
     }
 }

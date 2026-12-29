@@ -81,7 +81,7 @@ extension Editor {
             }, more: openPenSettings)
                 if !usesFloatingBar || width < 574 {
                     HStack(spacing: 6) {
-                        favoritePens
+                        favoritePens.writingCluster()
                         Text("长按保存当前笔").font(.caption).foregroundStyle(colors.icon)
                     }
                 }
@@ -527,6 +527,7 @@ extension Editor {
 }
 
 struct StripButton: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var still
     @Environment(\.palette) private var colors
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -534,7 +535,9 @@ struct StripButton: ButtonStyle {
             .foregroundStyle(colors.icon)
             .padding(.horizontal, 3).frame(maxWidth: .infinity, minHeight: 44)
             .contentShape(Rectangle())
-            .background(colors.accent.opacity(configuration.isPressed ? 0.14 : 0), in: Capsule())
+            .surfaceFinish(radius: 22, interactive: true)
+            .scaleEffect(configuration.isPressed && !still ? 0.96 : 1)
+            .opacity(configuration.isPressed ? 0.68 : 1)
     }
 }
 
@@ -557,7 +560,6 @@ private struct NoteChoice: ButtonStyle {
 private struct TrayPicker: View {
     let selected: EditorCategory
     let pick: (EditorCategory) -> Void
-    @Namespace private var highlight
     @Environment(\.palette) private var colors
     @Environment(\.accessibilityReduceMotion) private var reduce
     @GestureState private var tracking: EditorCategory?
@@ -573,14 +575,9 @@ private struct TrayPicker: View {
                             .lineLimit(1).minimumScaleFactor(0.72)
                             .foregroundStyle(option == shown ? colors.accent : colors.ink.opacity(0.72))
                             .frame(maxWidth:.infinity,minHeight:34)
-                            .background {
-                                if option == shown {
-                                    Color.clear.modifier(SelectionLens())
-                                        .matchedGeometryEffect(id:"tray",in:highlight)
-                                }
-                            }
                             .frame(height:44).contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityAddTraits(option == selected ? .isSelected : [])
+                    }.buttonStyle(SelectionKey(selected: option == shown))
+                        .accessibilityAddTraits(option == selected ? .isSelected : [])
                 }
             }
             .animation(reduce ? nil : .snappy(duration:0.20), value:shown)
@@ -703,6 +700,7 @@ private struct FloatingInstruments<Items: View>: View {
         }
         .foregroundStyle(drag == .zero ? colors.icon.opacity(0.68) : colors.keyInk)
         .frame(width: 44, height: 44).contentShape(Rectangle())
+        .surfaceFinish(radius: 22, interactive: true)
         .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
             .updating($drag) { value, delta, _ in delta = value.translation }
             .onEnded { value in

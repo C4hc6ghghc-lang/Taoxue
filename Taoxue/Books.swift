@@ -600,7 +600,7 @@ extension BookShelf {
                                             }
                                             Spacer(minLength: 0)
                                         }.contentShape(Rectangle())
-                                    }.buttonStyle(.plain).accessibilityIdentifier(book.draft ? "desk.draft" : "desk.notebook")
+                                    }.buttonStyle(ShelfPress()).accessibilityIdentifier(book.draft ? "desk.draft" : "desk.notebook")
                                     Button { editing = book } label: {
                                         Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
                                     }.buttonStyle(.plain)
@@ -657,7 +657,7 @@ extension BookShelf {
                         Image(systemName: "gearshape").frame(width: 44, height: 44)
                     }.accessibilityLabel("设置").accessibilityIdentifier("desk.settings")
                 }
-            }.buttonStyle(.plain).surfaceFinish(radius: 24, interactive: true)
+            }.buttonStyle(WritingKey()).writingCluster()
         }
     }
 
@@ -676,11 +676,11 @@ extension BookShelf {
             } label: {
                 Image(systemName: subject == nil ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
                     .frame(width: 44, height: 44)
-            }.buttonStyle(.plain).accessibilityLabel(subject?.rawValue ?? "筛选学科")
+            }.buttonStyle(IconPress()).accessibilityLabel(subject?.rawValue ?? "筛选学科")
             if !archived {
                 Button(action: newBook) {
                     Image(systemName: "plus").font(.title3).frame(width: 44, height: 44)
-                }.buttonStyle(.plain).surfaceFinish(radius: 22, interactive: true)
+                }.buttonStyle(WritingKey())
                     .accessibilityIdentifier("desk.create").accessibilityLabel("新建")
             }
         }

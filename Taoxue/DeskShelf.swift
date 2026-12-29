@@ -199,7 +199,7 @@ struct MoreRecent: View {
                         }.padding(.vertical, 8).padding(.horizontal, 11).background(
                             colors.bar, in: RoundedRectangle(cornerRadius: 14)
                         ).contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityIdentifier(book.source == nil ? "desk.resume" : "desk.recent")
+                    }.buttonStyle(ShelfPress()).accessibilityIdentifier(book.source == nil ? "desk.resume" : "desk.recent")
                 }
             }
         }.frame(height: 64).scrollIndicators(.hidden)

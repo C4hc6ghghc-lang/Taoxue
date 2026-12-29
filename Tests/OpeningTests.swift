@@ -50,7 +50,19 @@ final class OpeningTests: XCTestCase {
                 tap(control("进入沉浸", "writing.immerse"), "进入沉浸")
                 tap(control("退出沉浸", "writing.expand"), "退出沉浸")
                 tap(handle, "轻点手柄固定")
-                tap(writing, "再开书写工具")
+                // Capture real OS compositing. The simulator host takes the
+                // held frame while XCUI is blocked in the press call.
+                XCTAssertTrue(writing.waitForExistence(timeout: 6))
+                XCTAssertTrue(writing.isHittable)
+                let evidence = FileManager.default.temporaryDirectory
+                func capture(_ phase: String) {
+                    let url = evidence.appendingPathComponent("taoxue-touch-" + phase + ".png")
+                    try? XCUIScreen.main.screenshot().pngRepresentation.write(to: url, options: .atomic)
+                }
+                print("Opening path: 按住书写工具 " + String(describing: writing.frame))
+                capture("before")
+                writing.press(forDuration: 3.5)
+                capture("after")
                 let more = app.buttons.matching(NSPredicate(format: "label == '显示全部书写工具'")).firstMatch
                 tap(more, "查看全部书写工具")
                 let split = app.buttons.matching(NSPredicate(
