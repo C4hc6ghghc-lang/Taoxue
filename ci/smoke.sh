@@ -28,6 +28,10 @@ for label,prefix in [('iPad','iPad'),('iPhone-17','iPhone 17')]:
         sys.exit('No available simulator for '+label)
     print(match['udid'],label,match['name'])
 PY
+# Let first-boot migration overlap the two compiler invocations. The
+# bootstatus barrier below still waits before installing either build.
+device=$(awk '$2=="iPad" {print $1}' "$tmp/targets")
+xcrun simctl boot "$device" || echo "Will retry with bootstatus before the upgrade check."
 xcodebuild -quiet -project Taoxue.xcodeproj -scheme Taoxue -configuration Debug \
   -destination 'generic/platform=iOS Simulator' -derivedDataPath "$tmp/DD" \
   ONLY_ACTIVE_ARCH=NO ARCHS="$(uname -m)" build
