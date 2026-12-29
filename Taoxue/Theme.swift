@@ -61,8 +61,8 @@ extension View {
         padding(.horizontal, 16).padding(.vertical, 11).surfaceFinish(radius: 22)
     }
     func themed(_ colors: Palette) -> some View {
-        foregroundStyle(colors.presented.ink).tint(colors.presented.accent).buttonStyle(TaoButton())
-            .environment(\.palette, colors.presented)
+        foregroundStyle(colors.interfaceColors.ink).tint(colors.interfaceColors.accent).buttonStyle(TaoButton())
+            .environment(\.palette, colors.interfaceColors)
     }
 }
 struct TaoButton: ButtonStyle {
@@ -87,139 +87,216 @@ struct TaoButton: ButtonStyle {
     }
 }
 
-struct AppearanceSettings: View {
-    @Environment(\.dismiss) private var dismiss
-    @Binding var palette: Palette
-    @State private var reset = false
+extension Palette {
+    func symbol(_ name: String) -> Color { icon }
+}
+
+struct QuickPreferences: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.taoStyle) private var style
+    @AppStorage("eye.mode") private var eye = EyeStyle.off
+    @AppStorage("ink.neaten") private var tidy = false
+    @AppStorage("writing.floating") private var floating = false
+    let close: () -> Void
+    let expand: () -> Void
     var body: some View {
-        NavigationStack {
-            Form {
-                PanSettingsLink()
-                InterfaceChooser()
-                WritingPreferences()
-                ColorChoice(palette: $palette)
-                Section {
-                    Toggle("液态玻璃", isOn: $palette.glass)
-                    if palette.glass {
-                        if #available(iOS 26.0, *) {
-                            Text("清透").foregroundStyle(.secondary)
-                        } else {
-                            Adjust("着色浓度", $palette.opacity, 0.1...0.95)
-                        }
-                    }
-                } footer: {
-                    if #available(iOS 26.0, *) {
-                        Text("使用原生清透玻璃。系统开启「降低透明度」时会改用实色。")
-                    } else {
-                        Text("当前系统使用磨砂玻璃。iOS 26 及以上支持系统液态玻璃。")
-                    }
-                }
-                if palette.paletteIndex == 0 {
-                    Section("界面色调") {
-                        ColorPicker("背景", selection: $palette.background.color, supportsOpacity: false)
-                        ColorPicker("图标", selection: $palette.symbols.color, supportsOpacity: false)
-                        ColorPicker("文字", selection: $palette.text.color, supportsOpacity: false)
-                        ColorPicker("工具栏", selection: $palette.toolbar.color, supportsOpacity: false)
-                        ColorPicker("选中状态", selection: $palette.selection.color, supportsOpacity: false)
-                    }
-                }
-                ComfortSettings()
-                Section("关于涛学") {
-                    LabeledContent(
-                        "当前版本",
-                        value: (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-                            ?? "—") + " ("
-                            + (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—") + ")"
-                    )
-                }
-                Section {
-                    Button("恢复默认黑白外观", role: .destructive) { reset = true }
-                        .confirmationDialog("恢复默认黑白外观？", isPresented: $reset, titleVisibility: .visible) {
-                            Button("恢复默认", role: .destructive) { palette = Palette() }
-                        } message: {
-                            Text("会重置界面配色与玻璃效果，笔迹、纸张和拖纸速度保持不变。")
-                        }
-                }
-            }.scrollContentBackground(.hidden).background(palette.presented.page)
-                .navigationTitle("外观").navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } }
-                }
-        }.environment(\.palette, palette.presented)
-            .tint(palette.presented.accent).buttonStyle(.automatic)
+        VStack(spacing: 14) {
+            HStack {
+                Text("设置").font(.title2.bold())
+                Spacer()
+                Button(action: close) {
+                    Image(systemName: "xmark").frame(width: 44, height: 44)
+                }.accessibilityLabel("关闭设置")
+            }
+            Divider()
+            Toggle("液态玻璃", isOn: $store.library.preferences.look.glass)
+            if style == .simple { Toggle("悬浮工具栏", isOn: $floating) }
+            Toggle("整理笔迹", isOn: $tidy)
+            HStack {
+                Text("护眼显示")
+                Spacer()
+                Picker("护眼显示", selection: $eye) {
+                    ForEach(EyeStyle.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }.labelsHidden()
+            }
+            Divider()
+            Button(action: expand) {
+                HStack {
+                    Text("全部设置").fontWeight(.medium)
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.footnote)
+                }.frame(minHeight: 44).contentShape(Rectangle())
+            }.accessibilityIdentifier("settings.all")
+        }.buttonStyle(.plain).padding(20).background(.background, in: RoundedRectangle(cornerRadius: 26))
+            .shadow(color: .black.opacity(0.1), radius: 20, y: 5)
+            .accessibilityAddTraits(.isModal)
     }
 }
 
-private struct ColorChoice: View {
-    @Binding var palette: Palette
-    private func sample(_ tone: PaperTone) -> Palette {
-        var p = palette
-        p.tone = tone
-        return p.presented
-    }
-    var body: some View {
-        Section {
-            Picker("界面配色", selection: $palette.paletteIndex) {
-                Text("自定义").tag(0)
-                Text("月白").tag(1)
-                Text("淡彩").tag(2)
-            }.pickerStyle(.segmented)
-            if palette.isMoon {
-                Horizon(palette: palette.presented).frame(height: 78)
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .accessibilityLabel("月白，暖白底色与灰蓝色工具")
-            } else if palette.tone != nil {
-                HStack(spacing: 8) {
-                    ForEach(PaperTone.allCases, id: \.self) { tone in
-                        let picked = palette.tone == tone
-                        let accent = Color(uiColor: UIColor(rgb: tone.tones.accent))
-                        Button {
-                            palette.lastTone = tone
-                            palette.tone = tone
-                        } label: {
-                            VStack(spacing: 7) {
-                                Horizon(palette: sample(tone)).frame(height: 52)
-                                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                                    .overlay(alignment: .topLeading) {
-                                        if picked {
-                                            Image(systemName: "checkmark.circle.fill")
-                                                .symbolRenderingMode(.palette).foregroundStyle(.white,accent)
-                                                .font(.headline).padding(5)
-                                        }
-                                    }.padding(.horizontal, 5)
-                                Text(tone.rawValue).font(.subheadline.weight(.medium))
-                            }
-                            .foregroundStyle(accent)
-                            .padding(.vertical, 10).frame(maxWidth: .infinity)
-                            .background(
-                                accent.opacity(picked ? 0.10 : 0.035), in: RoundedRectangle(cornerRadius: 17)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 17).stroke(
-                                    accent.opacity(picked ? 0.52 : 0), lineWidth: 1.5)
-                            )
-                            .contentShape(Rectangle())
-                        }.buttonStyle(.plain).accessibilityAddTraits(picked ? .isSelected : [])
-                    }
-                }
-            }
-        } footer: {
-            Text("只改变界面，笔色和纸张保持原样。选择自定义可恢复原有配色。")
+private enum SettingPage: String, CaseIterable {
+    case display = "外观与显示", layout = "导航与布局", pen = "画笔与书写", pan = "手势与拖纸"
+    case paper = "纸张与模板", reading = "资料与阅读", focus = "专注与计时", power = "性能与节能"
+    case storage = "存储与备份", about = "关于涛学"
+    var details: (String, String) {
+        switch self {
+        case .display: ("sun.max", "护眼 色调 清透 液态玻璃 夜读")
+        case .layout: ("rectangle.split.2x1", "简约 经典 位置 左侧 底部 自动隐藏 悬浮 固定 工具栏 沉浸")
+        case .pen: ("pencil.tip", "自动整理笔迹 钢笔 中性笔 铅笔 粗细 颜色 手指 手写笔")
+        case .pan: ("hand.draw", "移动 速度 灵敏度 试拖")
+        case .paper: ("doc", "新建 默认 规格 A4 大学 信纸 方格 横线")
+        case .reading: ("books.vertical", "连续 滚动 翻页 分栏 草稿 封面 列表")
+        case .focus: ("timer", "小橘 提醒 休息")
+        case .power: ("battery.75percent", "续航 省电 画质 耗电 性能")
+        case .storage: ("externaldrive", "完整备份 恢复 原件 本地")
+        case .about: ("info.circle", "版本 构建号")
         }
     }
 }
 
-extension Palette {
-    func symbol(_ name: String) -> Color {
-        guard tone != nil else { return icon }
-        switch name {
-        case "pencil.and.ruler", "square.and.pencil", "note.text", "highlighter", "sun.horizon":
-            return Color(uiColor: UIColor(rgb: 0xA05A13))
-        case "rectangle.split.2x1", "rectangle.3.group", "photo", "books.vertical", "book.closed":
-            return Color(uiColor: UIColor(rgb: 0x10776D))
-        case "eraser", "timer", "heart", "paintpalette":
-            return Color(uiColor: UIColor(rgb: 0xAD456E))
-        default: return icon
+struct StudySettings: View {
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    @State private var search = ""
+    @AppStorage(InterfaceStyle.key) private var layout = InterfaceStyle.simple
+    @AppStorage("home.dock") private var dock = DockLocation.automatic
+    @AppStorage("home.hide") private var hide = true
+    @AppStorage("paper.format") private var format = SheetSize.a4
+    @AppStorage("paper.pattern") private var pattern = Pattern.grid
+    @AppStorage("paper.campus") private var campus = ""
+    @AppStorage("annotate.continuous") private var continuous = true
+    @AppStorage("notebook.continuous") private var notebooks = false
+    @AppStorage("split.documentFirst") private var first = true
+    @AppStorage("library.presentation.v2") private var library = "auto"
+    let backup: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(SettingPage.allCases.filter { search.isEmpty ||
+                    ($0.rawValue + " " + $0.details.1).localizedStandardContains(search)
+                }, id: \.self) { page in
+                    NavigationLink {
+                        destination(page).navigationTitle(page.rawValue).navigationBarTitleDisplayMode(.inline)
+                    } label: {
+                        Label(page.rawValue, systemImage: page.details.0).frame(minHeight: 36)
+                    }
+                }
+            }.navigationTitle("设置").searchable(text: $search, prompt: "搜索设置")
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
+        }.buttonStyle(.automatic).tint(Color.primary)
+    }
+    private func destination(_ page: SettingPage) -> AnyView {
+        switch page {
+        case .display:
+            return AnyView(Form {
+                Section {
+                    Toggle("液态玻璃", isOn: $store.library.preferences.look.glass)
+                } footer: {
+                    Text("系统 26 起支持清透玻璃。开启系统的降低透明度后显示实色。")
+                }
+                ComfortSettings()
+            })
+        case .layout:
+            return AnyView(Form {
+                InterfaceChooser()
+                if layout == .simple {
+                    Section {
+                        Picker("导航位置", selection: $dock) {
+                            ForEach(DockLocation.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                        }.accessibilityIdentifier("settings.dock")
+                        Toggle("5 秒后自动隐藏", isOn: $hide)
+                    } footer: {
+                        Text("上下滚动或点边缘的小把手唤回。窄窗口使用底部导航。")
+                    }
+                    WritingPreferences()
+                }
+            })
+        case .pen: return AnyView(HomePenPreferences())
+        case .pan: return AnyView(PanSettings())
+        case .power: return AnyView(Form { ComfortSettings(powerOnly: true) })
+        case .paper:
+            return AnyView(Form {
+                Section("书桌新建时使用") {
+                    Picker("尺寸", selection: $format) {
+                        ForEach(SheetSize.allCases, id: \.self) { Text($0.label).tag($0) }
+                    }
+                    Picker("底纹", selection: $pattern) {
+                        ForEach(Pattern.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                    Picker("大学信纸", selection: $campus) {
+                        Text("无").tag("")
+                        ForEach(Campus.allCases, id: \.self) { Text($0.rawValue).tag($0.rawValue) }
+                    }
+                }
+            })
+        case .reading:
+            return AnyView(Form {
+                Section("连续翻页") {
+                    Toggle("资料和草稿", isOn: $continuous)
+                    Toggle("笔记本", isOn: $notebooks)
+                }
+                Section {
+                    Toggle("新分栏默认资料在左", isOn: $first)
+                    Picker("资料库显示", selection: $library) {
+                        Text("自动").tag("auto")
+                        Text("封面").tag("covers")
+                        Text("列表").tag("list")
+                    }
+                }
+            })
+        case .focus:
+            return AnyView(Form {
+                Toggle("计时中提醒休息", isOn: $store.library.preferences.remind)
+                    .onChange(of: store.library.preferences.remind) { _, _ in store.notify() }
+                Toggle("书写时显示小橘", isOn: $store.library.preferences.editorCat.visible)
+            })
+        case .storage:
+            return AnyView(Form {
+                LabeledContent("本地本子", value: String(store.library.books.count))
+                LabeledContent("本地资料", value: String(store.library.files.count))
+                Section {
+                    Button("完整备份", action: backup)
+                } footer: {
+                    Text("恢复时请前往资料库，在导入方式中选择「恢复备份」。")
+                }
+            })
+        case .about:
+            return AnyView(Form {
+                LabeledContent("版本", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—")
+                LabeledContent("构建号", value: Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "—")
+            })
+        }
+    }
+}
+
+private struct HomePenPreferences: View {
+    @AppStorage("ink.neaten") private var tidy = false
+    @AppStorage("ink.pencilOnly.iPad") private var pencilOnly = false
+    @AppStorage("ink.rack.v20") private var data = Data()
+    @AppStorage("ink.color") private var color = 0x111111
+    @AppStorage("ink.width") private var width = 3.0
+    private var rack: PenRack { PenRack.restore(data, color: color, width: width) }
+    private func save(_ mode: Instrument, value: Double? = nil) {
+        var next = rack
+        next.remember(mode, color: next[mode].color, width: value ?? next[mode].width)
+        if let encoded = try? JSONEncoder().encode(next) { data = encoded }
+    }
+    var body: some View {
+        Form {
+            Section("下次打开时使用") {
+                Picker("常用笔", selection: Binding(get: { rack.last }, set: { save($0) })) {
+                    ForEach(Instrument.allCases.filter { $0.canWrite }, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                Adjust("粗细", Binding(get: { rack[rack.last].width }, set: { save(rack.last, value: $0) }), 0.5...40)
+            }
+            Section {
+                Toggle("自动整理笔迹", isOn: $tidy)
+                if UIDevice.current.userInterfaceIdiom == .pad {
+                    Toggle("只用手写笔写字", isOn: $pencilOnly)
+                }
+            } footer: {
+                Text("若第三方笔不能书写，请关闭「只用手写笔写字」。在纸上再点当前笔，可随时换笔和颜色。")
+            }
         }
     }
 }
@@ -257,8 +334,7 @@ struct SelectionLens: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var solid
     @ViewBuilder func body(content: Content) -> some View {
         if #available(iOS 26.0, *), colors.glass && !solid {
-            content.glassEffect(.clear.tint(colors.accent.opacity(0.12))
-                .interactive(), in: Capsule())
+            content.background(colors.ink.opacity(0.09), in: Capsule())
         } else {
             content.background(colors.accent.opacity(0.14), in: Capsule())
         }
@@ -343,7 +419,7 @@ private struct WritingPreferences: View {
             } header: {
                 Text("书写")
             } footer: {
-                Text("点书写界面右上角的向上箭头进入沉浸。开启自动模式后，连续书写并停笔片刻也可进入。悬浮时拖动左端的六个点，轻点可固定回顶部。")
+                Text("点书写界面右上角的向上箭头进入沉浸。开启自动模式后，连续书写并停笔片刻也可进入。悬浮时拖动左端的六个点，轻点可在本次书写中固定回顶部。")
             }
         }
     }

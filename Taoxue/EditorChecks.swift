@@ -599,7 +599,7 @@
             joinMargin(.half, left: true)
             await settle(660)
             precondition(firstLink.board === right && showing.visibleMargins[155]?.ink.drawing.strokes.count == 1)
-            precondition(store.library.preferences.look.presented.selection == PaperTone.sea.tones.accent)
+            precondition(store.library.preferences.look.interfaceColors.selection == Palette().selection)
             snapshot("study")
             marginControls = nil
             tray.show(.writing, on: .main)

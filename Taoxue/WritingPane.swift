@@ -148,7 +148,7 @@ extension Editor {
                     Companion(
                         layout: $store.library.preferences.editorCat, writing: true,
                         paused: link.drawing || library || timer || editPaper != nil || directory != nil
-                            || appearance || memo != nil || tray.category != nil)
+                            || memo != nil || tray.category != nil)
                 }
             }
         }.clipped()

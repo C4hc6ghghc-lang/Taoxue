@@ -34,7 +34,8 @@ struct Editor: View {
     @State var openText = false
     @AppStorage("memo.dock.fraction") var noteFraction = 0.45
     @State var quietWriting = false
-    @AppStorage("writing.floating") var floating = false
+    @AppStorage("writing.floating") private var preferFloating = false
+    @State var floating = false
     @AppStorage("writing.automatic") var automatic = false
     @State private var pace = ImmersionPace()
     var usesFloatingBar: Bool {
@@ -47,8 +48,6 @@ struct Editor: View {
     @State var notesOnly = false
     @State var photoPicker = false
     @State var timer = false
-    @State var appearance = false
-    @State var panSettings = false
     @State var settings = false
     @State var preparing = false
     @State var library = false
@@ -118,15 +117,13 @@ struct Editor: View {
             .sheet(isPresented: $switching, onDismiss: finishSwitch) {
                 BookSwitcher(current: book.id) { nextDocument = $0 }
             }
-            .sheet(isPresented: $panSettings) { PanSettingsSheet() }
             .sheet(isPresented: $timer) { TimerPanel() }
-            .sheet(isPresented: $appearance) { AppearanceSettings(palette: $store.library.preferences.look) }
     }
 
     private var writingPanels: some View {
         AnyView(sessionPanels)
             .sheet(isPresented: $settings, onDismiss: rememberPen) {
-                PenPanel(tools: $tools, apply: setColor, finish: { settings = false })
+                PenPanel(tools: $tools, apply: setColor, finish: { settings = false }, selectPen: choose)
             }
             .sheet(item: $draftRequest) { request in
                 DraftPicker(source: book, request: request, desk: desk, stacked: stacked) { item, fresh, left in
@@ -295,7 +292,7 @@ struct Editor: View {
         automatic && style == .simple && !quietWriting && phase == .active && tools.mode.canWrite
             && memo == nil && !changingMargin && !tray.quickInk && tray.category == nil
             && !photoPicker && clear == nil && pdfRequest == nil && pdfDelivery == nil
-            && !settings && !appearance && !panSettings && !library && !timer && !switching
+            && !settings && !library && !timer && !switching
             && directory == nil && typing == nil && editPaper == nil && draftRequest == nil
             && opened == nil && !preparing && dividerPreview == nil && store.error == nil
             && store.writingID == book.id && !UIAccessibility.isVoiceOverRunning
@@ -317,6 +314,7 @@ struct Editor: View {
     }
     func enter() {
         guard !ready else { return }
+        floating = preferFloating
         tools.tidy = tidy
         let recovered = PenRack.restore(savedPens, color: savedColor, width: savedWidth)
         pens = recovered

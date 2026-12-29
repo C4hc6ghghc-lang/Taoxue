@@ -6,7 +6,10 @@ struct BookShelf: View {
     @Environment(\.taoStyle) private var style
     @Environment(\.palette) private var colors
     @State private var making = false
-    @State private var appearances = false
+    let openSettings: () -> Void
+    @AppStorage("paper.format") private var format = SheetSize.a4
+    @AppStorage("paper.pattern") private var pattern = Pattern.grid
+    @AppStorage("paper.campus") private var campus = ""
     @State private var timer = false
     @EnvironmentObject var store: Store
     @State private var archived = false
@@ -33,7 +36,6 @@ struct BookShelf: View {
                     .onAppear {
                         let args = ProcessInfo.processInfo.arguments
                         if args.contains("-cardMaker") { making = true }
-                        if args.contains("-showLayout") { appearances = true }
                     }
                 #endif
                 .sheet(
@@ -53,11 +55,9 @@ struct BookShelf: View {
                         subject = nil
                         created = book
                     }.presentationDetents([.large]).presentationSizingForExam()
-                }.sheet(isPresented: $appearances) {
-                    AppearanceSettings(palette: $store.library.preferences.look)
                 }.sheet(isPresented: $timer) { TimerPanel() }.toolbar {
                     if style == .classic {
-                        Button("外观", systemImage: "paintpalette") { appearances = true }
+                        Button("设置", systemImage: "gearshape", action: openSettings)
                         Button("完整备份", systemImage: "externaldrive.badge.plus") { store.export(nil) }
                     }
                 }.sheet(
@@ -111,7 +111,7 @@ struct BookShelf: View {
                 ) {
                     if !archived {
                         Button {
-                            editing = Book(name: "", draft: draft, subject: subject)
+                            newBook()
                         } label: {
                             VStack(spacing: 12) {
                                 Image(systemName: "plus").font(.largeTitle.weight(.thin))
@@ -549,59 +549,19 @@ extension BookShelf {
             let recent = store.library.recentBooks
             ScrollView {
                 VStack(alignment: .leading, spacing: wide ? 20 : 13) {
-                    HStack(spacing: 9) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("书桌").font(.largeTitle.bold()).lineLimit(1)
-                            Text(Date.now, format: .dateTime.month().day().weekday(.wide)).font(.subheadline)
-                                .foregroundStyle(colors.ink.opacity(0.62))
-                        }
-                        Spacer()
-                        if !archived {
-                            BarButton(
-                                finding ? "收起" : "查找", finding ? "xmark" : "magnifyingglass",
-                                selected: finding
-                            ) {
-                                search = ""
-                                finding.toggle()
-                            }.keyboardShortcut("f", modifiers: .command)
-                        }
-                        BarButton("完整备份", "externaldrive.badge.plus") { store.export(nil) }
-                        BarButton("外观", "paintpalette") { appearances = true }
-                    }.padding(.top, wide ? 22 : 12)
+                    deskTitle.padding(.top, wide ? 22 : 12)
                     if finding && !archived {
                         StudySearch(text: $search, prompt: "书名、学科或学校", focusOnOpen: true)
                         Text("全部本子  ·  \(visible.count)").font(.headline)
                     } else if !archived {
-                        if wide {
-                            HStack(spacing: 16) {
-                                RecentDesk(books: recent, wide: true, draft: draft, create: newBook)
-                                deskShortcuts(wide: true).frame(width: min(space.size.width * 0.28, 267))
-                            }
-                        } else {
-                            RecentDesk(books: recent, wide: false, draft: draft, create: newBook)
-                            deskShortcuts(wide: false)
-                        }
-                        if recent.count > 1 { MoreRecent(books: Array(recent.dropFirst())) }
-                    }
-                    if !finding {
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack(spacing: wide ? 21 : 15) {
-                                Picker("本子类型", selection: $draft) {
-                                    Text("草稿纸").tag(true)
-                                    Text("笔记本").tag(false)
-                                }.pickerStyle(.segmented).frame(maxWidth: 264)
-                                    .accessibilityIdentifier("desk.collection")
-                                Spacer(minLength: 0)
-                                if !archived { createNotebook.fixedSize(horizontal: true, vertical: false) }
-                            }
-                            if !store.library.books.isEmpty {
-                                ChoiceStrip(
-                                    choices: [nil] + Subject.allCases.map(Optional.some), selection: $subject,
-                                    compact: !wide
-                                ) { $0?.rawValue ?? (wide ? "全部学科" : "全部") }
-                            }
+                        if !recent.isEmpty {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text("最近学习").font(.headline)
+                                MoreRecent(books: recent)
+                            }.padding(.bottom, 4)
                         }
                     }
+                    if !finding { collectionBar }
                     if visible.isEmpty && finding {
                         ContentUnavailableView.search(text: search)
                     } else if visible.isEmpty {
@@ -613,7 +573,7 @@ extension BookShelf {
                             } else if subject != nil {
                                 Text("可以选择其他学科，或新建一份。")
                             } else {
-                                Text("点「新建」选择纸张和尺寸。")
+                                Text("点「＋」新建，选择纸张和尺寸。")
                             }
                         }
                     } else {
@@ -641,7 +601,9 @@ extension BookShelf {
                                             Spacer(minLength: 0)
                                         }.contentShape(Rectangle())
                                     }.buttonStyle(.plain).accessibilityIdentifier(book.draft ? "desk.draft" : "desk.notebook")
-                                    BarButton("整理", "slider.horizontal.3") { editing = book }
+                                    Button { editing = book } label: {
+                                        Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
+                                    }.buttonStyle(.plain)
                                         .accessibilityLabel("整理《\(book.name)》")
                                 }.padding(.vertical, 16).overlay(alignment: .bottom) { Divider() }
                             }
@@ -663,60 +625,63 @@ extension BookShelf {
         }
     }
 
-    fileprivate func newBook() { editing = Book(name: "", draft: draft, subject: subject) }
+    fileprivate func newBook() {
+        var page = Paper()
+        page.format(format)
+        page.pattern = pattern
+        page.school = Campus(rawValue: campus)
+        editing = Book(name: "", draft: draft, subject: subject, pages: [Leaf(paper: page)])
+    }
 
-    @ViewBuilder fileprivate var createNotebook: some View {
-        let button = Button(action: newBook) {
-            Label("新建", systemImage: "plus")
-                .font(.body.weight(.semibold))
-                .foregroundStyle(colors.contrast)
-                .lineLimit(1)
-        }
-        .tint(colors.accent)
-        .controlSize(.large)
-        .accessibilityIdentifier("desk.create")
-        if #available(iOS 26, *), colors.glass {
-            button.buttonStyle(.glassProminent)
-        } else {
-            button.buttonStyle(.borderedProminent)
+    private var deskTitle: some View {
+        HStack(spacing: 4) {
+            Text("书桌").font(.largeTitle.bold())
+            Spacer()
+            HStack(spacing: 0) {
+                if !archived {
+                    Button {
+                        search = ""
+                        finding.toggle()
+                    } label: {
+                        Image(systemName: finding ? "xmark" : "magnifyingglass").frame(width: 44, height: 44)
+                    }.accessibilityLabel(finding ? "结束查找" : "查找").keyboardShortcut("f", modifiers: .command)
+                }
+                Menu {
+                    Button("制作答题卡", systemImage: "list.clipboard") { making = true }
+                    Button("学习计时", systemImage: "timer") { timer = true }
+                    Button("完整备份", systemImage: "externaldrive.badge.plus") { store.export(nil) }
+                } label: { Image(systemName: "ellipsis").frame(width: 44, height: 44) }
+                    .accessibilityLabel("更多")
+                Button(action: openSettings) {
+                    Image(systemName: "gearshape").frame(width: 44, height: 44)
+                }.accessibilityLabel("设置").accessibilityIdentifier("desk.settings")
+            }.buttonStyle(.plain).surfaceFinish(radius: 24, interactive: true)
         }
     }
 
-    fileprivate func deskShortcuts(wide: Bool) -> some View {
-        let layout = wide ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
-        return layout {
-            shortcut("答题卡", "list.clipboard", wide) { making = true }
-            Divider()
-            shortcut(store.library.journal.active == nil ? "计时" : "计时中", "timer", wide) { timer = true }
-            Divider()
-            shortcut("资料库", "books.vertical", wide) { store.tab = .library }
-        }.frame(height: wide ? 194 : 54).surfaceFinish(radius: 20)
-    }
-
-    fileprivate func shortcut(_ title: String, _ symbol: String, _ wide: Bool, perform: @escaping () -> Void)
-        -> some View
-    {
-        Button(action: perform) {
-            HStack(spacing: 6) {
-                Image(systemName: symbol).frame(width: 23).foregroundStyle(colors.symbol(symbol))
-                if symbol == "timer", let session = store.library.journal.active {
-                    TimelineView(
-                        .animation(
-                            minimumInterval: 1,
-                            paused: !session.running || store.tab != .desk || store.writingID != nil)
-                    ) { tick in Text(clockText(session.effective(tick.date))).monospacedDigit() }
-                } else {
-                    Text(title)
+    private var collectionBar: some View {
+        HStack(spacing: 5) {
+            Picker("本子类型", selection: $draft) {
+                Text("草稿纸").tag(true)
+                Text("笔记本").tag(false)
+            }.pickerStyle(.segmented).frame(maxWidth: 226).accessibilityIdentifier("desk.collection")
+            Spacer(minLength: 0)
+            Menu {
+                Picker("学科", selection: $subject) {
+                    Text("全部学科").tag(nil as Subject?)
+                    ForEach(Subject.allCases, id: \.self) { Text($0.rawValue).tag(Optional($0)) }
                 }
-                if wide {
-                    Spacer()
-                    Image(systemName: "chevron.right").font(.caption).opacity(0.45)
-                }
-            }.foregroundStyle(colors.icon).font(.subheadline.weight(.medium)).lineLimit(1).minimumScaleFactor(
-                0.72
-            ).padding(.horizontal, wide ? 18 : 2).frame(maxWidth: .infinity, maxHeight: .infinity)
-                .contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityLabel(title)
+            } label: {
+                Image(systemName: subject == nil ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
+                    .frame(width: 44, height: 44)
+            }.buttonStyle(.plain).accessibilityLabel(subject?.rawValue ?? "筛选学科")
+            if !archived {
+                Button(action: newBook) {
+                    Image(systemName: "plus").font(.title3).frame(width: 44, height: 44)
+                }.buttonStyle(.plain).surfaceFinish(radius: 22, interactive: true)
+                    .accessibilityIdentifier("desk.create").accessibilityLabel("新建")
+            }
+        }
     }
 }
 

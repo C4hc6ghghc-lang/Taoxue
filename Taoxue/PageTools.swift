@@ -169,6 +169,7 @@ struct PagePeek: View {
     let hint: PageHint?
     var showPicture: Bool
     var fine: Bool
+    var leading = false
     @Environment(\.palette) private var colors
     @State private var displayed: PageHint?
     @State private var preview: UIImage?
@@ -195,7 +196,7 @@ struct PagePeek: View {
                 Text(title).font(.caption).lineLimit(1).frame(maxWidth:120)
             }
             if showPicture && count > 35 {
-                Text(fine ? "上下微调" : "向左移可微调").font(.caption2.weight(.medium)).foregroundStyle(colors.icon)
+                Text(fine ? "上下微调" : (leading ? "向右移可微调" : "向左移可微调")).font(.caption2.weight(.medium)).foregroundStyle(colors.icon)
             }
         }
         .font(.caption).lineLimit(1).minimumScaleFactor(0.76)
@@ -219,7 +220,28 @@ struct PageRail: View {
     var preview: ((Int) -> PageHint?)? = nil
     var go: (Int) -> Void
     @Environment(\.palette) private var colors
+    @GestureState private var touching = false
     @State private var drag: PageScrub?
+    // Global translation stays stable as the thumb moves. The only hit region
+    // is the handle. Both Pencil and direct touches can begin here.
+    private func scrub(travel: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .global)
+            .updating($touching) { _, active, _ in active = true }
+            .onChanged { value in
+                var cursor = drag ?? PageScrub(index: index, count: count)
+                let d = value.translation
+                cursor.move(CGPoint(x: d.width, y: d.height), travel: travel, leading: leading)
+                if drag != cursor { drag = cursor }
+            }
+            .onEnded { value in
+                guard var cursor = drag, cursor.count == count else { drag = nil; return }
+                let d = value.translation
+                cursor.move(CGPoint(x: d.width, y: d.height), travel: travel, leading: leading)
+                drag = nil
+                if cursor.index != index { go(cursor.index) }
+            }
+    }
+
     var body: some View {
         if count > 1 {
             GeometryReader { area in
@@ -236,7 +258,7 @@ struct PageRail: View {
                         .allowsHitTesting(false)
                     if drag != nil {
                         PagePeek(index: cursor.index, count: count, hint: preview?(cursor.index),
-                                 showPicture: roomy, fine: cursor.fine)
+                                 showPicture: roomy, fine: cursor.fine, leading: leading)
                             .fixedSize()
                             .position(x: peekX,
                                       y: max(half,min(area.size.height - half,top + height/2)))
@@ -245,19 +267,12 @@ struct PageRail: View {
                         .foregroundStyle(drag == nil ? colors.ink : colors.contrast)
                         .frame(width: drag == nil ? 22 : 28, height: height - 4)
                         .surfaceFinish(radius: 14, selected: drag != nil)
-                        .frame(width: 42, height: height, alignment: leading ? .leading : .trailing)
-                        .overlay {
-                            RailTouch { shift, ended in
-                                var state = drag ?? PageScrub(index: index, count:count)
-                                state.move(CGPoint(x: leading ? -shift.x : shift.x, y: shift.y), travel: travel)
-                                if ended {
-                                    drag = nil
-                                    if state.index != index && state.index < count { go(state.index) }
-                                } else { drag = state }
-                            } cancel: { drag = nil }
-                        }
+                        .frame(width: 48, height: height, alignment: leading ? .leading : .trailing)
+                        .contentShape(Rectangle())
+                        .highPriorityGesture(scrub(travel: travel))
                         .offset(y: top)
                         .accessibilityElement(children: .ignore)
+                        .accessibilityIdentifier(leading ? "rail.left" : "rail.right")
                         .accessibilityLabel("快速翻页").accessibilityValue("第\(cursor.index + 1)页")
                         .accessibilityHint("上下拖动快速浏览，向纸内移动后逐页调整，松手跳转")
                         .accessibilityAdjustableAction {
@@ -266,40 +281,8 @@ struct PageRail: View {
                 }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: leading ? .topLeading : .topTrailing)
             }.padding(.vertical, 10).padding(leading ? .leading : .trailing, 2)
                 .onChange(of: count) { _, _ in drag = nil }
+                .onChange(of: leading) { _, _ in drag = nil }
+                .onChange(of: touching) { _, down in if !down { drag = nil } }
         }
     }
-}
-
-private struct RailTouch: UIViewRepresentable {
-    let change: (CGPoint, Bool) -> Void
-    let cancel: () -> Void
-    final class Target: UIView {
-        var actions: RailTouch?
-        private var start = CGPoint.zero
-        override init(frame: CGRect) {
-            super.init(frame: frame)
-            let drag = UILongPressGestureRecognizer(target:self, action:#selector(update(_:)))
-            drag.minimumPressDuration = 0
-            drag.allowableMovement = 10000
-            drag.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
-            addGestureRecognizer(drag)
-        }
-        required init?(coder: NSCoder) { fatalError() }
-        override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-            if event?.allTouches?.contains(where: { $0.type == .pencil }) == true { return false }
-            return super.point(inside: point, with: event)
-        }
-        @objc private func update(_ gesture: UILongPressGestureRecognizer) {
-            let point = gesture.location(in: window)
-            if gesture.state == .began { start = point }
-            switch gesture.state {
-            case .began, .changed, .ended:
-                actions?.change(CGPoint(x:point.x - start.x, y:point.y - start.y), gesture.state == .ended)
-            case .cancelled, .failed: actions?.cancel()
-            default: break
-            }
-        }
-    }
-    func makeUIView(context: Context) -> Target { Target(frame:.zero) }
-    func updateUIView(_ view: Target, context: Context) { view.actions = self }
 }

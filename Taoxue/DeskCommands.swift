@@ -1,20 +1,6 @@
 import SwiftUI
 
 extension Editor {
-    var continuousMode: Binding<Bool> {
-        Binding(
-            get: { scrolling },
-            set: { on in
-                checkpoint()
-                guard store.lastSaveOK else { return }
-                if book.source != nil || book.draft || desk.open {
-                    continuous = on
-                } else {
-                    notebookContinuous = on
-                }
-            })
-    }
-
     // Keep the inactive trays out of the toolbar's concrete type. On a device
     // the old nested conditional required resolving every tray on first open.
     @inline(never)
@@ -168,8 +154,6 @@ extension Editor {
             VStack(spacing: 2) {
                 Circle().fill(toolsColor).frame(width: 18, height: 18)
                     .overlay(Circle().stroke(tray.quickInk ? colors.keyInk : colors.ink.opacity(0.24), lineWidth: 1))
-                Text("笔色").font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(tray.quickInk ? colors.keyInk : colors.ink)
             }.frame(width: 44, height: 44).contentShape(Rectangle())
         }.buttonStyle(WritingKey(selected: tray.quickInk)).accessibilityLabel("笔色和粗细").accessibilityIdentifier("ink.swatch")
             .accessibilityAddTraits(tray.quickInk ? .isSelected : [])
@@ -225,7 +209,7 @@ extension Editor {
             }.accessibilityIdentifier("editor.split")
         }
         action(
-            tray.category == nil ? "功能" : "关闭", tray.category == nil ? "square.grid.2x2" : "xmark"
+            tray.category == nil ? "更多" : "关闭", tray.category == nil ? "ellipsis" : "xmark"
         ) {
             if tray.category == nil { tray.show(.page, on: active) } else { tray.close() }
         }.accessibilityIdentifier("editor.tray")
@@ -236,16 +220,15 @@ extension Editor {
         swatch
         tool(.eraser)
         tool(.move, short: true)
-        if plan.marker { tool(.highlight) }
-        writingButton(marker: plan.marker)
+        writingButton(marker: false)
     }
 
     private func writingButton(marker: Bool) -> some View {
         let alternate = tools.mode == .select || tools.mode == .lasso || tools.mode == .size
             || tools.mode == .highlight && !marker
         return action(
-            alternate ? (tools.mode == .size ? "缩放" : tools.mode.rawValue) : "工具",
-            alternate ? tools.mode.symbol : "pencil.and.ruler", selected: alternate || tray.category == .writing
+            alternate ? (tools.mode == .size ? "缩放" : tools.mode.rawValue) : "插入",
+            alternate ? tools.mode.symbol : "plus", selected: alternate || tray.category == .writing
         ) {
             tray.toggle(.writing, on: active)
         }.accessibilityLabel("书写工具")
@@ -253,7 +236,7 @@ extension Editor {
 
     @inline(never)
     private func trayContent(_ category: EditorCategory, width: CGFloat, height: CGFloat) -> AnyView {
-        if category == .writing && !tray.expanded && LayoutRules.quickTools(width: width) {
+        if category == .writing && !tray.expanded {
             return AnyView(quickWritingTools)
         }
         if category == .layout && width >= 530 {
@@ -357,10 +340,6 @@ extension Editor {
                 tray.close()
                 editSheet(active)
             }
-            Button("外观与护眼", systemImage: "paintpalette") {
-                tray.close()
-                appearance = true
-            }
             if !ToolLayout(width: width, longCount: book.pages.count > 9999).arrows {
                 Button("上一页", systemImage: "chevron.left") {
                     tray.close()
@@ -385,10 +364,6 @@ extension Editor {
                 }
                 .disabled(activeLeaf.paper.width >= 2999)
             }
-            Button(scrolling ? "连续书写 ✓" : "连续书写", systemImage: "rectangle.portrait.on.rectangle.portrait") {
-                tray.close()
-                continuousMode.wrappedValue.toggle()
-            }
             Button("清空本页", systemImage: "trash", role: .destructive) {
                 tray.close()
                 clear = PageAddress(target)
@@ -396,34 +371,18 @@ extension Editor {
         }
     }
 
-    // Include the dock switch in the first row on wide screens.
-    // The complete panel stays available in narrow windows and via More.
     @inline(never)
     private var quickWritingTools: AnyView {
         AnyView(HStack(spacing: 0) {
             basicWritingTools
-            Divider().frame(height: 20).padding(.horizontal, 4)
             Button("更多", systemImage: "ellipsis") { tray.expanded = true }
                 .accessibilityLabel("显示全部书写工具")
         }
-        .buttonStyle(StripButton())
-        .writingCluster().frame(maxWidth: 940)
+        .buttonStyle(StripButton()).writingCluster().frame(maxWidth: 330)
         .accessibilityIdentifier("editor.writing.quick"))
     }
 
     @ViewBuilder private var basicWritingTools: some View {
-        Button(floating ? "固定" : "悬浮", systemImage: floating ? "pin" : "rectangle.on.rectangle") {
-            tray.close()
-            floating.toggle()
-        }.accessibilityLabel(floating ? "固定工具栏" : "悬浮工具栏")
-            .accessibilityIdentifier("writing.float")
-        Button("拖纸速度", systemImage: "hand.draw") {
-            tray.close()
-            panSettings = true
-        }
-        ForEach([Instrument.pen, .gel, .pencil, .lasso, .select].filter { $0 != pens.regular }, id: \.self) { mode in
-            Button(mode.rawValue, systemImage: mode.symbol) { choose(mode) }
-        }
         Button("图片", systemImage: "photo") {
             tray.close()
             photoPicker = true
@@ -436,23 +395,10 @@ extension Editor {
 
     @ViewBuilder private var writingCommands: some View {
         basicWritingTools
-        if tray.expanded {
-            Button(automatic ? "自动沉浸 ✓" : "自动沉浸", systemImage: "viewfinder") {
-                automatic.toggle()
-            }.accessibilityValue(automatic ? "开" : "关")
-            ForEach([Instrument.highlight, .size], id: \.self) { mode in
-                Button(mode.rawValue, systemImage: mode.symbol) { choose(mode) }
-            }
-            Button("试笔与设置", systemImage: "paintpalette") { openPenSettings() }
-            Button(tools.tidy ? "整理笔迹 ✓" : "整理笔迹", systemImage: "textformat") { tools.tidy.toggle() }
-                .accessibilityValue(tools.tidy ? "开" : "关")
-            Button("手指和笔写", systemImage: "hand.draw") {
-                tools.pencilOnly = false
-                choose(.pen)
-                activeLink.board?.installInk(tools)
-            }
-            Button("重做", systemImage: "arrow.uturn.forward") { undo(true) }
+        ForEach([Instrument.lasso, .select, .size, .highlight], id: \.self) { mode in
+            Button(mode.rawValue, systemImage: mode.symbol) { choose(mode) }
         }
+        Button("重做", systemImage: "arrow.uturn.forward") { undo(true) }
     }
 
     @ViewBuilder private func shareCommands(_ target: Book) -> some View {
@@ -501,14 +447,6 @@ extension Editor {
         Button("学习统计", systemImage: "chart.bar") {
             tray.close()
             leave(.statistics)
-        }
-        Button(store.library.preferences.editorCat.visible ? "隐藏小橘" : "显示小橘", systemImage: "cat") {
-            tray.close()
-            store.library.preferences.editorCat.visible.toggle()
-        }
-        Button("外观与护眼", systemImage: "paintpalette") {
-            tray.close()
-            appearance = true
         }
     }
 }
@@ -772,14 +710,14 @@ private struct FloatingInstruments<Items: View>: View {
                 else { shift(value.translation) }
             })
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("移动工具栏").accessibilityHint("拖动调整位置，轻点固定到顶部")
+        .accessibilityLabel("移动工具栏").accessibilityHint("拖动调整位置，轻点临时固定到顶部")
         .accessibilityIdentifier("writing.handle").accessibilityAddTraits(.isButton)
         .accessibilityAction { pin() }
         .accessibilityAction(named: "靠上") { y = 0 }
         .accessibilityAction(named: "靠下") { y = 1 }
         .accessibilityAction(named: "靠左") { x = 0 }
         .accessibilityAction(named: "靠右") { x = 1 }
-        .help("拖动调整位置，轻点固定到顶部")
+        .help("拖动调整位置，轻点临时固定到顶部")
     }
     var body: some View {
         HStack(spacing: 0) {

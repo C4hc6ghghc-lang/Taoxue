@@ -328,7 +328,9 @@ struct LibraryView: View {
         ].compactMap { $0 }.filter { !$0.isEmpty }
         return HStack(spacing: 9) {
             Button {
-                openMaterial(file)
+                if style == .simple && insert == nil && file.hasPages {
+                    if !preparing { expanded = nil; annotate(file) }
+                } else { openMaterial(file) }
             } label: {
                 HStack(spacing: 10) {
                     FileCover(file: file, height: 76)
@@ -351,12 +353,12 @@ struct LibraryView: View {
             }.buttonStyle(.plain)
             if insert == nil && file.preview.lowercased().hasSuffix(".pdf") {
                 if style == .simple {
-                    BarButton(progress == nil ? "批注" : "续写", "pencil.tip") {
+                    BarButton("学习", "pencil.tip") {
                         expanded = nil
                         annotate(file)
                     }.disabled(preparing)
                 } else {
-                    Button("批注") { annotate(file) }.font(.footnote.weight(.medium)).disabled(preparing)
+                    Button("学习") { annotate(file) }.font(.footnote.weight(.medium)).disabled(preparing)
                 }
             }
             if style == .simple {
@@ -811,13 +813,13 @@ extension LibraryView {
                         }.padding(.bottom, 4)
                     }
                     StudySearch(text: $filter, prompt: "搜索资料、文件夹和标签")
-                    HStack(spacing: 1) {
+                    if showImports { HStack(spacing: 1) {
                         importShortcut("粘贴导入", "doc.on.clipboard", wide) { intake.paste(store) }
                         Divider()
                         importShortcut("收取本机文件", "tray", wide) { intake.submit([intake.folder], store: store) }
                         Divider()
                         importShortcut("百度网盘 · 夸克", "icloud.and.arrow.down", wide) { help = true }
-                    }.frame(height: wide ? 52 : 61).surfaceFinish(radius: 19)
+                    }.frame(height: wide ? 52 : 61).surfaceFinish(radius: 19) }
                     notices
                     if !folders.isEmpty {
                         ChoiceStrip(choices: [nil] + folders.map(Optional.some), selection: $category) {
@@ -925,6 +927,12 @@ extension LibraryView {
     }
 
     @ViewBuilder fileprivate func fileCommands(_ file: Material) -> some View {
+        if file.hasPages && insert == nil && style == .simple {
+            Button("阅读原件", systemImage: "doc.text") {
+                expanded = nil
+                openMaterial(file)
+            }.accessibilityIdentifier("material.read")
+        }
         Button("资料与文件夹", systemImage: "folder") {
             expanded = nil
             editing = file

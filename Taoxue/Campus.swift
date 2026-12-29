@@ -259,7 +259,7 @@ struct FocusRoom: View {
                     HStack(spacing: 10) {
                         Button("书桌", systemImage: "book") { store.tab = .desk }
                         if let recent = store.recent {
-                            Button("续写", systemImage: "pencil.tip") { store.resume(recent) }
+                            Button("学习", systemImage: "pencil.tip") { store.resume(recent) }
                         }
                         Button("资料库", systemImage: "books.vertical") { store.tab = .library }
                     }.font(.subheadline.weight(.medium))

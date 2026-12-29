@@ -221,15 +221,6 @@ extension Editor {
             }
         }
         Menu("纸张与书写", systemImage: "pencil.and.ruler") {
-            Toggle(
-                "上下连续书写",
-                isOn: continuousMode)
-            Toggle("自动整理笔迹", isOn: $tools.tidy)
-            Button("恢复手指和笔书写", systemImage: "hand.draw") {
-                tools.pencilOnly = false
-                choose(.pen)
-                activeLink.board?.installInk(tools)
-            }
             Button("纸张设置", systemImage: "doc") { editSheet(active) }
             if activeLeaf.paper.exam == nil {
                 Menu("本页增加留白") {
@@ -243,10 +234,7 @@ extension Editor {
             Button("学习计时", systemImage: "timer") { timer = true }
             Button("回到专注", systemImage: "sun.horizon") { leave(.focus) }
             Button("学习统计", systemImage: "chart.bar") { leave(.statistics) }
-            Button("小橘", systemImage: "cat") { store.library.preferences.editorCat.visible.toggle() }
         }
-        Button("拖纸速度", systemImage: "hand.draw") { panSettings = true }
-        Button("外观、护眼与续航", systemImage: "paintpalette") { appearance = true }
         Button("清空本页", role: .destructive) { clear = PageAddress(target) }
     }
     @ViewBuilder func exportActions(_ target: Book) -> some View {
@@ -309,6 +297,7 @@ private struct EditorToolLabel: View {
     @Environment(\.inWritingCluster) private var grouped
     private var symbolOnly: Bool {
         guard grouped else { return false }
+        if modern && ["pencil.tip", "pencil.line", "pencil", "eraser", "hand.draw", "highlighter", "plus", "ellipsis", "xmark"].contains(symbol) { return true }
         switch symbol {
         case "arrow.uturn.backward", "arrow.uturn.forward", "chevron.left", "chevron.right",
              "chevron.up", "chevron.down": return true
@@ -326,7 +315,7 @@ private struct EditorToolLabel: View {
     var body: some View {
         return VStack(spacing: 2) {
             Image(systemName: symbol)
-                .font(.system(size: modern ? 17 : 16, weight: selected ? .semibold : .medium))
+                .font(.system(size: modern ? 19 : 16, weight: selected ? .semibold : .medium))
                 .frame(height: 19)
                 .foregroundStyle(selected ? chosen : colors.symbol(symbol))
                 .overlay(alignment: .topTrailing) {

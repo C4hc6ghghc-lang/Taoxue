@@ -33,16 +33,16 @@ xcodebuild -quiet -project Taoxue.xcodeproj -scheme Taoxue -configuration Debug 
   ONLY_ACTIVE_ARCH=NO ARCHS="$(uname -m)" build
 app="$tmp/DD/Build/Products/Debug-iphonesimulator/Taoxue.app"
 bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
-# Install a genuine 2.4 simulator build first. Only the DEBUG smoke harness
-# seeds two PencilKit strokes and a page memo before the normal 2.4 save path runs.
-legacy=a74297a0587005fdea1333737ad144a3ec71dc26
+# Install a genuine 2.5 simulator build first. Only the DEBUG smoke harness
+# seeds two PencilKit strokes and a page memo before the normal 2.5 save path runs.
+legacy=034baab5e556c066018e1b9fe2f779a2f904face
 mkdir -p "$tmp/old"
 git archive "$legacy" Taoxue Taoxue.xcodeproj | tar -xf - -C "$tmp/old"
 sed -i '' 's/if wide { board.openPin(pin) }/UserDefaults.standard.set(3.25, forKey: "paper.speed"); UserDefaults.standard.synchronize(); board.replace(original); let legacyID = UUID(); store.saveMemoText("旧版随记", id: legacyID, at: PageAddress(book)); store.stageMemo(original, id: legacyID, at: PageAddress(book)); var joined = NoteJoin(leaf.paper.size, width: .whole, left: true); joined.folded = true; store.library.books[0].pages[0].memo?.join = joined; store.flush()/' "$tmp/old/Taoxue/SimulatorChecks.swift"
 sed -i '' 's/PaperProbe.capture(in: board.window!, version: "new")/PaperProbe.capture(in: board.window!, version: "old")/' "$tmp/old/Taoxue/SimulatorChecks.swift"
 xcodebuild -quiet -project "$tmp/old/Taoxue.xcodeproj" -scheme Taoxue -configuration Debug \
   -destination 'generic/platform=iOS Simulator' -derivedDataPath "$tmp/oldDD" \
-  ONLY_ACTIVE_ARCH=NO ARCHS="$(uname -m)" CURRENT_PROJECT_VERSION=35 build
+  ONLY_ACTIVE_ARCH=NO ARCHS="$(uname -m)" CURRENT_PROJECT_VERSION=37 build
 old="$tmp/oldDD/Build/Products/Debug-iphonesimulator/Taoxue.app"
 test "$bundle" = "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$old/Info.plist")"
 run_screen() {
@@ -106,7 +106,7 @@ folder=Path(sys.argv[1])/'Library'/'Application Support'/'Taoxue'
 data=json.loads((folder/'library.json').read_bytes())
 book=data['books'][0]
 page=book['pages'][0]
-print('2.4 on disk:', len(data['books']),len(data['files']),bool(page.get('ink')),bool(page.get('memo',{}).get('ink')),page.get('memo',{}).get('join',{}).get('folded'))
+print('2.5 on disk:', len(data['books']),len(data['files']),bool(page.get('ink')),bool(page.get('memo',{}).get('ink')),page.get('memo',{}).get('join',{}).get('folded'))
 assert book['id']==data['preferences']['recentBook'] and page['memo']['join']['folded']
 assert all((folder/k['ink']).is_file() for k in [page,page['memo']])
 CHECK
@@ -117,7 +117,7 @@ CHECK
   root=$(xcrun simctl get_app_container "$device" "$bundle" data)
   cp "$root/tmp/clarity-new.png" "$out/$label-clarity-new.png"
   cat "$root/tmp/upgrade-rate"
-  echo "Upgrade OK: 2.4 to 2.5, PDF, pin, current book, PencilKit strokes and folded margin ($model)"
+  echo "Upgrade OK: 2.5 to 2.6, PDF, pin, current book, PencilKit strokes and folded margin ($model)"
   run_screen - ""
   run_screen - -layout -showLayout
   run_screen intake-verified -library -checkLibrary
@@ -154,13 +154,12 @@ CHECK
   echo "Print output OK: selected span, optional folded ink, left/right attachments, long typed text, unchanged source ($model)"
   echo "Search OK: Chinese PDF selection after reordering, direct lookup and 608 matching workbook pages ($model)"
   run_screen switch-verified -switch -switchTest
-  for panel in find ink pdf speed; do
+  for panel in find ink pdf; do
     cp "$root/tmp/panel-$panel.png" "$out/$label-panel-$panel.png"
   done
   run_screen - -recent
-  run_screen - -sea -deskSea
-  run_screen - -pine -deskPine
-  run_screen - -iris -deskIris
+  run_screen - -quick -quickSettings
+  run_screen - -bottom -home.dock 底部
   run_screen backup-verified - -auditBackup
   echo "Local speed OK: 4.75 recovered after preference loss and cold launch ($model)"
   echo "Backup OK: progress, editable Inbox deduplication, full restore, 315 MB file and page note ($model)"

@@ -116,3 +116,19 @@ extension Palette {
         return base / 0.05 >= 1.05 / base
     }
 }
+
+// Preserve older palette fields in backups without applying their colors to chrome.
+extension Palette {
+    var interfaceColors: Palette { Palette(glass: glass, opacity: opacity) }
+}
+
+enum DockLocation: String, CaseIterable {
+    case automatic = "自动", left = "左侧", bottom = "底部"
+    func vertical(_ size: CGSize) -> Bool {
+        switch self {
+        case .automatic: LayoutRules.useRail(width: size.width, height: size.height)
+        case .left: size.height >= 360 && size.width >= 540
+        case .bottom: false
+        }
+    }
+}

@@ -86,50 +86,15 @@ struct Home: View {
     @EnvironmentObject var store: Store
     @Environment(\.scenePhase) private var phase
     @Environment(\.taoStyle) private var style
-    // Keep workspace navigation independent of the system sidebar and glass settings.
-    private var tabVisibility: Visibility { style == .simple ? .hidden : .automatic }
     @State private var clockReset = 0
     private var schedule: StudySchedule? {
         store.loaded && phase == .active ? StudySchedule(store.library.journal) : nil
     }
 
-    private var pages: some View {
-        TabView(selection: $store.tab) {
-            BookShelf().toolbar(tabVisibility, for: .tabBar)
-                .tabItem { Label(HomeArea.desk.title, systemImage: HomeArea.desk.symbol) }.tag(HomeArea.desk)
-            LibraryView().toolbar(tabVisibility, for: .tabBar)
-                .tabItem { Label(HomeArea.library.title, systemImage: HomeArea.library.symbol) }
-                .badge(intake.available.count).tag(HomeArea.library)
-            FocusView().toolbar(tabVisibility, for: .tabBar)
-                .tabItem { Label(HomeArea.focus.title, systemImage: HomeArea.focus.symbol) }.tag(HomeArea.focus)
-            Statistics().toolbar(tabVisibility, for: .tabBar)
-                .tabItem { Label(HomeArea.statistics.title, systemImage: HomeArea.statistics.symbol) }
-                .tag(HomeArea.statistics)
-        }
-        .toolbar(tabVisibility, for: .tabBar)
-    }
-
-    private func navigation(_ vertical: Bool) -> some View {
-        HomeNavigation(selection: $store.tab, count: intake.available.count, vertical: vertical)
-    }
-
     var body: some View {
         Group {
             if store.loaded {
-                GeometryReader { geo in
-                    let rail = LayoutRules.useRail(width: geo.size.width, height: geo.size.height)
-                    HStack(spacing: 0) {
-                        if style == .simple && rail {
-                            navigation(true).padding(.leading, 12).padding(.trailing, 6)
-                        }
-                        VStack(spacing: 0) {
-                            pages
-                            if style == .simple && !rail {
-                                navigation(false).padding(.horizontal, 14).padding(.vertical, 4)
-                            }
-                        }
-                    }.background(store.library.preferences.look.presented.page.ignoresSafeArea())
-                }.overlay {
+                StudyHome().overlay {
                     if store.hearts && store.tab != .focus {
                         Celebration().allowsHitTesting(false)
                     }
@@ -195,9 +160,6 @@ struct Home: View {
                     let volume = store.library.books.first(where: { $0.pages.count == 1216 })!
                     store.resume(volume)
                 }
-                if args.contains("-deskSea") { store.library.preferences.look.tone = .sea }
-                if args.contains("-deskPine") { store.library.preferences.look.tone = .pine }
-                if args.contains("-deskIris") { store.library.preferences.look.tone = .iris }
                 if args.contains("-auditBackup") { try! await store.exerciseBackup() }
                 if args.contains("-checkShare") { await store.checkShare() }
                 if args.contains("-checkPicker") { await store.checkPicker() }
@@ -231,5 +193,151 @@ struct Celebration: View {
                 width: 150, height: 158)
         }.overlay { BurstView(point: CGPoint(x: 0.5, y: 0.5), kind: .hearts) }
             .onAppear { pet.react(party: true) }
+    }
+}
+
+
+// The dock lives below the full-screen editor. Settings commands, including
+// the edge swipe, are installed only while the desk is the frontmost tab.
+private struct StudyHome: View {
+    @EnvironmentObject private var store: Store
+    @EnvironmentObject private var intake: Intake
+    @Environment(\.taoStyle) private var style
+    @Environment(\.palette) private var colors
+    @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @AppStorage("home.dock") private var location = DockLocation.automatic
+    @AppStorage("home.hide") private var autoHide = true
+    @State private var quick = false
+    @State private var full = false
+    @State private var exporting = false
+    @State private var tucked = false
+    @State private var activity = 0
+    @GestureState private var touching = false
+    private var tabVisibility: Visibility { style == .simple ? .hidden : .automatic }
+    private var onDesk: Bool { store.tab == .desk && store.writingID == nil }
+    private var animation: Animation? { still ? nil : .snappy(duration: 0.28) }
+
+    private var pages: some View {
+        TabView(selection: $store.tab) {
+            BookShelf(openSettings: reveal).toolbar(tabVisibility, for: .tabBar)
+                .tabItem { Label(HomeArea.desk.title, systemImage: HomeArea.desk.symbol) }.tag(HomeArea.desk)
+            LibraryView().toolbar(tabVisibility, for: .tabBar)
+                .tabItem { Label(HomeArea.library.title, systemImage: HomeArea.library.symbol) }
+                .badge(intake.available.count).tag(HomeArea.library)
+            FocusView().toolbar(tabVisibility, for: .tabBar)
+                .tabItem { Label(HomeArea.focus.title, systemImage: HomeArea.focus.symbol) }.tag(HomeArea.focus)
+            Statistics().toolbar(tabVisibility, for: .tabBar)
+                .tabItem { Label(HomeArea.statistics.title, systemImage: HomeArea.statistics.symbol) }
+                .tag(HomeArea.statistics)
+        }.toolbar(tabVisibility, for: .tabBar)
+    }
+
+    private func wake() {
+        if tucked { withAnimation(animation) { tucked = false } }
+        activity &+= 1
+    }
+    private func reveal() {
+        guard onDesk && !full else { return }
+        withAnimation(animation) { quick = true }
+    }
+    private func close() {
+        withAnimation(animation) { quick = false }
+        wake()
+    }
+
+    private func dock(vertical: Bool) -> some View {
+        let edge: Edge = vertical ? .leading : .bottom
+        return ZStack {
+            if tucked {
+                Button(action: wake) {
+                    Capsule().fill(colors.ink.opacity(0.42))
+                        .frame(width: vertical ? 3 : 24, height: vertical ? 24 : 3)
+                        .frame(width: vertical ? 22 : 48, height: vertical ? 48 : 22)
+                        .surfaceFinish(radius: 16, interactive: true)
+                        .frame(width: 48, height: 48, alignment: vertical ? .leading : .bottom)
+                        .contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityLabel("展开导航").accessibilityIdentifier("home.wake")
+                    .transition(.opacity)
+            } else {
+                HomeNavigation(selection: $store.tab, count: intake.available.count, vertical: vertical)
+                    .padding(.horizontal, vertical ? 10 : 16).padding(.bottom, vertical ? 0 : 8)
+                    .transition(.move(edge: edge).combined(with: .opacity))
+            }
+        }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: vertical ? .leading : .bottom)
+    }
+
+    private func drawer(_ size: CGSize) -> some View {
+        ZStack(alignment: .leading) {
+            Color.black.opacity(0.16).ignoresSafeArea().onTapGesture { close() }
+            ScrollView {
+                QuickPreferences(close: close) {
+                    quick = false
+                    full = true
+                }.padding(12)
+            }.scrollBounceBehavior(.basedOnSize)
+                .frame(width: min(366, size.width), height: min(414, size.height))
+                .transition(.move(edge: .leading))
+        }.accessibilityAction(.escape) { close() }
+    }
+    private var allowHide: Bool {
+        style == .simple && autoHide && !voiceOver && store.writingID == nil && !quick && !full
+    }
+
+    @inline(never)
+    private func surface(_ size: CGSize) -> AnyView {
+        let vertical = location.vertical(size)
+        let simple = style == .simple
+        return AnyView(ZStack {
+            pages
+                .safeAreaPadding(.leading, simple && vertical ? 78 : 0)
+                .safeAreaPadding(.bottom, simple && !vertical ? 72 : 0)
+                .accessibilityHidden(quick)
+            if onDesk && !quick && !full {
+                Color.clear.frame(width: 18).contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 12).onEnded { value in
+                        let d = value.translation
+                        if d.width > 38 && d.width > abs(d.height) { reveal() }
+                    }).frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityHidden(true)
+            }
+            if simple && !quick && store.writingID == nil { dock(vertical: vertical) }
+            if quick && onDesk { drawer(size).transition(.opacity) }
+        }.background(colors.page.ignoresSafeArea())
+        .simultaneousGesture(DragGesture(minimumDistance: 8)
+            .updating($touching) { _, held, _ in held = true }
+            .onChanged { v in
+                if tucked && abs(v.translation.height) > 7 && !quick { wake() }
+            })
+        .simultaneousGesture(TapGesture().onEnded { activity &+= 1 })
+        .onChange(of: touching) { _, held in if !held { activity &+= 1 } }
+        .onChange(of: vertical) { _, _ in wake() })
+    }
+
+    var body: some View {
+        GeometryReader { surface($0.size) }
+            .sheet(isPresented: $full, onDismiss: {
+                store.flush()
+                if exporting { exporting = false; store.export(nil) }
+                wake()
+            }) {
+                StudySettings { exporting = true; full = false }
+            }
+            .onChange(of: store.tab) { _, _ in quick = false; full = false; wake() }
+            .onChange(of: store.writingID) { _, _ in quick = false; full = false; wake() }
+            .onChange(of: allowHide) { _, _ in wake() }
+            .task(id: activity) {
+                guard allowHide else { return }
+                do { try await Task.sleep(for: .seconds(5)) } catch { return }
+                guard !Task.isCancelled, allowHide, !touching else { return }
+                withAnimation(animation) { tucked = true }
+            }
+            #if DEBUG && targetEnvironment(simulator)
+            .onAppear {
+                let args = ProcessInfo.processInfo.arguments
+                if args.contains("-showLayout") { full = true }
+                if args.contains("-quickSettings") { reveal() }
+            }
+            #endif
     }
 }

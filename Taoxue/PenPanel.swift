@@ -5,20 +5,18 @@ struct PenPanel: View {
     @Binding var tools: Tools
     let apply: (Int) -> Void
     let finish: () -> Void
+    var selectPen: ((Instrument) -> Void)? = nil
     @Environment(\.palette) private var palette
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    HStack {
-                        Text(tools.mode.rawValue).font(.headline)
-                        Spacer()
-                        if tools.mode != .eraser {
-                            Text("新笔迹").font(.caption)
-                            Capsule().fill(Color(uiColor: UIColor(rgb: tools.color)))
-                                .frame(width: 80, height: max(2, min(14, tools.width)))
-                        }
+                    if let selectPen, tools.mode.canWrite {
+                        Picker("笔型", selection: Binding(get: { tools.mode }, set: selectPen)) {
+                            ForEach(Instrument.allCases.filter { $0.canWrite }, id: \.self) { Text($0.rawValue).tag($0) }
+                        }.pickerStyle(.segmented)
                     }
+                    Adjust("粗细", $tools.width, tools.mode == .eraser ? 8...40 : 0.5...40)
                     if tools.mode != .eraser {
                         TestPaper(tools: tools)
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 72), spacing: 8)], spacing: 8) {
@@ -49,19 +47,8 @@ struct PenPanel: View {
                                 get: { Color(uiColor: UIColor(rgb: tools.color)) }, set: { apply(UIColor($0).rgb) }
                             ), supportsOpacity: false)
                     }
-                    Adjust("粗细", $tools.width, tools.mode == .eraser ? 8...40 : 0.5...40)
-                    Toggle("自动整理笔迹", isOn: $tools.tidy)
-                    Text("停笔后轻微修顺新写的字，点撤销可恢复。画图或写公式时可以关闭。")
-                        .font(.footnote).foregroundStyle(.secondary)
-                    if UIDevice.current.userInterfaceIdiom == .pad {
-                        Toggle("只用手写笔写字", isOn: $tools.pencilOnly)
-                        Text("开启后手指不会留下笔迹。如果笔也写不出，请关闭此项。").font(.footnote).foregroundStyle(.secondary)
-                    } else {
-                        Label("手指和手机能识别的触控笔都可以写。", systemImage: "hand.draw")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
                 }.padding(18)
-            }.background(palette.page).navigationTitle("笔的设置").navigationBarTitleDisplayMode(.inline)
+            }.background(palette.page).navigationTitle(tools.mode == .eraser ? "橡皮擦" : "画笔").navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("完成") {
@@ -70,6 +57,6 @@ struct PenPanel: View {
                         }
                     }
                 }
-        }.presentationDetents([.height(670), .large]).presentationDragIndicator(.visible)
+        }.presentationDetents(tools.mode == .eraser ? [.height(156)] : [.height(490), .large]).presentationDragIndicator(.visible)
     }
 }

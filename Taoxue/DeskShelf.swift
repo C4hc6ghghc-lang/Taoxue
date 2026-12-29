@@ -197,9 +197,9 @@ struct MoreRecent: View {
                                     colors.ink.opacity(0.65))
                             }.lineLimit(1).minimumScaleFactor(0.85).frame(maxWidth: 168, alignment: .leading)
                         }.padding(.vertical, 8).padding(.horizontal, 11).background(
-                            colors.bar.opacity(0.66), in: RoundedRectangle(cornerRadius: 15)
+                            colors.bar, in: RoundedRectangle(cornerRadius: 14)
                         ).contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityIdentifier("desk.recent")
+                    }.buttonStyle(.plain).accessibilityIdentifier(book.source == nil ? "desk.resume" : "desk.recent")
                 }
             }
         }.frame(height: 64).scrollIndicators(.hidden)

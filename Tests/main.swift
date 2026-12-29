@@ -1459,3 +1459,29 @@ do {
     check(entries == 1, "手动展开后不被下一组笔画立即收起")
 }
 try await checkImmersionPause()
+
+do {
+    let landscape = CGSize(width: 1180, height: 820)
+    check(DockLocation.automatic.vertical(landscape) && DockLocation.left.vertical(landscape)
+        && !DockLocation.bottom.vertical(landscape), "平板可切换底部和竖向导航")
+    check(!DockLocation.left.vertical(CGSize(width: 375, height: 720)), "窄窗口导航不遮挡书桌")
+    for count in [2, 12, 334, 1216] {
+        var left = PageScrub(index: 0, count: count)
+        var right = left
+        for pt in [CGPoint(x:0,y:128), CGPoint(x:72,y:186), CGPoint(x:80,y:168),
+                   CGPoint(x:1,y:720), CGPoint(x:0,y:0)] {
+            left.move(pt, travel: 720, leading: true)
+            right.move(CGPoint(x:-pt.x,y:pt.y), travel: 720)
+            precondition(left == right)
+        }
+        precondition(left.index == 0)
+    }
+    check(true, "两侧翻页条镜像拖动、微调和返回首页一致")
+    var saved = Palette()
+    saved.tone = .pine
+    saved.moonlight = true
+    saved.glass = false
+    let mono = saved.interfaceColors
+    check(!mono.glass && mono.tone == nil && !mono.isMoon && mono.selection == Palette().selection
+        && saved.tone == .pine && saved.isMoon, "旧主题不再着色，保留玻璃开关和原始存档")
+}

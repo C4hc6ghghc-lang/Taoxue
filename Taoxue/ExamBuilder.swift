@@ -284,7 +284,7 @@ struct ExamBuilder: View {
             if !error.isEmpty { Text(error).foregroundStyle(.red) }
             Text(
                 style == .simple
-                    ? "生成后点「功能」里的「导出」，就能打印或存为 PDF。模板保留在笔记里。"
+                    ? "生成后点「更多」里的「导出」，就能打印或存为 PDF。模板保留在笔记里。"
                     : "生成后从「更多」打印、导出 PDF。模板会保留在这本笔记里。"
             ).font(.footnote).foregroundStyle(.secondary)
         }

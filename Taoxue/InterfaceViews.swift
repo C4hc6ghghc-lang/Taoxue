@@ -140,6 +140,9 @@ struct HomeNavigation: View {
         return Color.clear
             .frame(width: vertical ? size.width : step, height: vertical ? step : size.height)
             .modifier(SelectionLens())
+            .scaleEffect(drag == nil || still ? 1 : 1.07)
+            .animation(still ? nil : .snappy(duration: 0.17), value: drag != nil)
+            .allowsHitTesting(false)
             .offset(x: vertical ? 0 : offset, y: vertical ? offset : 0)
             .animation(still || drag != nil ? nil : .snappy(duration: 0.24), value: position)
             .accessibilityHidden(true)

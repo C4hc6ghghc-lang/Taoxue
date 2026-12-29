@@ -83,6 +83,7 @@ struct PanSettingsLink: View {
 }
 
 struct ComfortSettings: View {
+    var powerOnly = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @AppStorage("power.mode") private var power = Performance.balanced
     @AppStorage("eye.mode") private var mode = EyeStyle.off
@@ -90,7 +91,7 @@ struct ComfortSettings: View {
     @AppStorage("eye.zone") private var scope = TintZone.both
     @AppStorage("eye.rgb") private var rgb = 0xF7CE95
     var body: some View {
-        Section("书写与续航") {
+        if powerOnly { Section("书写与续航") {
             Picker("性能模式", selection: $power) {
                 ForEach(Performance.allCases, id: \.self) { v in Text(v.rawValue).tag(v) }
             }
@@ -101,7 +102,7 @@ struct ComfortSettings: View {
             Text("大纸按屏幕分区绘制。长续航减少预加载和动效，保留格线、笔迹与导出清晰度。")
                 .font(.footnote).foregroundStyle(.secondary)
         }
-        Section("护眼显示") {
+        } else { Section("护眼显示") {
             Picker("色调", selection: $mode) {
                 ForEach(EyeStyle.allCases, id: \.self) { v in Text(v.rawValue).tag(v) }
             }.formChoices()
@@ -115,6 +116,7 @@ struct ComfortSettings: View {
                     .background(.white).readingTint(scope).clipShape(RoundedRectangle(cornerRadius: 10))
                 Text("只改变屏幕显示。打印和导出保留原色。").font(.footnote).foregroundStyle(.secondary)
             }
+        }
         }
     }
 }

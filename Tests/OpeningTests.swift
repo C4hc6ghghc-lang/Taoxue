@@ -6,7 +6,7 @@ final class OpeningTests: XCTestCase {
     @MainActor func testOpenAndReturnOnIPad() {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-writing.floating", "YES"]
         app.launch()
         let back = app.buttons.matching(NSPredicate(
             format: "identifier == 'editor.back' OR label BEGINSWITH '保存并返回'"
@@ -34,12 +34,13 @@ final class OpeningTests: XCTestCase {
             XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label == '撤销'")).firstMatch.waitForExistence(timeout: 5))
             if title == "首页最近教材" {
                 let writing = app.buttons.matching(NSPredicate(format: "label == '书写工具'")).firstMatch
-                tap(writing, "展开常用书写工具")
+                XCTAssertFalse(app.buttons["desk.settings"].exists)
+                XCTAssertFalse(app.buttons["settings.all"].exists)
                 func control(_ label: String, _ id: String) -> XCUIElement {
                     app.descendants(matching: .any).matching(NSPredicate(
                         format: "label == %@ OR identifier == %@", label, id)).firstMatch
                 }
-                tap(control("悬浮工具栏", "writing.float"), "切到悬浮")
+                print("Opening path: 首页偏好启用悬浮")
                 let handle = control("移动工具栏", "writing.handle")
                 XCTAssertTrue(handle.waitForExistence(timeout: 5))
                 let point = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
@@ -56,7 +57,22 @@ final class OpeningTests: XCTestCase {
                     format: "identifier == 'editor.split' OR label == '分栏'"
                 )).firstMatch
                 tap(split, "展开分栏")
-                tap(split, "收起分栏")
+                func scrub(_ side: String) {
+                    let handle = app.descendants(matching: .any).matching(NSPredicate(
+                        format: "identifier == %@ OR label == '快速翻页'", "rail." + side)).firstMatch
+                    XCTAssertTrue(handle.waitForExistence(timeout: 6))
+                    let y = handle.frame.midY
+                    let start = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                    let amount: CGFloat = y > app.frame.midY ? -108 : 108
+                    start.press(forDuration: 0.25, thenDragTo: start.withOffset(CGVector(dx: 0, dy: amount)))
+                    XCTAssertGreaterThan(abs(handle.frame.midY - y), 35)
+                    print("Opening path: 翻页条 " + side + " " + String(describing: handle.value))
+                }
+                tap(app.buttons["左右互换"].firstMatch, "切换到右侧资料")
+                scrub("right")
+                tap(split, "再次展开分栏")
+                tap(app.buttons["左右互换"].firstMatch, "还原左侧资料")
+                scrub("left")
                 let divider = app.descendants(matching: .any).matching(
                     NSPredicate(format: "identifier BEGINSWITH 'desk.divider.'")).firstMatch
                 if divider.exists && divider.isHittable {
@@ -69,7 +85,7 @@ final class OpeningTests: XCTestCase {
                     divider.doubleTap()
                 }
                 let toggle = app.buttons.matching(NSPredicate(
-                    format: "identifier == 'editor.tray' OR label == '功能' OR label == '关闭'"
+                    format: "identifier == 'editor.tray' OR label == '更多' OR label == '关闭'"
                 )).firstMatch
                 tap(toggle, "打开功能面板")
                 let catalog = app.buttons.matching(NSPredicate(format: "label == '目录与书签'")).firstMatch
@@ -88,19 +104,25 @@ final class OpeningTests: XCTestCase {
         XCTAssertTrue(library.exists)
         XCTAssertEqual(desk.frame.midX, library.frame.midX, accuracy: 3)
         XCTAssertLessThan(desk.frame.midY, library.frame.midY)
+        let wake = app.buttons["home.wake"].firstMatch
+        tap(wake, "五秒收起后唤醒")
+        tap(app.buttons["desk.settings"].firstMatch, "书桌设置")
+        tap(app.buttons["settings.all"].firstMatch, "全部设置")
+        tap(app.buttons["完成"].firstMatch, "关闭设置")
         openAndReturn(app.buttons["desk.recent"].firstMatch, "首页最近教材")
         openAndReturn(app.buttons["desk.draft"].firstMatch, "草稿")
         tap(app.buttons["笔记本"].firstMatch, "笔记本分段")
         openAndReturn(app.buttons["desk.notebook"].firstMatch, "笔记本")
         print("Opening path: 滑动四格导航到资料库")
+        if !desk.exists { tap(wake, "恢复导航") }
         desk.press(forDuration: 0.2, thenDragTo: library)
         XCTAssertTrue(app.buttons["material.organize"].firstMatch.waitForExistence(timeout: 8))
         tap(app.buttons["material.organize"].firstMatch, "整理")
         XCTAssertTrue(app.buttons["重建预览"].waitForExistence(timeout: 8))
-        tap(app.buttons["material.fold"].firstMatch, "收起")
         tap(app.buttons["material.read"].firstMatch, "阅读原件")
         tap(app.buttons["关闭"].firstMatch, "关闭原件")
-        openAndReturn(app.buttons["material.resume"].firstMatch, "资料续写")
+        openAndReturn(app.buttons["material.resume"].firstMatch, "资料学习")
+        if !desk.exists { tap(wake, "从资料库唤回导航") }
         tap(desk, "回到书桌")
         XCTAssertTrue(app.buttons["desk.create"].waitForExistence(timeout: 8))
     }

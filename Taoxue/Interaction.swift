@@ -115,7 +115,8 @@ struct PageScrub: Equatable {
     }
     var index: Int { Int(position.rounded()) }
     var fraction: CGFloat { position / CGFloat(max(1, count - 1)) }
-    mutating func move(_ translation: CGPoint, travel: CGFloat) {
+    mutating func move(_ shift: CGPoint, travel: CGFloat, leading: Bool = false) {
+        let translation = CGPoint(x: leading ? -shift.x : shift.x, y: shift.y)
         guard travel > 0, translation.x.isFinite, translation.y.isFinite else { return }
         let speed = CGFloat(count - 1) / travel
         if speed > 1.0 / 18 { fine = translation.x < (fine ? -34 : -54) }

@@ -148,14 +148,6 @@
                 panel("find")
                 directory = nil
                 try? await Task.sleep(for: .milliseconds(720))
-                let oldRate = UserDefaults.standard.object(forKey: PaperPan.key)
-                UserDefaults.standard.set(PaperPan.range.upperBound, forKey: PaperPan.key)
-                panSettings = true
-                try? await Task.sleep(for: .milliseconds(1100))
-                panel("speed")
-                panSettings = false
-                try? await Task.sleep(for: .milliseconds(760))
-                UserDefaults.standard.set(oldRate, forKey: PaperPan.key)
                 // Exercise the local fallback across two real launches on the disposable simulator.
                 try! PanPreference.mirror(4.75)
                 UserDefaults.standard.removeObject(forKey: PaperPan.key)

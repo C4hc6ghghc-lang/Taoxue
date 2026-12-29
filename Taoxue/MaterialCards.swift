@@ -22,13 +22,9 @@ struct MaterialCard: View {
 
     var body: some View {
         VStack(spacing: 5) {
-            Button(action: read) {
+            Button(action: file.hasPages ? write : read) {
                 VStack(alignment: .leading, spacing: 7) {
                     ZStack {
-                        RoundedRectangle(cornerRadius: 17).fill(
-                            LinearGradient(
-                                colors: [colors.ink.opacity(0.025), colors.ink.opacity(0.075)],
-                                startPoint: .top, endPoint: .bottom))
                         ShelfVolume(file: file, marked: progress != nil).scaleEffect(selected ? 1.04 : 1)
                             .offset(y: selected ? -3 : 0)
                         if file.warning != nil {
@@ -51,37 +47,30 @@ struct MaterialCard: View {
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading).multilineTextAlignment(.leading)
                     .contentShape(Rectangle())
-            }.buttonStyle(ShelfPress()).accessibilityIdentifier("material.read").accessibilityLabel("读原件，\(file.name)，\(file.fileDetails)")
-            HStack(spacing: 3) {
-                if file.hasPages {
-                    Button(action: write) {
-                        HStack(spacing: 5) {
-                            Image(systemName: "pencil.tip")
-                            Text(progress.map { "续写 · \($0.current + 1)" } ?? "批注")
-                        }.lineLimit(1).minimumScaleFactor(0.72).frame(maxWidth: .infinity, minHeight: 35)
-                            .foregroundStyle(colors.accent).background(
-                                colors.accent.opacity(0.075), in: Capsule()
-                            ).frame(minHeight: 44).contentShape(Rectangle())
-                    }.buttonStyle(.plain).font(.footnote.weight(.semibold)).disabled(blocked)
-                        .accessibilityIdentifier(progress == nil ? "material.annotate" : "material.resume")
-                        .accessibilityLabel(
-                            progress.map { "继续批注《\(file.name)》第 \($0.current + 1) 页" } ?? "批注《\(file.name)》")
-                } else {
-                    Button("打开", action: read).font(.subheadline).frame(maxWidth: .infinity)
+            }.buttonStyle(ShelfPress()).disabled(blocked && file.hasPages)
+                .accessibilityIdentifier("material.cover").accessibilityLabel("打开《\(file.name)》，\(file.fileDetails)")
+                .contextMenu {
+                    Button("阅读原件", systemImage: "doc.text", action: read)
+                    Button("整理", systemImage: "ellipsis", action: organize)
                 }
-                BarButton(
-                    selected ? "收起" : "整理", selected ? "chevron.up" : "slider.horizontal.3",
-                    selected: selected, perform: organize
-                ).accessibilityIdentifier(selected ? "material.fold" : "material.organize")
+            HStack(spacing: 0) {
+                Button(action: file.hasPages ? write : read) {
+                    HStack(spacing: 5) {
+                        Text(file.hasPages ? "学习" : "打开").fontWeight(.medium)
+                        if let progress {
+                            Text("第 \(progress.current + 1) 页").foregroundStyle(.secondary).monospacedDigit()
+                        }
+                    }.lineLimit(1).minimumScaleFactor(0.7)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+                }.font(.subheadline).disabled(blocked && file.hasPages)
+                    .accessibilityIdentifier(progress == nil ? "material.annotate" : "material.resume")
+                Button(action: organize) {
+                    Image(systemName: selected ? "xmark" : "ellipsis")
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }.accessibilityIdentifier(selected ? "material.fold" : "material.organize")
                     .accessibilityLabel((selected ? "收起" : "整理") + "《" + file.name + "》")
-            }
-        }.padding(10).background(
-            colors.bar.opacity(selected ? 0.94 : 0.65), in: RoundedRectangle(cornerRadius: 24)
-        ).overlay {
-            RoundedRectangle(cornerRadius: 24).stroke(
-                colors.accent.opacity(selected ? 0.65 : 0.065), lineWidth: selected ? 1.5 : 0.7
-            ).allowsHitTesting(false)
-        }
+            }.buttonStyle(.plain)
+        }.padding(.horizontal, 6)
     }
 }
 
