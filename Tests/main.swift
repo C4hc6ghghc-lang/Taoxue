@@ -1360,3 +1360,57 @@ do {
     check(abs(near.firstFraction - 1/3.0) < 1e-6 && abs(near.secondFraction - 1/3.0) < 1e-6,
           "三栏吸附到三等分，保持对侧草稿不变")
 }
+
+do {
+    let dock = CGPoint(x: 0.5, y: 0.96)
+    for width in 320...1600 {
+        for header in [false, true] {
+            let layout = FloatingLayout(size: CGSize(width: width, height: 410), header: header)
+            precondition(layout.canFloat && layout.extent <= CGFloat(width))
+            for offset in [-2000, -35, 0, 10, 2000] {
+                let shift = CGSize(width: offset, height: offset)
+                let end = layout.moved(dock, by: shift)
+                let center = layout.position(dock, drag: shift)
+                precondition(center == layout.position(end))
+                precondition(center.x >= layout.extent / 2 && center.x <= CGFloat(width) - layout.extent / 2)
+                precondition(center.y >= (header ? 75 : 35) && center.y <= 373)
+            }
+        }
+    }
+    check(!FloatingLayout(size: CGSize(width: 319, height: 740), header: false).canFloat &&
+          !FloatingLayout(size: CGSize(width: 1024, height: 110), header: true).canFloat,
+          "悬浮工具栏在不同窗口内停靠且避开标题，极小窗口退回固定")
+    var burst = WritingBurst()
+    check(!burst.finish(at: 0) && !burst.finish(at: 0.1) && !burst.finish(at: 0.4) &&
+          !burst.finish(at: 3) && !burst.finish(at: 4) && !burst.finish(at: 5) && burst.finish(at: 6),
+          "短写和长停顿不触发，连续四笔才允许沉浸")
+    burst.reset(until: 21)
+    burst.reset()
+    check(!(7...23).contains(where: { burst.finish(at: Double($0)) }) && burst.finish(at: 24),
+          "手动返回后保留十五秒，不把期间的笔画计入下一次")
+    var previous = Palette()
+    previous.symbols = 0x953488
+    var palette = try! JSONDecoder().decode(Palette.self, from: JSONEncoder().encode(previous))
+    precondition(!palette.isMoon)
+    palette.paletteIndex = 1
+    precondition(palette.isMoon && palette.presented.symbols != previous.symbols)
+    palette.paletteIndex = 0
+    check(previous == palette, "旧版外观仍可读，月白切回原有自选色")
+    var saved = SavedPen.defaults
+    saved[0] = SavedPen(mode: .pencil, color: 0xAB5512, width: 4)
+    check(SavedPen.load(try! JSONEncoder().encode(saved)) == saved && SavedPen.load(Data()) == SavedPen.defaults,
+          "三支常用笔保存笔型颜色粗细，遇到损坏数据恢复默认")
+    saved[0] = SavedPen(mode: .eraser, color: 0, width: 2)
+    check(SavedPen.load(try! JSONEncoder().encode(saved)) == SavedPen.defaults, "拒绝将橡皮擦作为画笔载入")
+    for left in [true, false] {
+        var w = Workspace(first: UUID(), firstShown: true)
+        w.firstOnLeft = left
+        w.singleFraction = 0.5
+        let split = DeskGeometry(size: CGSize(width: 1180, height: 820), layout: w, tablet: true)
+        for ratio in [0.3, 0.7] {
+            let shift = ((ratio - 0.5) * Double(split.space) + 5) * (left ? 1 : -1)
+            let result = split.resize(.first, translation: shift, final: true)
+            check(abs(result.singleFraction - ratio) < 0.00001, "两栏轻吸附到三七分，左右方向均可")
+        }
+    }
+}

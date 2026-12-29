@@ -14,6 +14,9 @@ enum Performance: String, CaseIterable {
         return current == .saver || process.isLowPowerModeEnabled || process.thermalState == .serious
             || process.thermalState == .critical
     }
+    static var canWarmPage: Bool {
+        !constrained && (current == .quality || ProcessInfo.processInfo.thermalState == .nominal)
+    }
     // Preserve text, grid and ink sharpness in every mode. Only preload distance varies.
     static var tilePadding: CGFloat {
         constrained ? 0 : (current == .quality ? 120 : 40)

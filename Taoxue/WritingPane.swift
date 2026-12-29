@@ -15,6 +15,7 @@ struct WritingPane: View {
     let resizing: Bool
     let trackPet: Bool
     let activate: () -> Void
+    let strokeContact: (Bool) -> Void
     let open: (UUID, Int) -> Void
     let edit: (Element) -> Void
     let turn: (Int) -> Void
@@ -28,7 +29,7 @@ struct WritingPane: View {
             saved: { store.stage($0, at: InkAddress(page: address)) },
             update: { store.replaceElement($0, at: address) },
             open: open, edit: edit, failure: { store.error = $0.localizedDescription },
-            activated: activate, pending: store.pendingInk(leaf.id))
+            activated: activate, strokeContact: strokeContact, pending: store.pendingInk(leaf.id))
         Group {
             if continuous || leaf.memo?.visibleJoin != nil {
                 FlowCanvas(
@@ -127,6 +128,7 @@ extension Editor {
                 resizing: dividerPreview != nil,
                 trackPet: main && !desk.open && store.library.preferences.editorCat.visible,
                 activate: { activate(slot) },
+                strokeContact: { down in penContact(down, slot: slot) },
                 open: { id, n in
                     activate(slot)
                     openMaterial(id, n)

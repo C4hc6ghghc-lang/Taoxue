@@ -34,6 +34,12 @@ struct Editor: View {
     @State var openText = false
     @AppStorage("memo.dock.fraction") var noteFraction = 0.45
     @State var quietWriting = false
+    @AppStorage("writing.floating") var floating = false
+    @AppStorage("writing.automatic") var automatic = false
+    @State private var pace = ImmersionPace()
+    var usesFloatingBar: Bool {
+        style == .simple && floating && FloatingLayout(size: writingSize, header: desk.open && !quietWriting).canFloat
+    }
     @State var solo: DeskSlot?
     @State var editPaper: PageAddress?
     @State var clear: PageAddress?
@@ -229,10 +235,15 @@ struct Editor: View {
 
     var body: some View {
         AnyView(toolbarEvents)
+            .onChange(of: automatic) { _, _ in pace.reset() }
+            .onChange(of: tray) { _, _ in pace.reset() }
+            .onChange(of: active) { _, _ in pace.reset() }
+            .onChange(of: quietWriting) { old, now in pace.reset(pause: old && !now) }
             .onChange(of: store.received?.id) { _, id in if id != nil { checkpoint() } }
-            .onChange(of: phase) { _, now in if now != .active { checkpoint() } }
+            .onChange(of: phase) { _, now in if now != .active { pace.reset(); checkpoint() } }
             .onAppear(perform: enter)
             .onDisappear {
+                pace.reset()
                 for slot in DeskSlot.allCases { linkFor(slot).board?.cancelCleanup() }
                 if store.writingID == book.id { checkpoint() }
             }
@@ -256,7 +267,9 @@ struct Editor: View {
                     let writingHeight = full ? area.size.height : max(1, area.size.height - reserved)
                     let pageSize = CGSize(width: area.size.width, height: writingHeight)
                     ZStack(alignment: .bottom) {
-                        stage(in: pageSize).frame(maxHeight: .infinity, alignment: .top)
+                        stage(in: pageSize)
+                            .overlay { if usesFloatingBar && !full { floatingTools(in: pageSize) } }
+                            .frame(maxHeight: .infinity, alignment: .top)
                             .allowsHitTesting(!full).accessibilityHidden(full)
                         if let memo {
                             let available = dock ? CGSize(width: area.size.width, height: reserved) : area.size
@@ -274,6 +287,32 @@ struct Editor: View {
         }.frame(maxWidth: .infinity)
     }
 
+    // The pencil drives this state machine. There is no sampling timer or
+    // redraw on each stroke. Check the live session again when the pen rests.
+    private var canImmerse: Bool {
+        automatic && style == .simple && !quietWriting && phase == .active && tools.mode.canWrite
+            && memo == nil && !changingMargin && !tray.quickInk && tray.category == nil
+            && !settings && !appearance && !panSettings && !library && !timer && !switching
+            && directory == nil && typing == nil && editPaper == nil && draftRequest == nil
+            && opened == nil && !preparing && dividerPreview == nil && store.error == nil
+            && store.writingID == book.id && !UIAccessibility.isVoiceOverRunning
+    }
+    func penContact(_ down: Bool, slot: DeskSlot) {
+        guard automatic else { return }
+        pace.cancel()
+        guard !down else { return }
+        guard canImmerse, slot == active else { pace.reset(); return }
+        let page = activeLeaf.id
+        pace.ended {
+            guard canImmerse, active == slot, activeLeaf.id == page else { return }
+            for item in DeskSlot.allCases {
+                guard let board = linkFor(item).writingBoard else { continue }
+                let scroll: UIScrollView = (board.flow as UIScrollView?) ?? board.ink
+                if board.linkIsDrawing || scroll.isDragging || scroll.isDecelerating || scroll.isZooming { return }
+            }
+            quietWriting = true
+        }
+    }
     func enter() {
         guard !ready else { return }
         tools.tidy = tidy
@@ -710,5 +749,27 @@ extension Material {
             pages.append(leaf)
         }
         return pages
+    }
+}
+
+@MainActor private final class ImmersionPace {
+    private var burst = WritingBurst()
+    private var pending: Task<Void, Never>?
+    func cancel() {
+        pending?.cancel()
+        pending = nil
+    }
+    func reset(pause: Bool = false) {
+        cancel()
+        burst.reset(until: pause ? ProcessInfo.processInfo.systemUptime + 15 : 0)
+    }
+    func ended(_ enter: @escaping @MainActor () -> Void) {
+        guard burst.finish(at: ProcessInfo.processInfo.systemUptime) else { return }
+        pending = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .milliseconds(1250)) } catch { return }
+            guard let self, !Task.isCancelled else { return }
+            self.pending = nil
+            enter()
+        }
     }
 }

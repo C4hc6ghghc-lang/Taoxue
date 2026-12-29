@@ -340,3 +340,69 @@ struct RailTrack {
     }
     func choice(_ location: CGFloat) -> Int { Int(position(location).rounded()) }
 }
+
+// Relative position in the usable area, independent of screen inches and
+// orientation. A shorter dock never ends up underneath a keyboard or a note.
+struct FloatingLayout {
+    let size: CGSize
+    let header: Bool
+    var redo: Bool { size.width >= 372 }
+    var marker: Bool { size.width >= 416 }
+    var presets: Bool { size.width >= 574 }
+    var extent: CGFloat { CGFloat(7 + (redo ? 1 : 0) + (marker ? 1 : 0)) * 44 + 6 + (presets ? 150 : 0) }
+    var canFloat: Bool { size.width >= 320 && size.height >= (header ? 116 : 72) }
+    private var xInset: CGFloat { min(14, max(0, (size.width - extent) / 2)) }
+    private var yInset: CGFloat { header ? 50 : 10 }
+    private var travel: CGSize {
+        CGSize(width: max(0, size.width - extent - 2*xInset), height: max(0, size.height - yInset - 62))
+    }
+    private func valid(_ n: CGFloat) -> CGFloat { n.isFinite ? min(1, max(0, n)) : 0.5 }
+    func position(_ anchor: CGPoint, drag: CGSize = .zero) -> CGPoint {
+        let next = moved(anchor, by: drag)
+        return CGPoint(x: xInset + extent / 2 + travel.width * next.x, y: yInset + 25 + travel.height * next.y)
+    }
+    func moved(_ anchor: CGPoint, by delta: CGSize) -> CGPoint {
+        func move(_ start: CGFloat, _ shift: CGFloat, _ span: CGFloat) -> CGFloat {
+            valid(start + (span > 1 && shift.isFinite ? shift / span : 0))
+        }
+        return CGPoint(x: move(anchor.x, delta.width, travel.width), y: move(anchor.y, delta.height, travel.height))
+    }
+}
+
+// Only consecutive pen strokes count. Panning, undo, automatic tidy, loading
+// saved drawings and idle time must never trigger immersion.
+struct WritingBurst {
+    private var last: TimeInterval?
+    private var count = 0
+    private var blockedUntil: TimeInterval = 0
+    mutating func reset(until: TimeInterval = 0) {
+        count = 0
+        last = nil
+        blockedUntil = max(blockedUntil, until)
+    }
+    mutating func finish(at now: TimeInterval) -> Bool {
+        guard now.isFinite, now >= blockedUntil else { return false }
+        if let last, now - last > 2 || now < last { count = 0 }
+        last = now
+        count = min(4, count + 1)
+        return count == 4
+    }
+}
+
+struct SavedPen: Codable, Equatable {
+    let mode: Instrument
+    let color: Int
+    let width: Double
+    static let defaults = [
+        SavedPen(mode: .pen, color: 0x191D25, width: 2.5),
+        SavedPen(mode: .gel, color: 0xC53840, width: 2),
+        SavedPen(mode: .highlight, color: 0xFFCF30, width: 16)
+    ]
+    static func load(_ data: Data) -> [SavedPen] {
+        guard let list = try? JSONDecoder().decode([SavedPen].self, from: data), list.count == 3,
+            list.allSatisfy({ $0.mode.canWrite && (0...0xFFFFFF).contains($0.color)
+                && (0.5...40).contains($0.width) })
+        else { return defaults }
+        return list
+    }
+}

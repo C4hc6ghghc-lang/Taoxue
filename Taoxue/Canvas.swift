@@ -355,6 +355,7 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
     private lazy var tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
     weak var flow: PaperScroll?
     var activatePage: (() -> Void)?
+    var strokeContact: ((Bool) -> Void)?
     private let response = PanResponse()
     private(set) var paperWindow: PaperWindow?
     private var tilePadding: CGFloat = 40
@@ -682,12 +683,11 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
         updateResolution()
     }
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
-        activatePage?()
+        // Reading with a finger does not transfer the undo target.
         response.begin(scrollView)
     }
     func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
         response.cancel()
-        if !layingOut && flow == nil { activatePage?() }
     }
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         if flow == nil && !response.shouldRefresh(scrollView) { return }
@@ -704,10 +704,12 @@ final class Board: UIView, PKCanvasViewDelegate, UITextViewDelegate {
         writingSequence = true
         if allowsCleanup && burstStart == nil { burstStart = canvasView.drawing.strokes.count }
         link?.drawing = true
+        strokeContact?(true)
     }
     func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
         writingSequence = false
         link?.drawing = false
+        if tools.mode.canWrite { strokeContact?(false) }
         guard allowsCleanup, let start = burstStart else {
             cancelCleanup()
             return
@@ -885,6 +887,7 @@ final class PageStack: UIView {
         guard let board else { return }
         host.link.trackPet = host.trackPet
         board.activatePage = host.activated
+        board.strokeContact = host.strokeContact
         board.saved = host.saved
         board.update = host.update
         board.open = host.open
@@ -933,6 +936,7 @@ struct CanvasHost: UIViewRepresentable {
     let edit: (Element) -> Void
     let failure: (Error) -> Void
     var activated: (() -> Void)? = nil
+    var strokeContact: ((Bool) -> Void)? = nil
     var pending: PKDrawing? = nil
     var revealNote = false
     func makeUIView(context: Context) -> PageStack { PageStack(frame: .zero) }

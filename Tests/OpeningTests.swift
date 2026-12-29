@@ -35,6 +35,21 @@ final class OpeningTests: XCTestCase {
             if title == "首页最近教材" {
                 let writing = app.buttons.matching(NSPredicate(format: "label == '书写工具'")).firstMatch
                 tap(writing, "展开常用书写工具")
+                func control(_ label: String, _ id: String) -> XCUIElement {
+                    app.descendants(matching: .any).matching(NSPredicate(
+                        format: "label == %@ OR identifier == %@", label, id)).firstMatch
+                }
+                tap(control("悬浮工具栏", "writing.float"), "切到悬浮")
+                let handle = control("移动工具栏", "writing.handle")
+                XCTAssertTrue(handle.waitForExistence(timeout: 5))
+                let point = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                let y = handle.frame.midY
+                point.press(forDuration: 0.2, thenDragTo: point.withOffset(CGVector(dx: 55, dy: -100)))
+                XCTAssertLessThan(handle.frame.midY, y - 20)
+                tap(control("进入沉浸", "writing.immerse"), "进入沉浸")
+                tap(control("退出沉浸", "writing.expand"), "退出沉浸")
+                tap(handle, "轻点手柄固定")
+                tap(writing, "再开书写工具")
                 let more = app.buttons.matching(NSPredicate(format: "label == '显示全部书写工具'")).firstMatch
                 tap(more, "查看全部书写工具")
                 let split = app.buttons.matching(NSPredicate(

@@ -46,6 +46,16 @@ struct Palette: Codable, Equatable {
     var opacity = 0.52
     var tone: PaperTone?
     var lastTone: PaperTone?
+    // Optional overlay keeps pre-2.4 palettes and the old enum readable.
+    var moonlight: Bool?
+    var isMoon: Bool { moonlight == true }
+    var paletteIndex: Int {
+        get { isMoon ? 1 : (tone == nil ? 0 : 2) }
+        set {
+            moonlight = newValue == 1 ? true : nil
+            if newValue != 1 { tone = newValue == 2 ? (lastTone ?? tone ?? .sea) : nil }
+        }
+    }
 }
 extension Preferences {
     var look: Palette {
@@ -70,6 +80,16 @@ enum PaperTone: String, Codable, CaseIterable {
 
 extension Palette {
     var presented: Palette {
+        if isMoon {
+            var copy = self
+            copy.tone = nil
+            copy.background = 0xF4F3EF
+            copy.toolbar = 0xFFFDF8
+            copy.text = 0x202A36
+            copy.symbols = 0x425364
+            copy.selection = 0x305674
+            return copy
+        }
         guard let c = tone?.tones else { return self }
         var copy = self
         copy.background = c.page

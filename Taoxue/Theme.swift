@@ -99,6 +99,7 @@ struct AppearanceSettings: View {
             Form {
                 PanSettingsLink()
                 InterfaceChooser()
+                WritingPreferences()
                 ColorChoice(palette: $palette)
                 Section {
                     Toggle("液态玻璃", isOn: $palette.glass)
@@ -110,7 +111,7 @@ struct AppearanceSettings: View {
                         Text("当前系统使用磨砂玻璃。iOS 26 及以上支持系统液态玻璃。")
                     }
                 }
-                if palette.tone == nil {
+                if palette.paletteIndex == 0 {
                     Section("界面色调") {
                         ColorPicker("背景", selection: $palette.background.color, supportsOpacity: false)
                         ColorPicker("图标", selection: $palette.symbols.color, supportsOpacity: false)
@@ -155,12 +156,16 @@ private struct ColorChoice: View {
     }
     var body: some View {
         Section {
-            Toggle(
-                "淡彩模式",
-                isOn: Binding(
-                    get: { palette.tone != nil },
-                    set: { palette.tone = $0 ? (palette.lastTone ?? .sea) : nil }))
-            if palette.tone != nil {
+            Picker("界面配色", selection: $palette.paletteIndex) {
+                Text("自定义").tag(0)
+                Text("月白").tag(1)
+                Text("淡彩").tag(2)
+            }.pickerStyle(.segmented)
+            if palette.isMoon {
+                Horizon(palette: palette.presented).frame(height: 78)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .accessibilityLabel("月白，暖白底色与灰蓝色工具")
+            } else if palette.tone != nil {
                 HStack(spacing: 8) {
                     ForEach(PaperTone.allCases, id: \.self) { tone in
                         let picked = palette.tone == tone
@@ -196,7 +201,7 @@ private struct ColorChoice: View {
                 }
             }
         } footer: {
-            Text("只改变界面，笔色和纸张保持原样。关闭后恢复之前的配色。")
+            Text("只改变界面，笔色和纸张保持原样。选择自定义可恢复原有配色。")
         }
     }
 }
@@ -313,6 +318,27 @@ struct WritingKey: ButtonStyle {
         } else {
             label.background(selected ? colors.accent : colors.bar, in: Capsule())
                 .opacity(configuration.isPressed ? 0.57 : 1)
+        }
+    }
+}
+
+private struct WritingPreferences: View {
+    @AppStorage(InterfaceStyle.key) private var layout = InterfaceStyle.simple
+    @AppStorage("writing.floating") private var floating = false
+    @AppStorage("writing.automatic") private var automatic = false
+    var body: some View {
+        if layout == .simple {
+            Section {
+                Picker("书写工具栏", selection: $floating) {
+                    Text("顶部固定").tag(false)
+                    Text("自由悬浮").tag(true)
+                }
+                Toggle("自动进入沉浸", isOn: $automatic)
+            } header: {
+                Text("书写")
+            } footer: {
+                Text("点书写界面右上角的向上箭头进入沉浸。开启自动模式后，连续书写并停笔片刻也可进入。悬浮时拖动左端的六个点，轻点可固定回顶部。")
+            }
         }
     }
 }

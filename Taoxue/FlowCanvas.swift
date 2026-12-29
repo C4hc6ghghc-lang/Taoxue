@@ -391,6 +391,7 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
             )
             visibleMargins[i] = board
             board.flow = self
+            board.strokeContact = { [weak self] down in self?.model?.host.strokeContact?(down) }
             addSubview(board)
             let address = PageAddress(input.book, at: input.singlePage ? input.host.index : i)
             let id = note.id
@@ -474,6 +475,7 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
                 // UIScrollView scales only the transparent index. Actual canvases are
                 // siblings in content coordinates, with native PencilKit zoom.
                 board.flow = self
+                board.strokeContact = { [weak self] down in self?.model?.host.strokeContact?(down) }
                 addSubview(board)
                 board.activatePage = { [weak self] in
                     self?.model?.host.activated?()
@@ -507,14 +509,14 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
         warmPage = nil
         let page = model.pages[next]
         guard let item = page.objects.first(where: { $0.kind == .page && $0.locked == true }),
-            let source = model.host.files.first(where: { $0.id == item.reference }), !Performance.constrained
+            let source = model.host.files.first(where: { $0.id == item.reference }), Performance.canWarmPage
         else { return }
         let url = Disk.url(source.preview)
         warmPage = page.id
         let job = BlockOperation()
         job.queuePriority = .veryLow
         job.addExecutionBlock { [weak job] in
-            guard job?.isCancelled == false, !Performance.constrained else { return }
+            guard job?.isCancelled == false, Performance.canWarmPage else { return }
             autoreleasepool { _ = PagePreview.preview(item, url: url, limit: 768) }
         }
         warmWork = job
@@ -530,12 +532,12 @@ final class PaperScroll: UIScrollView, UIScrollViewDelegate {
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         warmWork?.cancel()
         warmPage = nil
-        model?.host.activated?()
+        // A swipe or pinch can change the reading page without taking
+        // undo away from the other pane. Pencil contact still activates it.
         response.begin(self)
     }
     func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
         response.cancel()
-        model?.host.activated?()
     }
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { settlePaper() }
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {

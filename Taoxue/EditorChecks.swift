@@ -240,6 +240,37 @@
             await settle(300)
         }
 
+        @MainActor private func checkFloating(_ draft: Board, main: PaperScroll) async {
+            let old = store.library.preferences.look
+            let history = draft.ink.undoManager
+            let page = book.current
+            tray.close()
+            marginControls = nil
+            activate(.first)
+            choose(.pen)
+            store.library.preferences.look.paletteIndex = 1
+            floating = true
+            automatic = true
+            await settle(650)
+            precondition(usesFloatingBar && !quietWriting && firstLink.board === draft)
+            snapshot("floating")
+            for _ in 0..<4 {
+                draft.strokeContact?(true)
+                draft.strokeContact?(false)
+            }
+            await settle(1750)
+            precondition(quietWriting && usesFloatingBar, "continuous strokes enter immersion after the pause")
+            snapshot("immersive")
+            quietWriting = false
+            automatic = false
+            floating = false
+            store.library.preferences.look = old
+            activate(.main)
+            await settle(600)
+            precondition(!usesFloatingBar && draft.ink.undoManager === history && firstLink.board === draft)
+            precondition(link.board?.flow === main && book.current == page)
+        }
+
         @MainActor private func checkReadingSpace(_ board: Board, main: PaperScroll) async {
             let saved = desk
             let history = board.ink.undoManager
@@ -476,6 +507,9 @@
             main.replace(drawing)
             await settle(250)
             activate(.first)
+            flow.scrollViewWillBeginDragging(flow)
+            flow.scrollViewWillBeginZooming(flow, with: nil)
+            precondition(active == .first, "navigating the document took focus from the draft")
             undo()
             await settle(140)
             precondition(
@@ -531,6 +565,7 @@
                 await settle(220)
             }
             snapshot("paired")
+            await checkFloating(right, main: showing)
             await checkReadingSpace(right, main: showing)
             await verifyLayouts(on: showing, draft: right, page: at156)
             let prefs = store.library.preferences.look

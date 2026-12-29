@@ -9,9 +9,9 @@ struct Horizon: View {
         let base = palette.bar
         let tone = palette.tone
         let wash = palette.accent
-        let sky = color(tone, sea: 0x93CDF9, pine: 0x87D7BB, iris: 0xC3ACF8, mono: ink.opacity(0.18))
-        let lake = color(tone, sea: 0x42BED5, pine: 0x40AF93, iris: 0x819BE8, mono: ink.opacity(0.38))
-        let sun = color(tone, sea: 0xFFBD76, pine: 0xF3CB70, iris: 0xFFA091, mono: base)
+        let sky = palette.isMoon ? Color(uiColor: UIColor(rgb: 0xBBCCD4)) : color(tone, sea: 0x93CDF9, pine: 0x87D7BB, iris: 0xC3ACF8, mono: ink.opacity(0.18))
+        let lake = palette.isMoon ? Color(uiColor: UIColor(rgb: 0x8099A6)) : color(tone, sea: 0x42BED5, pine: 0x40AF93, iris: 0x819BE8, mono: ink.opacity(0.38))
+        let sun = palette.isMoon ? Color(uiColor: UIColor(rgb: 0xE7C894)) : color(tone, sea: 0xFFBD76, pine: 0xF3CB70, iris: 0xFFA091, mono: base)
         Canvas { context, size in
             let w = size.width
             let h = size.height

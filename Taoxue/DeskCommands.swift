@@ -34,6 +34,10 @@ extension Editor {
 
     @inline(never)
     private func commandRows(_ plan: ToolLayout) -> AnyView {
+        if usesFloatingBar {
+            if quietWriting { return AnyView(EmptyView()) }
+            return floatingHeader(plan)
+        }
         if quietWriting { return glassGroup { compactTools(plan.width) } }
         if plan.single {
             return AnyView(HStack(spacing: 4) {
@@ -82,13 +86,21 @@ extension Editor {
     @inline(never)
     private func contextualTools(width: CGFloat, height: CGFloat) -> AnyView {
         if tray.quickInk && tray.target == active {
-            return AnyView(QuickInkShelf(tools: tools, width: width, apply: { color in
+            return AnyView(VStack(spacing: 4) {
+                QuickInkShelf(tools: tools, width: width, apply: { color in
                 setColor(color)
                 tray.close()
             }, weight: { value in
                 setWidth(value)
                 tray.close()
-            }, more: openPenSettings))
+            }, more: openPenSettings)
+                if !usesFloatingBar || width < 574 {
+                    HStack(spacing: 6) {
+                        favoritePens
+                        Text("长按保存当前笔").font(.caption).foregroundStyle(colors.icon)
+                    }
+                }
+            })
         }
         if let category = tray.category, tray.target == active {
             return trayContent(category, width: width, height: height)
@@ -118,11 +130,12 @@ extension Editor {
         action("精简", "chevron.up") {
             tray.close()
             quietWriting = true
-        }.accessibilityHint("只保留书写、移动和撤销等常用按钮")
+        }.accessibilityLabel("进入沉浸").accessibilityIdentifier("writing.immerse")
+            .accessibilityHint("只保留书写、移动和撤销等常用按钮")
     }
     private func compactTools(_ width: CGFloat) -> some View {
         HStack(spacing: 0) {
-            action("展开", "chevron.down") { quietWriting = false }
+            exitImmersion
             if width >= 612 { pageNumber(arrows: false) }
             Spacer(minLength: 0)
             action("撤销", "arrow.uturn.backward") { undo() }
@@ -190,14 +203,17 @@ extension Editor {
     }
     @ViewBuilder private func workspaceButtons(_ plan: ToolLayout) -> some View {
         noteButton(plan.width)
-        action(
-            desk.open ? "收起" : "草稿",
-            desk.open ? "arrow.down.right.and.arrow.up.left" : "rectangle.split.2x1",
-            marked: !desk.open && desk.id(desk.primary) != nil
-        ) {
-            showDraft()
-        }.accessibilityLabel(desk.open ? "收起全部草稿" : "打开草稿")
-        if plan.split {
+        let small = usesFloatingBar && plan.width < 420
+        if !small || plan.width >= 362 {
+            action(
+                desk.open ? "收起" : "草稿",
+                desk.open ? "arrow.down.right.and.arrow.up.left" : "rectangle.split.2x1",
+                marked: !desk.open && desk.id(desk.primary) != nil
+            ) {
+                showDraft()
+            }.accessibilityLabel(desk.open ? "收起全部草稿" : "打开草稿")
+        }
+        if plan.split && !small {
             action("分栏", "rectangle.3.group", selected: tray.category == .layout) {
                 solo = nil
                 tray.toggle(.layout, on: active)
@@ -211,14 +227,18 @@ extension Editor {
     }
 
     @ViewBuilder private func instruments(_ plan: ToolLayout) -> some View {
-        let alternate = tools.mode == .select || tools.mode == .lasso || tools.mode == .size
-            || tools.mode == .highlight && !plan.marker
         tool(pens.regular)
         swatch
         tool(.eraser)
         tool(.move, short: true)
         if plan.marker { tool(.highlight) }
-        action(
+        writingButton(marker: plan.marker)
+    }
+
+    private func writingButton(marker: Bool) -> some View {
+        let alternate = tools.mode == .select || tools.mode == .lasso || tools.mode == .size
+            || tools.mode == .highlight && !marker
+        return action(
             alternate ? (tools.mode == .size ? "缩放" : tools.mode.rawValue) : "工具",
             alternate ? tools.mode.symbol : "pencil.and.ruler", selected: alternate || tray.category == .writing
         ) {
@@ -371,7 +391,7 @@ extension Editor {
         }
     }
 
-    // The seven frequent commands and the disclosure have a fixed ceiling.
+    // Include the dock switch in the first row on wide screens.
     // The complete panel stays available in narrow windows and via More.
     @inline(never)
     private var quickWritingTools: AnyView {
@@ -382,11 +402,16 @@ extension Editor {
                 .accessibilityLabel("显示全部书写工具")
         }
         .buttonStyle(StripButton())
-        .writingCluster().frame(maxWidth: 856)
+        .writingCluster().frame(maxWidth: 940)
         .accessibilityIdentifier("editor.writing.quick"))
     }
 
     @ViewBuilder private var basicWritingTools: some View {
+        Button(floating ? "固定" : "悬浮", systemImage: floating ? "pin" : "rectangle.on.rectangle") {
+            tray.close()
+            floating.toggle()
+        }.accessibilityLabel(floating ? "固定工具栏" : "悬浮工具栏")
+            .accessibilityIdentifier("writing.float")
         Button("拖纸速度", systemImage: "hand.draw") {
             tray.close()
             panSettings = true
@@ -407,6 +432,9 @@ extension Editor {
     @ViewBuilder private var writingCommands: some View {
         basicWritingTools
         if tray.expanded {
+            Button(automatic ? "自动沉浸 ✓" : "自动沉浸", systemImage: "viewfinder") {
+                automatic.toggle()
+            }.accessibilityValue(automatic ? "开" : "关")
             ForEach([Instrument.highlight, .size], id: \.self) { mode in
                 Button(mode.rawValue, systemImage: mode.symbol) { choose(mode) }
             }
@@ -629,5 +657,131 @@ private struct TrayPicker: View {
         let all = EditorCategory.allCases
         let part = min(1,max(0,drag.location.x / width))
         return all[min(all.count-1, Int(part * CGFloat(all.count)))]
+    }
+}
+
+extension Editor {
+    @inline(never)
+    private func floatingHeader(_ plan: ToolLayout) -> AnyView {
+        if !plan.single {
+            return glassGroup {
+                backToShelf
+                Spacer(minLength: 0)
+                pageNumber(arrows: plan.arrows)
+                Spacer(minLength: 0)
+                workspaceButtons(plan)
+                minimize
+            }
+        }
+        return AnyView(HStack(spacing: 6) {
+            glassGroup {
+                backToShelf
+                if plan.width >= 850 && !desk.open { documentTitle(width: min(220, plan.width - 680)) }
+                if plan.arrows { rule }
+                pageNumber(arrows: plan.arrows)
+            }
+            Spacer(minLength: 0)
+            glassGroup {
+                workspaceButtons(plan)
+                minimize
+            }
+        })
+    }
+
+    private var exitImmersion: some View {
+        action("展开", "chevron.down") {
+            tray.close()
+            quietWriting = false
+        }.accessibilityLabel("退出沉浸").accessibilityIdentifier("writing.expand")
+    }
+
+    private var favoritePens: some View {
+        FavoritePens(tools: tools) { pen in
+            choose(pen.mode)
+            tools.color = pen.color
+            tools.width = pen.width
+            rememberPen()
+            activeLink.writingBoard?.installInk(tools)
+        }
+    }
+
+    @inline(never)
+    func floatingTools(in size: CGSize) -> AnyView {
+        let layout = FloatingLayout(size: size, header: desk.open && !quietWriting)
+        return AnyView(FloatingInstruments(layout: layout, pin: {
+            tray.close()
+            floating = false
+        }) {
+            action("撤销", "arrow.uturn.backward") { undo() }
+            if layout.redo { action("重做", "arrow.uturn.forward") { undo(true) } }
+            if layout.presets {
+                rule
+                favoritePens
+                rule
+            }
+            tool(pens.regular)
+            swatch
+            tool(.eraser)
+            tool(.move, short: true)
+            if layout.marker { tool(.highlight) }
+            if quietWriting { exitImmersion } else { writingButton(marker: layout.marker) }
+        })
+    }
+}
+
+// Only the handle owns the drag. Changes in its translation are local to the
+// overlay, so the underlying PencilKit scroll views never follow the gesture.
+private struct FloatingInstruments<Items: View>: View {
+    let layout: FloatingLayout
+    let pin: () -> Void
+    @ViewBuilder let items: () -> Items
+    @AppStorage("writing.anchorX") private var x = 0.5
+    @AppStorage("writing.anchorY") private var y = 0.96
+    @GestureState private var drag = CGSize.zero
+    @Environment(\.palette) private var colors
+    private var anchor: CGPoint { CGPoint(x: x, y: y) }
+
+    private func shift(_ delta: CGSize) {
+        let next = layout.moved(anchor, by: delta)
+        x = Double(next.x)
+        y = Double(next.y)
+    }
+
+    private var handle: some View {
+        VStack(spacing: 3) {
+            ForEach(0..<3, id: \.self) { _ in
+                HStack(spacing: 4) {
+                    Circle().frame(width: 3.5, height: 3.5)
+                    Circle().frame(width: 3.5, height: 3.5)
+                }
+            }
+        }
+        .foregroundStyle(drag == .zero ? colors.icon.opacity(0.68) : colors.keyInk)
+        .frame(width: 44, height: 44).contentShape(Rectangle())
+        .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
+            .updating($drag) { value, delta, _ in delta = value.translation }
+            .onEnded { value in
+                if abs(value.translation.width) < 4 && abs(value.translation.height) < 4 { pin() }
+                else { shift(value.translation) }
+            })
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("移动工具栏").accessibilityHint("拖动调整位置，轻点固定到顶部")
+        .accessibilityIdentifier("writing.handle").accessibilityAddTraits(.isButton)
+        .accessibilityAction { pin() }
+        .accessibilityAction(named: "靠上") { y = 0 }
+        .accessibilityAction(named: "靠下") { y = 1 }
+        .accessibilityAction(named: "靠左") { x = 0 }
+        .accessibilityAction(named: "靠右") { x = 1 }
+        .help("拖动调整位置，轻点固定到顶部")
+    }
+    var body: some View {
+        HStack(spacing: 0) {
+            handle
+            items()
+        }
+        .buttonStyle(WritingKey())
+        .writingCluster()
+        .frame(width: layout.extent, height: 50)
+        .position(layout.position(anchor, drag: drag))
     }
 }

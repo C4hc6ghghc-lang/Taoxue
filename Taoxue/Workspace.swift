@@ -189,7 +189,11 @@ struct DeskGeometry {
     func resize(_ slot: DeskSlot, translation: CGFloat, final: Bool) -> Workspace {
         guard translation.isFinite, slot != .main, layout.visible(slot, wide: wide) else { return layout }
         let proposed = fraction(slot) * space + (slot == layout.left ? translation : -translation)
-        let ideal = space / (double ? 3 : 2)
+        var ideal = space / (double ? 3 : 2)
+        if !double && lower <= 0.30 {
+            if abs(proposed - space * 0.30) <= 6 { ideal = space * 0.30 }
+            if abs(proposed - space * 0.70) <= 6 { ideal = space * 0.70 }
+        }
         let delta: CGFloat
         if abs(proposed - ideal) <= 6 {
             delta = (ideal - fraction(slot) * space) * (slot == layout.left ? 1 : -1)

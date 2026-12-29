@@ -177,3 +177,53 @@ struct TestPaper: View {
         .clipShape(RoundedRectangle(cornerRadius:18))
     }
 }
+
+// Presets belong to this device. They never edit the ink of an existing stroke.
+struct FavoritePens: View {
+    let tools: Tools
+    let apply: (SavedPen) -> Void
+    @AppStorage("writing.savedPens") private var data = Data()
+    @Environment(\.palette) private var colors
+
+    private func store(_ index: Int) {
+        guard tools.mode.canWrite else { return }
+        var list = SavedPen.load(data)
+        list[index] = SavedPen(mode: tools.mode, color: tools.color, width: tools.width)
+        if let encoded = try? JSONEncoder().encode(list) { data = encoded }
+    }
+
+    var body: some View {
+        let list = SavedPen.load(data)
+        HStack(spacing: 0) {
+            ForEach(list.indices, id: \.self) { i in
+                let pen = list[i]
+                let selected = pen.mode == tools.mode && pen.color == tools.color && abs(pen.width - tools.width) < 0.01
+                Button { apply(pen) } label: {
+                    let color = Color(uiColor: UIColor(rgb: pen.color))
+                    VStack(spacing: 3) {
+                        Image(systemName: pen.mode.symbol).font(.system(size: 16, weight: .medium))
+                            .foregroundStyle(colors.icon)
+                        Capsule().fill(color).frame(width: 21, height: pen.mode == .highlight ? 7 : 4)
+                            .overlay(Capsule().stroke(.black.opacity(0.1), lineWidth: 0.5))
+                    }
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+                    .background(colors.accent.opacity(selected ? 0.12 : 0), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .contextMenu {
+                    Button("保存当前笔到第 \(i+1) 位", systemImage: "pin") { store(i) }
+                        .disabled(!tools.mode.canWrite)
+                    Button("恢复这个笔位", systemImage: "arrow.counterclockwise") {
+                        var next = SavedPen.load(data)
+                        next[i] = SavedPen.defaults[i]
+                        if let encoded = try? JSONEncoder().encode(next) { data = encoded }
+                    }
+                }
+                .accessibilityLabel("常用笔 \(i+1)，\(pen.mode.rawValue)")
+                .accessibilityHint("长按可以替换这个笔位")
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityIdentifier("writing.favorite.\(i)")
+            }
+        }
+    }
+}
