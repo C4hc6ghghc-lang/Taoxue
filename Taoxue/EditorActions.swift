@@ -57,8 +57,8 @@ extension Editor {
     }
     @inline(never)
     func shelf<Content: View>(@ViewBuilder _ content: () -> Content) -> AnyView {
-        let row = HStack(spacing: 0, content: content).padding(2).buttonStyle(WritingKey())
-        return AnyView(GlassRow { row })
+        let row = HStack(spacing: 0, content: content).buttonStyle(WritingKey())
+        return AnyView(row.writingCluster())
     }
     func cap(_ title: String, _ symbol: String, selected: Bool = false, marked: Bool = false) -> some View {
         EditorToolLabel(title: title, symbol: symbol, selected: selected, marked: marked,

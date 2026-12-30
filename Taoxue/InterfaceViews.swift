@@ -1,3 +1,4 @@
+import UIKit
 import SwiftUI
 
 private struct InterfaceStyleKey: EnvironmentKey {
@@ -105,85 +106,183 @@ struct InterfaceChooser: View {
     }
 }
 
+// UIKit owns each button's glass, highlight and touch tracking. Keep the rail
+// itself transparent. No material, mask or press transform around the buttons.
 struct HomeNavigation: View {
-    @Environment(\.accessibilityReduceMotion) private var still
     @Environment(\.palette) private var colors
+    @Environment(\.glassAppearance) private var appearance
+    @Environment(\.accessibilityReduceTransparency) private var solid
     @Binding var selection: HomeArea
-    var count: Int
-    var vertical: Bool
-    @GestureState private var drag: CGFloat?
-    @State private var size = CGSize.zero
+    let count: Int
+    let vertical: Bool
+    let tracking: (Bool) -> Void
+
+    var body: some View {
+        NativeDock(selection: $selection, count: count, vertical: vertical,
+                   material: colors.glass && !solid ? appearance : nil, tracking: tracking)
+            .frame(maxWidth: vertical ? 60 : 382)
+            .frame(width: vertical ? 60 : nil, height: vertical ? 282 : 56)
+            .sensoryFeedback(.selection, trigger: selection)
+    }
+}
+
+private struct NativeDock: UIViewRepresentable {
+    @Binding var selection: HomeArea
+    let count: Int
+    let vertical: Bool
+    let material: GlassAppearance?
+    let tracking: (Bool) -> Void
+
+    func makeUIView(context: Context) -> DockView { DockView(frame: .zero) }
+    func updateUIView(_ view: DockView, context: Context) {
+        view.choose = { selection = $0 }
+        view.tracking = tracking
+        view.update(selection, count: count, vertical: vertical, material: material)
+    }
+}
+
+private final class DockView: UIView {
+    var choose: (HomeArea) -> Void = { _ in }
+    var tracking: (Bool) -> Void = { _ in }
+    private var material: GlassAppearance?
+    private var selection = HomeArea.desk
+    private var vertical = true
+    private var count = -1
+    private let buttons = HomeArea.allCases.map { _ in UIButton(type: .system) }
+    private let badge = UILabel()
+    private var lens: UIVisualEffectView?
+    private var sliding = false
+    private var hover: Int?
+    private let gap: CGFloat = 14
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        for (area, button) in zip(HomeArea.allCases, buttons) {
+            addSubview(button)
+            button.accessibilityIdentifier = "home.\(area.rawValue)"
+            button.accessibilityLabel = area.title
+            button.addAction(UIAction { [weak self] _ in self?.choose(area) }, for: .primaryActionTriggered)
+            button.addTarget(self, action: #selector(beginTouch), for: .touchDown)
+            button.addTarget(self, action: #selector(endTouch), for: [.touchUpInside, .touchUpOutside, .touchCancel])
+        }
+        badge.font = .systemFont(ofSize: 10, weight: .bold)
+        badge.textAlignment = .center
+        badge.textColor = .white
+        badge.backgroundColor = .systemRed
+        badge.layer.cornerRadius = 8
+        badge.clipsToBounds = true
+        badge.isAccessibilityElement = false
+        badge.isUserInteractionEnabled = false
+        addSubview(badge)
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(slide(_:)))
+        pan.delaysTouchesBegan = false
+        pan.maximumNumberOfTouches = 1
+        addGestureRecognizer(pan)
+    }
+    required init?(coder: NSCoder) { nil }
+
+    @objc private func beginTouch() { tracking(true) }
+    @objc private func endTouch() { if !sliding { tracking(false) } }
+
+    func update(_ current: HomeArea, count: Int, vertical: Bool, material: GlassAppearance?) {
+        guard selection != current || self.count != count || self.vertical != vertical || self.material != material else { return }
+        selection = current
+        self.count = count
+        self.vertical = vertical
+        self.material = material
+        badge.isHidden = count <= 0
+        badge.text = count > 99 ? "99+" : String(count)
+        buttons[HomeArea.library.rawValue].accessibilityValue = count > 0 ? "\(count) 项待导入" : nil
+        configure()
+        setNeedsLayout()
+    }
+
+    private func configure() {
+        for (area, button) in zip(HomeArea.allCases, buttons) {
+            let active = (hover ?? selection.rawValue) == area.rawValue
+            var config = UIButton.Configuration.plain()
+            if #available(iOS 26.0, *), let material {
+                if !sliding {
+                    config = material == .clear ? .clearGlass() : .glass()
+                }
+            } else {
+                config.background.backgroundColor = active ? .systemGray4 : .systemBackground
+            }
+            config.cornerStyle = .capsule
+            config.contentInsets = .zero
+            config.imagePlacement = .top
+            config.imagePadding = 3
+            config.titleAlignment = .center
+            config.baseForegroundColor = active ? .label : .darkGray
+            let symbol = active ? UIImage(systemName: area.symbol + ".fill") : nil
+            config.image = symbol ?? UIImage(systemName: area.symbol)
+            config.preferredSymbolConfigurationForImage = .init(pointSize: 18, weight: active ? .bold : .regular)
+            var title = AttributedString(area.title)
+            title.font = UIFont.systemFont(ofSize: 12, weight: active ? .bold : .regular)
+            config.attributedTitle = title
+            button.configuration = config
+            button.accessibilityTraits = area == selection ? [.button, .selected] : .button
+        }
+    }
 
     private var track: RailTrack {
-        RailTrack(length: vertical ? size.height : size.width, count: HomeArea.allCases.count)
+        RailTrack(length: (vertical ? bounds.height : bounds.width) + gap, count: buttons.count)
     }
-    private var position: CGFloat {
-        if let drag { return track.position(drag) }
-        return CGFloat(selection.rawValue)
-    }
-    private func location(_ value: DragGesture.Value) -> CGFloat? {
-        let pt = value.location
-        guard CGRect(origin: .zero, size: size).insetBy(dx: -16, dy: -16).contains(pt) else { return nil }
-        return vertical ? pt.y : pt.x
-    }
-    private var slide: some Gesture {
-        DragGesture(minimumDistance: 7)
-            .updating($drag) { value, state, _ in state = location(value) }
-            .onEnded { value in
-                guard let point = location(value), let item = HomeArea(rawValue: track.choice(point)) else { return }
-                selection = item
-            }
-    }
-    private var lens: some View {
+    override func layoutSubviews() {
+        super.layoutSubviews()
         let step = track.step
-        let offset = position * step
-        return Color.clear
-            .frame(width: vertical ? size.width : step, height: vertical ? step : size.height)
-            .modifier(SelectionLens())
-            .scaleEffect(drag == nil || still ? 1 : 1.07)
-            .animation(still ? nil : .snappy(duration: 0.17), value: drag != nil)
-            .allowsHitTesting(false)
-            .offset(x: vertical ? 0 : offset, y: vertical ? offset : 0)
-            .animation(still || drag != nil ? nil : .snappy(duration: 0.24), value: position)
-            .accessibilityHidden(true)
-    }
-    var body: some View {
-        let axis = vertical ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
-        axis {
-            ForEach(HomeArea.allCases) { area in
-                let shown = Int(position.rounded()) == area.rawValue
-                Button { selection = area } label: {
-                    VStack(spacing: 3) {
-                        Image(systemName: area.symbol).font(.system(size: 19, weight: .medium))
-                            .frame(height: 22).symbolVariant(shown ? .fill : .none)
-                            .overlay(alignment: .topTrailing) {
-                                if area == .library && count > 0 {
-                                    Text(count > 99 ? "99+" : String(count))
-                                        .font(.system(size: 10, weight: .bold)).padding(.horizontal, 4)
-                                        .frame(minWidth: 15, minHeight: 15)
-                                        .foregroundStyle(.white).background(.red, in: Capsule())
-                                        .offset(x: 13, y: -4)
-                                }
-                            }
-                        Text(area.title).font(.caption.weight(shown ? .semibold : .regular))
-                            .lineLimit(1).minimumScaleFactor(0.72)
-                    }
-                    .foregroundStyle(shown ? colors.accent : colors.ink.opacity(0.73))
-                    .frame(maxWidth: .infinity).frame(height: vertical ? 60 : 52)
-                    .contentShape(Rectangle())
-                }.buttonStyle(SelectionKey(selected: drag == nil && shown))
-                    .accessibilityIdentifier("home." + String(area.rawValue))
-                    .accessibilityAddTraits(selection == area ? .isSelected : [])
-            }
+        for (i, button) in buttons.enumerated() {
+            let start = CGFloat(i) * step
+            let side = max(0, step - gap)
+            button.frame = vertical
+                ? CGRect(x: 0, y: start, width: bounds.width, height: side)
+                : CGRect(x: start, y: 0, width: side, height: bounds.height)
         }
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
-        .background(alignment: .topLeading) { if drag != nil && size.width > 0 { lens } }
-        .sensoryFeedback(.selection, trigger: selection)
-        .contentShape(Rectangle())
-        .highPriorityGesture(slide)
-        .padding(4)
-        .modifier(SelectionTrack())
-        .frame(maxWidth: vertical ? 68 : 400)
+        let origin = buttons[HomeArea.library.rawValue].frame
+        let width = max(16, badge.intrinsicContentSize.width + 7)
+        badge.frame = CGRect(x: origin.maxX - width + 2, y: origin.minY, width: width, height: 16)
+    }
+
+    // Once the pan recognizer takes over from UIButton, move a single real
+    // optical surface over the glyphs. Never put one glass layer over another.
+    @objc private func slide(_ pan: UIPanGestureRecognizer) {
+        let pt = pan.location(in: self)
+        let axis = (vertical ? pt.y : pt.x) + gap / 2
+        let valid = bounds.insetBy(dx: -14, dy: -14).contains(pt)
+        switch pan.state {
+        case .began, .changed:
+            if !sliding {
+                sliding = true
+                tracking(true)
+                if #available(iOS 26.0, *), let material {
+                    let effect = UIGlassEffect(style: material == .clear ? .clear : .regular)
+                    effect.isInteractive = true
+                    let surface = UIVisualEffectView(effect: effect)
+                    surface.isUserInteractionEnabled = false
+                    surface.cornerConfiguration = .capsule()
+                    addSubview(surface)
+                    lens = surface
+                }
+            }
+            let index = track.choice(axis)
+            if hover != index {
+                hover = index
+                configure()
+            }
+            var rect = buttons[index].frame
+            let offset = track.position(axis) * track.step
+            if vertical { rect.origin.y = offset } else { rect.origin.x = offset }
+            lens?.frame = rect
+            lens?.isHidden = !valid
+        default:
+            sliding = false
+            lens?.removeFromSuperview()
+            lens = nil
+            hover = nil
+            tracking(false)
+            if pan.state == .ended && valid { choose(HomeArea.allCases[track.choice(axis)]) }
+            configure()
+        }
     }
 }
 

@@ -635,29 +635,30 @@ extension BookShelf {
 
     private var deskTitle: some View {
         HStack(spacing: 4) {
-            Text("书桌").font(.largeTitle.bold())
+            Text("书桌").font(.largeTitle.bold()).lineLimit(1).minimumScaleFactor(0.65)
             Spacer()
-            HStack(spacing: 0) {
+            HStack(spacing: 16) {
                 if !archived {
                     Button {
                         search = ""
                         finding.toggle()
                     } label: {
-                        Image(systemName: finding ? "xmark" : "magnifyingglass").frame(width: 44, height: 44)
-                    }.accessibilityLabel(finding ? "结束查找" : "查找").keyboardShortcut("f", modifiers: .command)
+                        Image(systemName: finding ? "xmark" : "magnifyingglass").frame(width: 22, height: 22)
+                    }.accessibilityIdentifier("desk.find")
+                        .accessibilityLabel(finding ? "结束查找" : "查找").keyboardShortcut("f", modifiers: .command)
                 }
                 Menu {
                     Button("制作答题卡", systemImage: "list.clipboard") { making = true }
                     Button("学习计时", systemImage: "timer") { timer = true }
                     Button("完整备份", systemImage: "externaldrive.badge.plus") { store.export(nil) }
-                } label: { Image(systemName: "ellipsis").frame(width: 44, height: 44) }
-                    .accessibilityLabel("更多")
+                } label: { Image(systemName: "ellipsis").frame(width: 22, height: 22) }
+                    .accessibilityLabel("更多").accessibilityIdentifier("desk.more")
                 if let openSettings {
                     Button(action: openSettings) {
-                        Image(systemName: "gearshape").frame(width: 44, height: 44)
+                        Image(systemName: "gearshape").frame(width: 22, height: 22)
                     }.accessibilityLabel("设置").accessibilityIdentifier("desk.settings")
                 }
-            }.buttonStyle(WritingKey()).writingCluster()
+            }.modifier(DeskButtons()).fixedSize()
         }
     }
 
@@ -722,6 +723,21 @@ struct NotebookMark: View {
             guard let name = book.cover else { return }
             let image = await CoverCache.shared.load(name)
             if !Task.isCancelled { portrait = image }
+        }
+    }
+}
+
+// No shared glass container. Keep both the rendered edges and touch targets apart.
+private struct DeskButtons: ViewModifier {
+    @Environment(\.palette) private var colors
+    @Environment(\.accessibilityReduceTransparency) private var solid
+    @Environment(\.glassAppearance) private var appearance
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *), colors.glass && !solid {
+            content.buttonStyle(.glass(appearance.material)).buttonBorderShape(.circle)
+                .controlSize(.large).font(.system(size: 18, weight: .medium))
+        } else {
+            content.buttonStyle(.bordered).buttonBorderShape(.circle).controlSize(.large)
         }
     }
 }

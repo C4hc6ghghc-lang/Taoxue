@@ -9,6 +9,13 @@ enum InterfaceStyle: String, Identifiable, CaseIterable {
     var hint: String { self == .simple ? "在页面内展开操作" : "保留原来的弹出菜单" }
 }
 
+enum SettingsMetrics {
+    static func width(for window: CGFloat) -> CGFloat {
+        if window < 500 { return max(0, window) }
+        return max(288, min(386, (window * 0.24).rounded()))
+    }
+}
+
 enum HomeArea: Int, Identifiable, CaseIterable {
     case desk, library, focus, statistics
     var id: Self { self }
@@ -429,5 +436,56 @@ struct SavedPen: Codable, Equatable {
             self.pending = nil
             enter()
         }
+    }
+}
+
+// These short strips have at most a few dozen items. Prefer fewer lines, then
+// balance the whitespace so a single command isn't stranded on the last row.
+struct CommandPlan {
+    let frames: [CGRect]
+    let size: CGSize
+
+    init(sizes: [CGSize], available: CGFloat?) {
+        let gap: CGFloat = 8
+        let n = sizes.count
+        let natural = sizes.reduce(CGFloat.zero) { $0 + $1.width } + CGFloat(max(0, n - 1)) * gap
+        let limit = max(0, available?.isFinite == true ? (available ?? natural) : natural)
+        let widths = sizes.map { min(limit, $0.width) }
+        var next = Array(repeating: n, count: n + 1)
+        var rows = Array(repeating: Int.max, count: n + 1)
+        var cost = Array(repeating: CGFloat.infinity, count: n + 1)
+        rows[n] = 0
+        cost[n] = 0
+        for i in sizes.indices.reversed() {
+            var span: CGFloat = 0
+            for j in i..<n {
+                span += widths[j] + (i == j ? 0 : gap)
+                if span > limit { break }
+                let slack = limit - span
+                let value = slack * slack + cost[j + 1]
+                if rows[j + 1] + 1 < rows[i] || (rows[j + 1] + 1 == rows[i] && value < cost[i]) {
+                    next[i] = j + 1
+                    rows[i] = rows[j + 1] + 1
+                    cost[i] = value
+                }
+            }
+        }
+        var result: [CGRect] = []
+        var y: CGFloat = 0
+        var i = 0
+        while i < n {
+            let row = i..<next[i]
+            let span = widths[row].reduce(0, +) + CGFloat(row.count - 1) * gap
+            let height = max(44, sizes[row].map(\.height).max() ?? 0)
+            var x = (limit - span) / 2
+            for j in row {
+                result.append(CGRect(x: x, y: y, width: widths[j], height: height))
+                x += widths[j] + gap
+            }
+            y += height
+            i = next[i]
+        }
+        frames = result
+        size = CGSize(width: limit, height: y)
     }
 }

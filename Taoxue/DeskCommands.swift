@@ -25,7 +25,7 @@ extension Editor {
         }
         if quietWriting { return glassGroup { compactTools(plan.width) } }
         if plan.single {
-            return AnyView(HStack(spacing: 4) {
+            return AnyView(HStack(spacing: 7) {
                 glassGroup {
                     backToShelf
                     if plan.title && !desk.open { documentTitle(width: plan.titleWidth) }
@@ -260,41 +260,33 @@ extension Editor {
                                 .caption2.bold())
                         }.frame(width: compact ? 62 : 80, height: 44)
                             .foregroundStyle(colors.accent)
-                            .surfaceFinish(radius: 20, interactive: true)
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(.borderless)
                         .accessibilityLabel(tray.expanded ? "只看常用工具" : "显示全部工具")
                 }
             }
-            FittedActions(maximum: max(54, limit - 50)) {
-                GlassRow {
-                    categoryTools(category, target: target, width: width)
-                }.padding(.horizontal, 6).padding(.vertical, 7)
-            }.id(category).scrollClipDisabled()
+            FittedActions(maximum: max(44, limit - 48)) {
+                categoryTools(category, target: target, width: width)
+            }.id(category)
         }
-        .padding(.horizontal, compact ? 1 : 10).padding(.bottom, 3)
-        .frame(maxWidth: 900)
+        .padding(.horizontal, compact ? 1 : 10)
+        .frame(maxWidth: 1040)
         .accessibilityIdentifier("editor.commands"))
     }
 
-    // Erase each complete grid, never its individual cells. LazyVGrid must
-    // still see each button as a separate child.
     @inline(never)
     private func categoryTools(_ category: EditorCategory, target: Book, width: CGFloat) -> AnyView {
-        let minimum: CGFloat = width < 545 ? 110 : 116
-        let maximum: CGFloat = tray.expanded ? 840 : (category == .study || category == .writing ? 642 : 506)
         switch category {
         case .layout: return AnyView(splitChoices(width: width))
-        case .page: return grid(minimum, maximum) { pageCommands(target, width: width) }
-        case .writing: return grid(minimum, maximum) { writingCommands }
-        case .share: return grid(minimum, maximum) { shareCommands(target) }
-        case .study: return grid(minimum, maximum) { studyCommands }
+        case .page: return commands { pageCommands(target, width: width) }
+        case .writing: return commands { writingCommands }
+        case .share: return commands { shareCommands(target) }
+        case .study: return commands { studyCommands }
         }
     }
 
     @inline(never)
-    private func grid<Items: View>(_ minimum: CGFloat, _ maximum: CGFloat,
-                                   @ViewBuilder items: @escaping () -> Items) -> AnyView {
-        AnyView(InlineGrid(minimum: minimum, content: items).frame(maxWidth: maximum))
+    private func commands<Items: View>(@ViewBuilder _ items: () -> Items) -> AnyView {
+        AnyView(CommandRows { items() }.buttonStyle(CommandKey()))
     }
 
     @ViewBuilder private func pageCommands(_ target: Book, width: CGFloat) -> some View {
@@ -527,7 +519,6 @@ extension Editor {
 }
 
 struct StripButton: ButtonStyle {
-    @Environment(\.accessibilityReduceMotion) private var still
     @Environment(\.palette) private var colors
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -535,8 +526,6 @@ struct StripButton: ButtonStyle {
             .foregroundStyle(colors.icon)
             .padding(.horizontal, 3).frame(maxWidth: .infinity, minHeight: 44)
             .contentShape(Rectangle())
-            .surfaceFinish(radius: 22, interactive: true)
-            .scaleEffect(configuration.isPressed && !still ? 0.96 : 1)
             .opacity(configuration.isPressed ? 0.68 : 1)
     }
 }
@@ -548,55 +537,54 @@ private struct NoteChoice: ButtonStyle {
         VStack(spacing: 1) { configuration.label }
             .frame(width: 50, height: 44)
             .foregroundStyle(selected ? colors.contrast : colors.icon)
-            .surfaceFinish(radius: 22, selected: selected, interactive: true)
+            .background(selected ? colors.accent : Color.clear, in: Capsule().inset(by: 2))
             .contentShape(Rectangle())
             .opacity(configuration.isPressed ? 0.68 : 1)
             .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
-/// Tap, or slide across the labels and release. Only the highlight moves
-/// during tracking, so a taller command grid cannot shift the user's target.
 private struct TrayPicker: View {
     let selected: EditorCategory
     let pick: (EditorCategory) -> Void
-    @Environment(\.palette) private var colors
-    @Environment(\.accessibilityReduceMotion) private var reduce
-    @GestureState private var tracking: EditorCategory?
-    private var shown: EditorCategory { tracking ?? selected }
     var body: some View {
-        GeometryReader { size in
-            HStack(spacing:0) {
-                ForEach(EditorCategory.allCases) { option in
-                    Button {
-                        if selected != option { pick(option) }
-                    } label: {
-                        Text(option.rawValue).font(.subheadline.weight(.semibold))
-                            .lineLimit(1).minimumScaleFactor(0.72)
-                            .foregroundStyle(option == shown ? colors.accent : colors.ink.opacity(0.72))
-                            .frame(maxWidth:.infinity,minHeight:34)
-                            .frame(height:44).contentShape(Rectangle())
-                    }.buttonStyle(SelectionKey(selected: option == shown))
-                        .accessibilityAddTraits(option == selected ? .isSelected : [])
-                }
-            }
-            .animation(reduce ? nil : .snappy(duration:0.20), value:shown)
-            .contentShape(Rectangle())
-            .simultaneousGesture(DragGesture(minimumDistance: 7)
-                .updating($tracking) { drag, value, _ in
-                    value = choice(drag, width:size.size.width)
-                }.onEnded { drag in
-                    if let value = choice(drag,width:size.size.width), value != selected { pick(value) }
-                })
-        }.frame(height:44).padding(.horizontal,4).frame(maxWidth:355).modifier(SelectionTrack())
+        Picker("功能", selection: Binding(get: { selected }, set: pick)) {
+            ForEach(EditorCategory.allCases) { option in Text(option.rawValue).tag(option) }
+        }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 370)
+            .accessibilityIdentifier("editor.category")
     }
+}
 
-    private func choice(_ drag:DragGesture.Value,width:CGFloat) -> EditorCategory? {
-        guard abs(drag.translation.width)>abs(drag.translation.height),
-            drag.location.y >= -14, drag.location.y<=58, width > 1 else {return nil}
-        let all = EditorCategory.allCases
-        let part = min(1,max(0,drag.location.x / width))
-        return all[min(all.count-1, Int(part * CGFloat(all.count)))]
+private struct CommandKey: ButtonStyle {
+    @Environment(\.palette) private var colors
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.labelStyle(.titleAndIcon)
+            .font(.subheadline.weight(.medium))
+            .lineLimit(1).minimumScaleFactor(0.78)
+            .foregroundStyle(configuration.role == .destructive ? Color.red : colors.ink)
+            .padding(.horizontal, 9)
+            .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+            .background(colors.ink.opacity(configuration.isPressed ? 0.09 : 0), in: Capsule())
+            .opacity(enabled ? 1 : 0.35)
+    }
+}
+
+// Ask for the intrinsic label widths, including the current text size.
+// Use the same packing rules when measuring and placing a command strip.
+private struct CommandRows: Layout {
+    private func layout(_ width: CGFloat?, _ items: Subviews) -> CommandPlan {
+        CommandPlan(sizes: items.map { $0.sizeThatFits(.unspecified) }, available: width)
+    }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        layout(proposal.width, subviews).size
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let plan = layout(bounds.width, subviews)
+        for (item, frame) in zip(subviews, plan.frames) {
+            item.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                       anchor: .topLeading, proposal: ProposedViewSize(frame.size))
+        }
     }
 }
 
@@ -700,7 +688,6 @@ private struct FloatingInstruments<Items: View>: View {
         }
         .foregroundStyle(drag == .zero ? colors.icon.opacity(0.68) : colors.keyInk)
         .frame(width: 44, height: 44).contentShape(Rectangle())
-        .surfaceFinish(radius: 22, interactive: true)
         .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
             .updating($drag) { value, delta, _ in delta = value.translation }
             .onEnded { value in

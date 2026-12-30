@@ -253,9 +253,11 @@
             automatic = true
             await settle(650)
             precondition(usesFloatingBar && !quietWriting && firstLink.board === draft)
-            snapshot("floating")
             let defaults = UserDefaults.standard
             let previous = defaults.string(forKey: GlassAppearance.key)
+            defaults.set(GlassAppearance.original.rawValue, forKey: GlassAppearance.key)
+            await settle(660)
+            snapshot("floating")
             defaults.set(GlassAppearance.clear.rawValue, forKey: GlassAppearance.key)
             await settle(660)
             snapshot("clear")

@@ -1485,3 +1485,26 @@ do {
     check(!mono.glass && mono.tone == nil && !mono.isMoon && mono.selection == Palette().selection
         && saved.tone == .pine && saved.isMoon, "旧主题不再着色，保留玻璃开关和原始存档")
 }
+
+do {
+    let desktop = [1180, 1194, 1366, 1440, 1600].map { CGFloat($0) }
+    check(desktop.allSatisfy { (0.2...0.25).contains(SettingsMetrics.width(for: $0) / $0) } &&
+          SettingsMetrics.width(for: 390) == 390, "横屏设置侧栏占五分之一到四分之一，手机全宽")
+    let commands = [146, 126, 106, 106, 126].map { CGSize(width: $0, height: 44) }
+    let full = CommandPlan(sizes: commands, available: 980)
+    let compact = CommandPlan(sizes: commands, available: 540)
+    check(full.size.height == 44 && compact.size.height == 88 &&
+          compact.frames.filter { $0.minY == 44 }.count >= 2, "五项页面工具有空间时排一行，换行时末行不落单")
+    for width in stride(from: 260, through: 1100, by: 4) {
+        for scale: CGFloat in [1, 1.4, 2] {
+            let targets = commands.map { CGSize(width: $0.width * scale, height: 36 * scale) }
+            let plan = CommandPlan(sizes: targets, available: CGFloat(width))
+            precondition(plan.frames.count == targets.count)
+            for (i, rect) in plan.frames.enumerated() {
+                precondition(rect.minX >= -0.001 && rect.maxX <= CGFloat(width) + 0.001 && rect.height >= 44)
+                precondition(plan.frames.prefix(i).allSatisfy { $0.intersection(rect).isEmpty })
+            }
+        }
+    }
+    check(true, "633 组字号与工具栏宽度组合中，命令热区不交叠、不越界")
+}

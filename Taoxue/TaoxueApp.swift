@@ -64,7 +64,7 @@ extension Store {
     }
 }
 @main struct TaoxueApp: App {
-    @AppStorage(GlassAppearance.key) private var glassAppearance = GlassAppearance.original
+    @AppStorage(GlassAppearance.key) private var glassAppearance = GlassAppearance.clear
     @StateObject private var store = Store()
     @AppStorage(InterfaceStyle.key) private var style = InterfaceStyle.simple
     var body: some Scene {
@@ -215,9 +215,8 @@ private struct StudyHome: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @AppStorage("home.dock") private var location = DockLocation.automatic
     @AppStorage("home.hide") private var autoHide = true
-    @State private var quick = false
-    @State private var full = false
-    @State private var exporting = false
+    @State private var settingsOpen = false
+    @State private var trackingDock = false
     @State private var tucked = false
     @State private var activity = 0
     @GestureState private var touching = false
@@ -245,11 +244,13 @@ private struct StudyHome: View {
         activity &+= 1
     }
     private func reveal() {
-        guard onDesk && !full else { return }
-        withAnimation(animation) { quick = true }
+        guard onDesk && !settingsOpen else { return }
+        withAnimation(animation) { settingsOpen = true }
     }
     private func close() {
-        withAnimation(animation) { quick = false }
+        guard settingsOpen else { return }
+        store.flush()
+        withAnimation(animation) { settingsOpen = false }
         wake()
     }
 
@@ -267,41 +268,44 @@ private struct StudyHome: View {
                 }.buttonStyle(.plain).accessibilityLabel("展开导航").accessibilityIdentifier("home.wake")
                     .transition(.opacity)
             } else {
-                HomeNavigation(selection: $store.tab, count: intake.available.count, vertical: vertical)
+                HomeNavigation(selection: $store.tab, count: intake.available.count, vertical: vertical) { held in
+                    trackingDock = held
+                    if !held { wake() }
+                }
                     .padding(.horizontal, vertical ? 10 : 16).padding(.bottom, vertical ? 0 : 8)
                     .transition(.move(edge: edge).combined(with: .opacity))
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: vertical ? .leading : .bottom)
     }
 
-    private func drawer(_ size: CGSize) -> some View {
-        ZStack(alignment: .leading) {
-            Color.black.opacity(0.16).ignoresSafeArea().onTapGesture { close() }
-            ScrollView {
-                QuickPreferences(close: close) {
-                    quick = false
-                    full = true
-                }.padding(12)
-            }.scrollBounceBehavior(.basedOnSize)
-                .frame(width: min(366, size.width), height: min(414, size.height))
-                .transition(.move(edge: .leading))
-        }.accessibilityAction(.escape) { close() }
+    @inline(never)
+    private func drawer(_ size: CGSize) -> AnyView {
+        let width = SettingsMetrics.width(for: size.width)
+        return AnyView(StudySettings(close: close) {
+            close()
+            store.export(nil)
+        }
+        .frame(width: width, height: size.height)
+        .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea(.container, edges: .vertical))
+        .overlay(alignment: .trailing) { Divider().ignoresSafeArea(.container, edges: .vertical) }
+        .shadow(color: .black.opacity(0.08), radius: 14, x: 4)
+        .transition(.move(edge: .leading)))
     }
     private var allowHide: Bool {
-        style == .simple && autoHide && !voiceOver && store.writingID == nil && !quick && !full
+        style == .simple && autoHide && !voiceOver && !trackingDock && store.writingID == nil && !settingsOpen
     }
 
     @inline(never)
     private func surface(_ size: CGSize) -> AnyView {
         let vertical = location.vertical(size)
         let simple = style == .simple
-        return AnyView(ZStack {
+        return AnyView(ZStack(alignment: .leading) {
             pages
                 .padding(.leading, simple && vertical ? 78 : 0)
                 .padding(.bottom, simple && !vertical ? 72 : 0)
-                .allowsHitTesting(!quick && store.writingID == nil)
-                .accessibilityHidden(quick || store.writingID != nil)
-            if onDesk && !quick && !full {
+                .allowsHitTesting(!settingsOpen && store.writingID == nil)
+                .accessibilityHidden(settingsOpen || store.writingID != nil)
+            if onDesk && !settingsOpen {
                 Color.clear.frame(width: 18).contentShape(Rectangle())
                     .gesture(DragGesture(minimumDistance: 12).onEnded { value in
                         let d = value.translation
@@ -309,13 +313,17 @@ private struct StudyHome: View {
                     }).frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityHidden(true)
             }
-            if simple && !quick && store.writingID == nil { dock(vertical: vertical) }
-            if quick && onDesk { drawer(size).transition(.opacity) }
+            if simple && !settingsOpen && store.writingID == nil { dock(vertical: vertical) }
+            if settingsOpen && onDesk {
+                Color.black.opacity(0.13).ignoresSafeArea().onTapGesture { close() }
+                    .accessibilityHidden(true).transition(.opacity)
+                drawer(size)
+            }
         }.background(colors.page.ignoresSafeArea())
         .simultaneousGesture(DragGesture(minimumDistance: 8)
             .updating($touching) { _, held, _ in held = true }
             .onChanged { v in
-                if tucked && abs(v.translation.height) > 7 && !quick { wake() }
+                if tucked && abs(v.translation.height) > 7 && !settingsOpen { wake() }
             })
         .simultaneousGesture(TapGesture().onEnded { activity &+= 1 })
         .onChange(of: touching) { _, held in if !held { activity &+= 1 } }
@@ -324,15 +332,8 @@ private struct StudyHome: View {
 
     var body: some View {
         GeometryReader { surface($0.size) }
-            .sheet(isPresented: $full, onDismiss: {
-                store.flush()
-                if exporting { exporting = false; store.export(nil) }
-                wake()
-            }) {
-                StudySettings { exporting = true; full = false }
-            }
-            .onChange(of: store.tab) { _, _ in quick = false; full = false; wake() }
-            .onChange(of: store.writingID) { _, _ in quick = false; full = false; wake() }
+            .onChange(of: store.tab) { _, _ in close(); wake() }
+            .onChange(of: store.writingID) { _, _ in close(); wake() }
             .onChange(of: allowHide) { _, _ in wake() }
             .task(id: activity) {
                 guard allowHide else { return }
@@ -343,8 +344,7 @@ private struct StudyHome: View {
             #if DEBUG && targetEnvironment(simulator)
             .onAppear {
                 let args = ProcessInfo.processInfo.arguments
-                if args.contains("-showLayout") { full = true }
-                if args.contains("-quickSettings") { reveal() }
+                if args.contains("-showLayout") || args.contains("-quickSettings") { reveal() }
             }
             #endif
     }

@@ -28,12 +28,17 @@ final class OpeningTests: XCTestCase {
             XCTAssertEqual(app.state, .runningForeground)
         }
 
+        func capture(_ phase: String) {
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("taoxue-" + phase + ".png")
+            try? XCUIScreen.main.screenshot().pngRepresentation.write(to: url, options: .atomic)
+        }
+
         func openAndReturn(_ entry: XCUIElement, _ title: String) {
             tap(entry, title)
             XCTAssertTrue(back.waitForExistence(timeout: 12))
             XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label == '撤销'")).firstMatch.waitForExistence(timeout: 5))
             XCTAssertFalse(app.buttons["desk.settings"].exists)
-            XCTAssertFalse(app.buttons["settings.all"].exists)
+            XCTAssertFalse(app.buttons["settings.done"].exists)
             if title == "首页最近教材" {
                 let writing = app.buttons.matching(NSPredicate(format: "label == '书写工具'")).firstMatch
                 func control(_ label: String, _ id: String) -> XCUIElement {
@@ -54,15 +59,10 @@ final class OpeningTests: XCTestCase {
                 // held frame while XCUI is blocked in the press call.
                 XCTAssertTrue(writing.waitForExistence(timeout: 6))
                 XCTAssertTrue(writing.isHittable)
-                let evidence = FileManager.default.temporaryDirectory
-                func capture(_ phase: String) {
-                    let url = evidence.appendingPathComponent("taoxue-touch-" + phase + ".png")
-                    try? XCUIScreen.main.screenshot().pngRepresentation.write(to: url, options: .atomic)
-                }
                 print("Opening path: 按住书写工具 " + String(describing: writing.frame))
-                capture("before")
+                capture("touch-before")
                 writing.press(forDuration: 3.5)
-                capture("after")
+                capture("touch-after")
                 let more = app.buttons.matching(NSPredicate(format: "label == '显示全部书写工具'")).firstMatch
                 tap(more, "查看全部书写工具")
                 let split = app.buttons.matching(NSPredicate(
@@ -102,6 +102,11 @@ final class OpeningTests: XCTestCase {
                 tap(toggle, "打开功能面板")
                 let catalog = app.buttons.matching(NSPredicate(format: "label == '目录与书签'")).firstMatch
                 XCTAssertTrue(catalog.waitForExistence(timeout: 6))
+                let fit = app.buttons.matching(NSPredicate(format: "label == '恢复适宽'")).firstMatch
+                XCTAssertTrue(fit.waitForExistence(timeout: 4))
+                XCTAssertEqual(catalog.frame.midY, fit.frame.midY, accuracy: 3)
+                XCTAssertLessThan(catalog.frame.height, 56)
+                capture("commands")
                 tap(toggle, "收起功能面板")
                 XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(
                     predicate: NSPredicate(format: "exists == NO"), object: catalog)], timeout: 6), .completed)
@@ -118,17 +123,41 @@ final class OpeningTests: XCTestCase {
         XCTAssertTrue(library.exists)
         XCTAssertEqual(desk.frame.midX, library.frame.midX, accuracy: 3)
         XCTAssertLessThan(desk.frame.midY, library.frame.midY)
+        XCTAssertGreaterThanOrEqual(library.frame.minY - desk.frame.maxY, 10)
+        let search = app.buttons["desk.find"].firstMatch
+        let more = app.buttons["desk.more"].firstMatch
+        let settings = app.buttons["desk.settings"].firstMatch
+        XCTAssertTrue(search.exists && more.exists && settings.exists)
+        XCTAssertGreaterThanOrEqual(more.frame.minX - search.frame.maxX, 8)
+        XCTAssertGreaterThanOrEqual(settings.frame.minX - more.frame.maxX, 8)
+        print("Opening path: 书桌按钮 \(search.frame) \(more.frame) \(settings.frame)")
         tap(wake, "五秒收起后唤醒")
+        capture("dock-before")
+        desk.press(forDuration: 3.5)
+        capture("dock-after")
         tap(app.buttons["desk.settings"].firstMatch, "书桌设置")
-        tap(app.buttons["settings.all"].firstMatch, "全部设置")
-        tap(app.buttons["完成"].firstMatch, "关闭设置")
+        let done = app.buttons["settings.done"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 6))
+        XCTAssertLessThan(done.frame.maxX, max(app.frame.width * 0.27, 300))
+        XCTAssertFalse(app.buttons["settings.all"].exists)
+        capture("sidebar")
+        let display = app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier == 'settings.sun.max' OR label == '外观与显示'")).firstMatch
+        tap(display, "侧栏内打开外观与显示")
+        XCTAssertTrue(app.segmentedControls.firstMatch.waitForExistence(timeout: 6))
+        capture("display")
+        tap(done, "从二级页关闭设置")
         openAndReturn(app.buttons["desk.recent"].firstMatch, "首页最近教材")
         openAndReturn(app.buttons["desk.draft"].firstMatch, "草稿")
         tap(app.buttons["笔记本"].firstMatch, "笔记本分段")
         openAndReturn(app.buttons["desk.notebook"].firstMatch, "笔记本")
         print("Opening path: 滑动四格导航到资料库")
         if !desk.exists { tap(wake, "恢复导航") }
-        desk.press(forDuration: 0.2, thenDragTo: library)
+        capture("slide-before")
+        let start = desk.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let end = library.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0.25, thenDragTo: end, withVelocity: XCUIGestureVelocity(rawValue: 36), thenHoldForDuration: 0.3)
+        capture("slide-after")
         XCTAssertTrue(app.buttons["material.organize"].firstMatch.waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["desk.settings"].exists)
         tap(app.buttons["material.organize"].firstMatch, "整理")

@@ -31,7 +31,7 @@ enum GlassAppearance: String, CaseIterable {
 }
 
 private struct GlassAppearanceKey: EnvironmentKey {
-    static let defaultValue = GlassAppearance.original
+    static let defaultValue = GlassAppearance.clear
 }
 extension EnvironmentValues {
     var glassAppearance: GlassAppearance {
@@ -136,48 +136,6 @@ extension Palette {
     func symbol(_ name: String) -> Color { icon }
 }
 
-struct QuickPreferences: View {
-    @EnvironmentObject var store: Store
-    @Environment(\.taoStyle) private var style
-    @AppStorage("eye.mode") private var eye = EyeStyle.off
-    @AppStorage("ink.neaten") private var tidy = false
-    @AppStorage("writing.floating") private var floating = false
-    let close: () -> Void
-    let expand: () -> Void
-    var body: some View {
-        VStack(spacing: 14) {
-            HStack {
-                Text("设置").font(.title2.bold())
-                Spacer()
-                Button(action: close) {
-                    Image(systemName: "xmark").frame(width: 44, height: 44)
-                }.accessibilityLabel("关闭设置")
-            }
-            Divider()
-            Toggle("液态玻璃", isOn: $store.library.preferences.look.glass)
-            if style == .simple { Toggle("悬浮工具栏", isOn: $floating) }
-            Toggle("整理笔迹", isOn: $tidy)
-            HStack {
-                Text("护眼显示")
-                Spacer()
-                Picker("护眼显示", selection: $eye) {
-                    ForEach(EyeStyle.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }.labelsHidden()
-            }
-            Divider()
-            Button(action: expand) {
-                HStack {
-                    Text("全部设置").fontWeight(.medium)
-                    Spacer()
-                    Image(systemName: "chevron.right").font(.footnote)
-                }.frame(minHeight: 44).contentShape(Rectangle())
-            }.accessibilityIdentifier("settings.all")
-        }.buttonStyle(IconPress()).padding(20).background(.background, in: RoundedRectangle(cornerRadius: 26))
-            .shadow(color: .black.opacity(0.1), radius: 20, y: 5)
-            .accessibilityAddTraits(.isModal)
-    }
-}
-
 private enum SettingPage: String, CaseIterable {
     case display = "外观与显示", layout = "导航与布局", pen = "画笔与书写", pan = "手势与拖纸"
     case paper = "纸张与模板", reading = "资料与阅读", focus = "专注与计时", power = "性能与节能"
@@ -200,10 +158,11 @@ private enum SettingPage: String, CaseIterable {
 
 struct StudySettings: View {
     @EnvironmentObject private var store: Store
-    @Environment(\.dismiss) private var dismiss
+    let close: () -> Void
+    @State private var path: [SettingPage] = []
     @State private var search = ""
     @AppStorage(InterfaceStyle.key) private var layout = InterfaceStyle.simple
-    @AppStorage(GlassAppearance.key) private var glassAppearance = GlassAppearance.original
+    @AppStorage(GlassAppearance.key) private var glassAppearance = GlassAppearance.clear
     @AppStorage("home.dock") private var dock = DockLocation.automatic
     @AppStorage("home.hide") private var hide = true
     @AppStorage("paper.format") private var format = SheetSize.a4
@@ -216,20 +175,39 @@ struct StudySettings: View {
     let backup: () -> Void
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             List {
                 ForEach(SettingPage.allCases.filter { search.isEmpty ||
                     ($0.rawValue + " " + $0.details.1).localizedStandardContains(search)
                 }, id: \.self) { page in
-                    NavigationLink {
-                        destination(page).navigationTitle(page.rawValue).navigationBarTitleDisplayMode(.inline)
-                    } label: {
+                    NavigationLink(value: page) {
                         Label(page.rawValue, systemImage: page.details.0).frame(minHeight: 36)
-                    }
+                    }.accessibilityIdentifier("settings." + page.details.0)
                 }
-            }.navigationTitle("设置").searchable(text: $search, prompt: "搜索设置")
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle("设置")
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索设置")
+            .toolbar { done }
+            .navigationDestination(for: SettingPage.self) { page in
+                destination(page).navigationTitle(page.rawValue)
+                    .navigationBarTitleDisplayMode(.inline).toolbar { done }
+            }
         }.buttonStyle(.automatic).tint(Color.primary)
+            .accessibilityAddTraits(.isModal)
+            .accessibilityAction(.escape) { close() }
+            #if DEBUG && targetEnvironment(simulator)
+            .onAppear {
+                if ProcessInfo.processInfo.arguments.contains("-showLayout") { path = [.layout] }
+            }
+            #endif
+    }
+
+    @ToolbarContentBuilder private var done: some ToolbarContent {
+        ToolbarItem(placement: .confirmationAction) {
+            Button("完成", action: close).accessibilityIdentifier("settings.done")
+        }
     }
     private func destination(_ page: SettingPage) -> AnyView {
         switch page {
@@ -359,7 +337,7 @@ struct GlassRow<Items: View>: View {
     @ViewBuilder var items: () -> Items
     var body: some View {
         if #available(iOS 26.0, *), colors.glass && !solid {
-            GlassEffectContainer(spacing: 2) { items() }
+            GlassEffectContainer(spacing: 0) { items() }
         } else {
             items()
         }
@@ -376,43 +354,6 @@ struct GlassChoice: ViewModifier {
         } else {
             content
         }
-    }
-}
-
-// Keep the track quiet. Only the selection moves and refracts the background.
-// Use the same material at rest, under a finger, and during a slide.
-struct SelectionLens: ViewModifier {
-    @Environment(\.palette) private var colors
-    @Environment(\.glassAppearance) private var appearance
-    @Environment(\.accessibilityReduceTransparency) private var solid
-    var visible = true
-    @ViewBuilder func body(content: Content) -> some View {
-        if #available(iOS 26.0, *), colors.glass && !solid {
-            let lens = appearance.material.tint(colors.ink.opacity(0.14)).interactive()
-            content.glassEffect(visible ? lens : .identity, in: Capsule())
-        } else {
-            content.background(colors.accent.opacity(visible ? 0.14 : 0), in: Capsule())
-        }
-    }
-}
-
-struct SelectionKey: ButtonStyle {
-    let selected: Bool
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .modifier(PressResponse(down: configuration.isPressed))
-            .modifier(SelectionLens(visible: selected || configuration.isPressed))
-            .contentShape(Rectangle())
-    }
-}
-
-struct SelectionTrack: ViewModifier {
-    @Environment(\.palette) private var colors
-    @Environment(\.accessibilityReduceTransparency) private var solid
-    func body(content: Content) -> some View {
-        content.background(colors.bar.opacity(colors.glass && !solid ? 0.72 : 1), in: Capsule())
-            .overlay { Capsule().strokeBorder(colors.ink.opacity(0.075), lineWidth: 0.6).allowsHitTesting(false) }
-            .shadow(color: .black.opacity(0.05), radius: 7, y: 3)
     }
 }
 
@@ -433,12 +374,25 @@ extension Palette {
     }
 }
 
-extension View {
-    // Share a rendering container, not one touch surface. Each button
-    // owns its glass so a press only deforms the control under the finger.
-    func writingCluster() -> some View {
-        GlassRow { self.environment(\.inWritingCluster, true).padding(3) }
+// One surface per tool group. The label owns its full 44-point hit target,
+// but adjacent keys never draw touching circles, even at narrow widths.
+private struct WritingSurface: ViewModifier {
+    @Environment(\.palette) private var colors
+    @Environment(\.glassAppearance) private var appearance
+    @Environment(\.accessibilityReduceTransparency) private var solid
+    func body(content: Content) -> some View {
+        let group = content.environment(\.inWritingCluster, true).padding(3)
+        if #available(iOS 26.0, *), colors.glass && !solid {
+            group.glassEffect(appearance.material.interactive(), in: Capsule())
+        } else {
+            group.background(colors.bar, in: Capsule())
+                .overlay { Capsule().strokeBorder(colors.ink.opacity(0.1), lineWidth: 0.5).allowsHitTesting(false) }
+        }
     }
+}
+
+extension View {
+    func writingCluster() -> some View { modifier(WritingSurface()) }
 }
 
 struct WritingKey: ButtonStyle {
@@ -451,23 +405,18 @@ struct WritingKey: ButtonStyle {
 
     @ViewBuilder func makeBody(configuration: Configuration) -> some View {
         let down = enabled && configuration.isPressed
-        let label = configuration.label
-            .modifier(PressResponse(down: down))
-            .opacity(enabled ? 1 : 0.36)
-            .contentShape(Rectangle())
-        if #available(iOS 26.0, *), colors.glass && !solid {
-            let glass = appearance.material
-            let dark = selected && !grouped
-            let base = dark ? glass.tint(colors.accent.opacity(0.9)) : glass
+        let label = configuration.label.opacity(enabled ? 1 : 0.36).contentShape(Rectangle())
+        if grouped {
             label.background {
-                // Keep selection visible even where adjacent glass keys merge.
-                Capsule().fill(colors.ink.opacity(down ? 0.22 : selected && grouped ? 0.13 : 0))
-                    .padding(2)
+                Capsule().fill(colors.ink.opacity(down ? 0.2 : selected ? 0.1 : 0)).padding(3)
             }
-            .glassEffect(base.interactive(), in: Capsule())
+        } else if #available(iOS 26.0, *), colors.glass && !solid {
+            let glass = appearance.material
+            let base = selected ? glass.tint(colors.accent.opacity(0.9)) : glass
+            label.glassEffect(base.interactive(), in: Capsule())
         } else {
-            let active = grouped ? colors.ink.opacity(0.13) : colors.accent
-            label.background(selected ? active : colors.bar, in: Capsule())
+            label.background(selected ? colors.accent : colors.bar, in: Capsule())
+                .opacity(down ? 0.55 : 1)
         }
     }
 }
