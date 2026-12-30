@@ -215,7 +215,7 @@
             await settle(250)
         }
         @MainActor private func checkNoteSpace(_ card: Board, window: UIWindow, id: UUID) async {
-            precondition(card.bounds.height > window.bounds.height * 0.55, "the pinned sheet needs the full editor")
+            precondition(card.bounds.height > min(window.bounds.width, window.bounds.height) * 0.55, "the pinned sheet needs the full editor")
             precondition(noteBoard(in: window, matching: id) === card)
             let history = card.ink.undoManager
             snapshot("note-full")

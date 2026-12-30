@@ -547,19 +547,23 @@ extension BookShelf {
     fileprivate var modernShelf: some View {
         GeometryReader { space in
             let wide = space.size.width >= 708
+            let narrow = space.size.width < 386
             let visible = books
             ScrollView {
                 VStack(alignment: .leading, spacing: wide ? 20 : 13) {
                     HStack(spacing: wide ? 22 : 8) {
                         if wide && !finding { collectionPicker }
-                        if !finding { collectionActions }
+                        if !finding && !narrow { collectionActions }
                         Spacer(minLength: 0)
                         deskActions
                     }.padding(.top, wide ? 20 : 10)
                     if finding && !archived {
                         StudySearch(text: $search, prompt: "书名、学科或学校", focusOnOpen: true)
                     } else if !wide {
-                        collectionPicker
+                        HStack(spacing: 6) {
+                            collectionPicker
+                            if narrow { collectionActions }
+                        }
                     }
                     if visible.isEmpty && finding {
                         ContentUnavailableView.search(text: search)

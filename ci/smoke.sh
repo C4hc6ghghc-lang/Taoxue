@@ -174,7 +174,7 @@ CHECK
   echo "Local speed OK: 4.75 recovered after preference loss and cold launch ($model)"
   echo "Backup OK: progress, editable Inbox deduplication, full restore, 315 MB file and page note ($model)"
   echo "Switch OK: return location, saved pens, active canvas and independent handwriting after reopening ($model)"
-  echo "Joined note OK: old memo, half right, whole left, double, pinch scale, independent history, fold, restore, desk, tint ($model)"
+  echo "Pinned note OK: old memo, three original sizes, stable zoom, offset and frames, blank sheet, independent history ($model)"
   echo "Note removal OK: stale id rejected, adjacent note and page objects retained on disk ($model)"
   echo "Paper OK: native ink zoom, bounded tiles, pan registration, restore split and full page note history ($model)"
   test -s "$out/$label-workspace-paired.png"
