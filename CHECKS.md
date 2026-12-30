@@ -1,3 +1,17 @@
+# 涛学 2.7（50）验证
+
+[构建记录](https://github.com/C4hc6ghghc-lang/Taoxue/actions/runs/52701076010) · [构建代码](https://github.com/C4hc6ghghc-lang/Taoxue/commit/3bcd88da85b99c4da9d3a712c07951ae4b39707d) · [界面实测](docs/2.7/TX27-guide.pdf)
+
+- iPad 与 iPhone 模拟器从 2.6.1（46）原位升级，检查 PDF、图钉、最近书写位置、PencilKit 笔迹和收起的本页笔记。
+- iPad 发布版检查四个入口和右上角控件的间距、按住与滑动、横屏侧栏内进入外观、返回、再次进入并关闭，以及「目录与书签」和「恢复适宽」的实际位置。另检查书桌、资料库、分栏、两侧翻页及返回。
+- 243 项核心检查和 11 项导出检查通过。系统 26 的清透玻璃由 UIKit 和 SwiftUI 绘制。模拟器截图不能验证实体 iPad 的动态高光、触感、签名或耗电。
+- 真机包未签名，应用标识保持 `com.taoxue.study`。与 2.6.1 对比，Info.plist 仅版本号和构建号变化。
+
+| 文件 | 字节数 | SHA-256 |
+| --- | ---: | --- |
+| TX27.ipa | 22978491 | `b2ec6c63986dbdb5c51cd50ded34b17ed3501fdfc347ad634df11ddb3db440d9` |
+| TX27.zip | 11024802 | `60e8944c0ec9a3eb7419e1b41313af255bfa2e9703350486bfac7af69c907434` |
+
 # 涛学 2.6.1（46）验证
 
 [构建记录](https://github.com/C4hc6ghghc-lang/Taoxue/actions/runs/52565522652) · [构建代码](https://github.com/C4hc6ghghc-lang/Taoxue/commit/80cea673eaa189e30800d3feb4aecf88aa951f2a)
