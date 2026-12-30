@@ -149,6 +149,8 @@ private final class DockView: UIView {
     private var vertical = true
     private var count = -1
     private let buttons = HomeArea.allCases.map { _ in UIButton(type: .system) }
+    private let shade = UIView()
+    private var pressed: UIButton?
     private let badge = UILabel()
     private var lens: UIVisualEffectView?
     private var sliding = false
@@ -157,13 +159,19 @@ private final class DockView: UIView {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
+        // A flat, unfiltered selection behind the clear button. The rail
+        // itself is on nearly white paper, so it has no contrast to refract.
+        shade.isUserInteractionEnabled = false
+        shade.isAccessibilityElement = false
+        shade.backgroundColor = .black
+        addSubview(shade)
         for (area, button) in zip(HomeArea.allCases, buttons) {
             addSubview(button)
             button.accessibilityIdentifier = "home.\(area.rawValue)"
             button.accessibilityLabel = area.title
             button.addAction(UIAction { [weak self] _ in self?.choose(area) }, for: .primaryActionTriggered)
-            button.addTarget(self, action: #selector(beginTouch), for: .touchDown)
-            button.addTarget(self, action: #selector(endTouch), for: [.touchUpInside, .touchUpOutside, .touchCancel])
+            button.addTarget(self, action: #selector(beginTouch(_:)), for: [.touchDown, .touchDragEnter])
+            button.addTarget(self, action: #selector(endTouch), for: [.touchUpInside, .touchUpOutside, .touchCancel, .touchDragExit])
         }
         badge.font = .systemFont(ofSize: 10, weight: .bold)
         badge.textAlignment = .center
@@ -181,8 +189,31 @@ private final class DockView: UIView {
     }
     required init?(coder: NSCoder) { nil }
 
-    @objc private func beginTouch() { tracking(true) }
-    @objc private func endTouch() { if !sliding { tracking(false) } }
+    @objc private func beginTouch(_ sender: UIButton) {
+        pressed = sender
+        tracking(true)
+        positionShade(under: sender.frame, held: true)
+    }
+
+    @objc private func endTouch() {
+        pressed = nil
+        guard !sliding else { return }
+        tracking(false)
+        setNeedsLayout()
+    }
+
+    // Leave the edge of the optical surface exposed. All highlights,
+    // refraction, touch deformation and motion remain system-rendered.
+    private func positionShade(under frame: CGRect, held: Bool) {
+        guard #available(iOS 26.0, *), material == .clear, !frame.isEmpty else {
+            shade.isHidden = true
+            return
+        }
+        shade.isHidden = false
+        shade.frame = frame.insetBy(dx: 3, dy: 3)
+        shade.layer.cornerRadius = min(shade.bounds.width, shade.bounds.height) / 2
+        shade.alpha = held ? 0.42 : 0.18
+    }
 
     func update(_ current: HomeArea, count: Int, vertical: Bool, material: GlassAppearance?) {
         guard selection != current || self.count != count || self.vertical != vertical || self.material != material else { return }
@@ -238,6 +269,9 @@ private final class DockView: UIView {
                 ? CGRect(x: 0, y: start, width: bounds.width, height: side)
                 : CGRect(x: start, y: 0, width: side, height: bounds.height)
         }
+        if !sliding {
+            positionShade(under: (pressed ?? buttons[selection.rawValue]).frame, held: pressed != nil)
+        }
         let origin = buttons[HomeArea.library.rawValue].frame
         let width = max(16, badge.intrinsicContentSize.width + 7)
         badge.frame = CGRect(x: origin.maxX - width + 2, y: origin.minY, width: width, height: 16)
@@ -253,6 +287,7 @@ private final class DockView: UIView {
         case .began, .changed:
             if !sliding {
                 sliding = true
+                pressed = nil
                 tracking(true)
                 if #available(iOS 26.0, *), let material {
                     let effect = UIGlassEffect(style: material == .clear ? .clear : .regular)
@@ -272,6 +307,7 @@ private final class DockView: UIView {
             var rect = buttons[index].frame
             let offset = track.position(axis) * track.step
             if vertical { rect.origin.y = offset } else { rect.origin.x = offset }
+            positionShade(under: valid ? rect : .zero, held: true)
             lens?.frame = rect
             lens?.isHidden = !valid
         default:
@@ -282,6 +318,7 @@ private final class DockView: UIView {
             tracking(false)
             if pan.state == .ended && valid { choose(HomeArea.allCases[track.choice(axis)]) }
             configure()
+            setNeedsLayout()
         }
     }
 }

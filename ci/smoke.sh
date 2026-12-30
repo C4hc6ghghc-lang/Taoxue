@@ -224,9 +224,9 @@ CHECK
     )
     capture_touch touch 1.65 &
     evidence_pid=$!
-    capture_touch dock 1.65 &
+    capture_touch dock 2.0 &
     dock_pid=$!
-    capture_touch slide 1.25 &
+    capture_touch slide 2.25 &
     slide_pid=$!
     if ! xcodebuild -project Taoxue.xcodeproj -scheme TaoxueOpening -configuration Release \
       -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$tmp/Taps" \

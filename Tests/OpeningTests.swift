@@ -133,20 +133,26 @@ final class OpeningTests: XCTestCase {
         print("Opening path: 书桌按钮 \(search.frame) \(more.frame) \(settings.frame)")
         tap(wake, "五秒收起后唤醒")
         capture("dock-before")
-        desk.press(forDuration: 3.5)
+        desk.press(forDuration: 7.0)
         capture("dock-after")
+        XCUIDevice.shared.orientation = .landscapeLeft
         tap(app.buttons["desk.settings"].firstMatch, "书桌设置")
         let done = app.buttons["settings.done"].firstMatch
         XCTAssertTrue(done.waitForExistence(timeout: 6))
         XCTAssertLessThan(done.frame.maxX, max(app.frame.width * 0.27, 300))
         XCTAssertFalse(app.buttons["settings.all"].exists)
+        print("Opening path: 侧栏 \(done.frame) 窗口 \(app.frame)")
         capture("sidebar")
         let display = app.descendants(matching: .any).matching(NSPredicate(
             format: "identifier == 'settings.sun.max' OR label == '外观与显示'")).firstMatch
         tap(display, "侧栏内打开外观与显示")
-        XCTAssertTrue(app.segmentedControls.firstMatch.waitForExistence(timeout: 6))
+        let glass = app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier == 'settings.glass' OR label == '清透'")).firstMatch
+        XCTAssertTrue(glass.waitForExistence(timeout: 8))
+        print("Opening path: 玻璃设置 \(glass.frame)")
         capture("display")
         tap(done, "从二级页关闭设置")
+        XCUIDevice.shared.orientation = .portrait
         openAndReturn(app.buttons["desk.recent"].firstMatch, "首页最近教材")
         openAndReturn(app.buttons["desk.draft"].firstMatch, "草稿")
         tap(app.buttons["笔记本"].firstMatch, "笔记本分段")
@@ -156,7 +162,7 @@ final class OpeningTests: XCTestCase {
         capture("slide-before")
         let start = desk.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         let end = library.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        start.press(forDuration: 0.25, thenDragTo: end, withVelocity: XCUIGestureVelocity(rawValue: 36), thenHoldForDuration: 0.3)
+        start.press(forDuration: 0.25, thenDragTo: end, withVelocity: XCUIGestureVelocity(rawValue: 36), thenHoldForDuration: 5.5)
         capture("slide-after")
         XCTAssertTrue(app.buttons["material.organize"].firstMatch.waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["desk.settings"].exists)
