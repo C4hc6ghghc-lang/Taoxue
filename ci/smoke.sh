@@ -236,7 +236,7 @@ CHECK
     slide_pid=$!
     if ! xcodebuild -project Taoxue.xcodeproj -scheme TaoxueOpening -configuration Release \
       -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$tmp/Taps" \
-      -parallel-testing-enabled NO -disableAutomaticPackageResolution test-without-building > "$tmp/taps.log" 2>&1; then
+      -parallel-testing-enabled NO -disableAutomaticPackageResolution test-without-building 2>&1 | tee "$tmp/taps.log" | grep -E "Opening path|error:|Test Case|TEST SUCCEEDED"; then
       grep -E "Opening path|error:|Test Case" "$tmp/taps.log" || true
       copy_opening_images
       tail -165 "$tmp/taps.log"

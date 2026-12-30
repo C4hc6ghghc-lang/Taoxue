@@ -345,7 +345,7 @@
                 if !turningNote { break }
             }
             precondition(!turningNote, "Page turn did not finish")
-            await settle(200)
+            await settle(850)
         }
         @MainActor private func checkPinnedPage(_ flow: PaperScroll) async {
             let source = leaf
