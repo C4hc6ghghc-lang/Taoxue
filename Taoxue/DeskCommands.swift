@@ -39,6 +39,7 @@ extension Editor {
                     instruments(plan)
                 }
                 Spacer(minLength: 0)
+                noteButton
                 glassGroup {
                     workspaceButtons(plan)
                     minimize
@@ -137,7 +138,7 @@ extension Editor {
             tool(.move, short: true)
             Spacer(minLength: 0)
             if width >= 700 && desk.open && solo == nil { draftZoomKey }
-            if width >= 520 { noteButton(width) }
+            if width >= 520 { noteButton }
             if solo != nil {
                 action("还原", "arrow.down.right.and.arrow.up.left") { solo = nil }
             } else {
@@ -148,7 +149,6 @@ extension Editor {
     private var swatch: some View {
         Button {
             if !tools.mode.canWrite { choose(lastWriter) }
-            marginControls = nil
             tray.toggleInk(on: active)
         } label: {
             VStack(spacing: 2) {
@@ -183,15 +183,22 @@ extension Editor {
         }
     }
 
-    private func noteButton(_ width: CGFloat) -> some View {
-        action(
-            width >= 410 ? "本页笔记" : "笔记", currentHasMemo ? "note.text" : "square.and.pencil",
-            selected: memo?.id == leaf.id || changingMargin, marked: currentHasMemo || attached
-        ) { toggleNote() }
+    var noteButton: some View {
+        Button(action: toggleNote) {
+            Image(systemName: currentHasMemo ? "pin.fill" : "pin")
+                .font(.system(size: 18, weight: .medium))
+                .frame(width: 44, height: 44).contentShape(Circle())
+        }
+        .buttonStyle(WritingKey())
         .accessibilityLabel(currentHasMemo ? "打开本页已有笔记" : "本页笔记")
+        .accessibilityValue("第 \(pinBook.current + 1) 页")
+        .accessibilityIdentifier("memo.pin")
+        .contextMenu {
+            Button("查看这本书的笔记", systemImage: "note.text") { catalog(solo ?? .main, notes: true) }
+        }
     }
     @ViewBuilder private func workspaceButtons(_ plan: ToolLayout) -> some View {
-        noteButton(plan.width)
+        if !plan.single { noteButton }
         let small = usesFloatingBar && plan.width < 420
         if !small || plan.width >= 362 {
             action(
@@ -445,76 +452,9 @@ extension Editor {
 
 extension Editor {
     private func deleteCurrentNote(fullTitle: Bool = false) -> some View {
-        let address = PageAddress(book)
-        return DeletePageNote(address: address, fullTitle: fullTitle, pause: {
-            let noteID = store.memo(at: address)?.id
-            link.board?.flow?.visibleMargins.values.first { $0.backdrop.page.id == noteID }?.cancelCleanup()
-        }, finish: { ok in
-            guard ok else { return }
-            marginControls = nil
-            tray.close()
+        DeletePageNote(address: PageAddress(book), fullTitle: fullTitle, finish: { ok in
+            if ok { tray.close() }
         })
-    }
-
-    @ViewBuilder func marginBar(width: CGFloat) -> some View {
-        if changingMargin, let joined = leaf.memo?.visibleJoin, memo == nil, tray.category == nil {
-            let wide = width >= 704
-            let layout = wide ? AnyLayout(HStackLayout(spacing: 9)) : AnyLayout(VStackLayout(spacing: 4))
-            layout {
-                HStack(spacing: 3) {
-                    if width >= 920 {
-                        Text("第 \(book.current + 1) 页").font(.subheadline.weight(.semibold))
-                            .monospacedDigit().padding(.horizontal, 9)
-                    }
-                    ForEach([true, false], id: \.self) { left in
-                        let selected = left == joined.left
-                        Button {
-                            joinMargin(left: left)
-                        } label: {
-                            VStack(spacing: 0) {
-                                Image(
-                                    systemName: left
-                                        ? "rectangle.lefthalf.inset.filled" : "rectangle.righthalf.inset.filled"
-                                )
-                                .font(.system(size: 16)).frame(width: 40, height: 22)
-                                Text(left ? "接左边" : "接右边").font(.system(size: 10))
-                            }
-                        }.buttonStyle(NoteChoice(selected: selected))
-                            .accessibilityLabel(left ? "接在资料左边" : "接在资料右边")
-                    }
-                    Divider().frame(height: 23).padding(.horizontal, 2)
-                    ForEach(MarginWidth.allCases, id: \.self) { size in
-                        Button {
-                            joinMargin(size)
-                        } label: {
-                            VStack(spacing: 0) {
-                                Text(size.title).font(.system(size: 13, weight: .semibold)).frame(height: 19)
-                                Text(size.measure).font(.system(size: 10))
-                            }
-                        }.buttonStyle(NoteChoice(selected: joined.width == size))
-                            .accessibilityLabel(size.title + "，" + size.measure)
-                    }
-                }.writingCluster()
-                HStack(spacing: 2) {
-                    action("文字", "text.alignleft", marked: leaf.memo?.text.isEmpty == false) {
-                        openDock(text: true)
-                    }
-                    action("下方", "rectangle.bottomhalf.inset.filled") { openDock() }
-                    action("放大", "plus.magnifyingglass") {
-                        link.board?.flow?.zoomMargin()
-                        marginControls = nil
-                    }.accessibilityLabel("放大接纸区域")
-                    Divider().frame(height: 23).padding(.horizontal, 4)
-                    action("收纸", "arrow.down.right.and.arrow.up.left") { foldMargin() }
-                        .accessibilityHint("隐藏这一页的接纸，保留笔记")
-                    deleteCurrentNote()
-                    action("完成", "checkmark", selected: true) { marginControls = nil }
-                        .accessibilityHint("保留接纸，隐藏设置")
-                }.buttonStyle(.plain).writingCluster()
-            }.padding(.horizontal, 6).padding(.bottom, 4).frame(maxWidth: .infinity)
-                .background(colors.page)
-                .accessibilityIdentifier("memo.margin.controls")
-        }
     }
 }
 
@@ -527,20 +467,6 @@ struct StripButton: ButtonStyle {
             .padding(.horizontal, 3).frame(maxWidth: .infinity, minHeight: 44)
             .contentShape(Rectangle())
             .opacity(configuration.isPressed ? 0.68 : 1)
-    }
-}
-
-private struct NoteChoice: ButtonStyle {
-    @Environment(\.palette) var colors
-    let selected: Bool
-    func makeBody(configuration: Configuration) -> some View {
-        VStack(spacing: 1) { configuration.label }
-            .frame(width: 50, height: 44)
-            .foregroundStyle(selected ? colors.contrast : colors.icon)
-            .background(selected ? colors.accent : Color.clear, in: Capsule().inset(by: 2))
-            .contentShape(Rectangle())
-            .opacity(configuration.isPressed ? 0.68 : 1)
-            .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -609,6 +535,7 @@ extension Editor {
                 pageNumber(arrows: plan.arrows)
             }
             Spacer(minLength: 0)
+            noteButton
             glassGroup {
                 workspaceButtons(plan)
                 minimize

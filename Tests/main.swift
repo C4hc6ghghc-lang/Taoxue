@@ -619,12 +619,9 @@ do {
         for height in [260, 360, 580, 700, 1024, 1194] {
             let tray = LayoutRules.trayHeight(total: CGFloat(height), width: CGFloat(width))
             let remaining = max(0, CGFloat(height) - (width >= 820 ? 58 : 102) - tray)
-            let note = NoteSpace().height(remaining, saved: 0.45, stacked: width < 525)
-            precondition(note >= 0 && note <= remaining && tray <= 244 && tray >= 100)
-            precondition(remaining > 0 && remaining - note > 0)
+            precondition(remaining > 0 && tray <= 244 && tray >= 100)
         }
     }
-    check(NoteSpace().height(0, saved: 0.45, stacked: false) == 0, "窄屏、键盘、批注和本页笔记同时打开仍有文档空间")
     let noteInk = CGRect(x: 60, y: 330, width: 80, height: 22)
     for scale: CGFloat in [0.55, 0.8, 1, 1.75, 2.2] {
         for height: CGFloat in [48, 96, 145, 254, 480] {
@@ -745,24 +742,6 @@ do {
     check(focus.regions.count <= 9, "局部放大时只绘制附近纸面，不生成超大整页位图")
 }
 do {
-    var note = NoteSpace()
-    for h: CGFloat in [10, 133, 240, 400, 620, 819, 1000, 1300] {
-        for stacked in [true, false] {
-            let normal = note.height(h, saved: 0.44, stacked: stacked)
-            note.dragFraction = NoteSpace.changed(start: normal / h, translation: -h * 0.42, available: h)
-            let tall = note.height(h, saved: 0.44, stacked: stacked)
-            precondition(tall >= normal - 0.01 && tall < h)
-            note.full = true
-            precondition(note.height(h, saved: 0.44, stacked: stacked) == h)
-            note.full = false
-            precondition(note.height(h, saved: 0.44, stacked: stacked) == tall)
-            note.dragFraction = nil
-        }
-    }
-    check(note.height(1000, saved: 0.74, stacked: false) == 740, "笔记自由调整与全屏还原，不再限制为 314 点")
-}
-
-do {
     let old = try JSONDecoder().decode(
         PageMemo.self, from: Data(#"{"id":"5E9F99E9-6557-4DE4-8F2C-594E925E9990","text":"上次的笔记"}"#.utf8))
     check(old.join == nil && old.sheet.paper.width == 560 && old.hasContent, "1.8 的笔记保留原始坐标")
@@ -776,47 +755,31 @@ do {
                 var page = Leaf(paper: paper, memo: old)
                 let drawing = CGRect(x: 10, y: 12, width: 1150, height: 1450)
                 page.memo?.join = NoteJoin(paper.size, width: size, left: left, preserving: drawing)
-                let strip = PageStrip([Leaf(), page, Leaf()])
-                let row = PageSpread(page, top: strip.tops[1])
-                let target = row.margin!
+                let plain = Leaf(paper: paper)
+                let reference = PageStrip([Leaf(), plain, Leaf()])
+                let baseline = PageSpread(plain, top: reference.tops[1]).original
                 let canvas = page.memo!.sheet.paper.size
                 precondition(canvas.width >= drawing.maxX - 0.01 && canvas.height >= drawing.maxY - 0.01)
-                precondition(abs(target.width / row.original.width - size.factor) < 0.00001)
-                precondition(
-                    abs(target.width / (target.height - 6) - canvas.width / canvas.height) < 0.00001)
-                precondition(
-                    abs(target.height - row.original.height) < 0.00001
-                        && abs(target.maxY - strip.tops[2]) < 0.00001)
-                precondition(
-                    abs((left ? target.maxX - row.original.minX : row.original.maxX - target.minX)) < 0.0001)
-                precondition(strip.index(target.midY) == 1 && strip.index(target.maxY + 0.01) == 2)
-                for zoom: CGFloat in [0.4, 1, 2, 3.5] {
-                    let cell = PaperWindow(
-                        cell: target, paper: canvas,
-                        viewport: CGRect(x: target.minX * zoom, y: target.minY * zoom, width: 320, height: 450),
-                        zoom: zoom, display: 2, previous: nil)!
-                    precondition(abs(cell.scale * canvas.height - (target.height - 6) * zoom) < 0.01)
-                    for density: CGFloat in [2, 3] {
-                        let x = (left ? target.maxX : target.minX) * zoom
-                        let v = CGRect(x: x - 90, y: target.minY * zoom, width: 180, height: 340)
-                        let a = PaperWindow(cell: row.original, paper: page.paper.size, viewport: v,
-                                            zoom: zoom, display: density, previous: nil)!
-                        let b = PaperWindow(cell: target, paper: canvas, viewport: v,
-                                            zoom: zoom, display: density, previous: nil)!
-                        let abut = left ? (b.frame.maxX - a.frame.minX) : (a.frame.maxX - b.frame.minX)
-                        precondition(abs(abut) < 0.0001)
-                        let seam = left ? a : b
-                        precondition(abs(seam.offset.x) < 0.0001)
+                for folded in [false, true] {
+                    page.memo?.join?.folded = folded
+                    let strip = PageStrip([Leaf(), page, Leaf()])
+                    let row = PageSpread(page, top: strip.tops[1]).original
+                    precondition(row == baseline && row.width == PageSpread.width)
+                    precondition(strip.tops == reference.tops && strip.height == reference.height)
+                    precondition(strip.index(row.midY) == 1 && strip.index(row.maxY + 0.01) == 2)
+                    precondition(page.memo?.id == old.id && page.memo?.sheet.paper.size == canvas)
+                    for zoom: CGFloat in [0.4, 1, 2, 3.5] {
+                        let viewport = CGRect(x: 0, y: row.minY * zoom, width: 320, height: 450)
+                        let cell = PaperWindow(cell: row, paper: paper.size, viewport: viewport,
+                                               zoom: zoom, display: 2, previous: nil)!
+                        precondition(abs(cell.scale * paper.size.height - (row.height - 6) * zoom) < 0.01)
+                        cases += 1
                     }
-                    cases += 1
                 }
-                page.memo?.join?.folded = true
-                precondition(PageSpread(page, top: 0).margin == nil && page.memo?.id == old.id)
-                precondition(PageStrip([page]).height == PageStrip([Leaf(paper: paper)]).height)
             }
         }
     }
-    check(cases == 96, "左右接纸、半张至两张、旧墨迹完整显示、不同方向及倍率下同高")
+    check(cases == 192, "旧接纸折叠、展开，四种纸型及倍率下教材宽高、邻页位置和手写坐标保持不变")
     var colors = Palette()
     colors.background = 0xDBE8E8
     let custom = colors

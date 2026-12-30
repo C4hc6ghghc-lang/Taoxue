@@ -106,8 +106,7 @@ struct InterfaceChooser: View {
     }
 }
 
-// UIKit owns each button's glass, highlight and touch tracking. Keep the rail
-// itself transparent. No material, mask or press transform around the buttons.
+// One passive rim for the whole dock. UIKit still owns each lens and its touch tracking.
 struct HomeNavigation: View {
     @Environment(\.palette) private var colors
     @Environment(\.glassAppearance) private var appearance
@@ -122,6 +121,14 @@ struct HomeNavigation: View {
                    material: colors.glass && !solid ? appearance : nil, tracking: tracking)
             .frame(maxWidth: vertical ? 60 : 382)
             .frame(width: vertical ? 60 : nil, height: vertical ? 282 : 56)
+            .background {
+                Capsule(style: .continuous)
+                    .fill(colors.ink.opacity(solid ? 0.12 : 0.065))
+                    .overlay {
+                        Capsule(style: .continuous).strokeBorder(colors.ink.opacity(0.09), lineWidth: 0.5)
+                    }
+                    .padding(-6).allowsHitTesting(false).accessibilityHidden(true)
+            }
             .sensoryFeedback(.selection, trigger: selection)
     }
 }

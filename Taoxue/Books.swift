@@ -16,6 +16,7 @@ struct BookShelf: View {
     @State private var editing: Book?
     @State private var created: Book?
     @State private var draft = true
+    @State private var allBooks = true
     @State private var finding = false
     @State private var search = ""
     @State private var subject: Subject?
@@ -24,7 +25,8 @@ struct BookShelf: View {
             return store.library.books.filter { !$0.archived && $0.matches(search) }
         }
         return store.library.books.filter {
-            $0.archived == archived && $0.draft == draft && (subject == nil || $0.subject == subject)
+            $0.archived == archived && ((style == .simple && allBooks) || $0.draft == draft)
+                && (subject == nil || $0.subject == subject)
         }
     }
     var body: some View {
@@ -381,7 +383,7 @@ struct Contents: View {
                             Text(
                                 scope == .starred
                                     ? "点页面旁的书签，就能在这里找到它。"
-                                    : (notesOnly ? "阅读时点「本页笔记」，就能手写或打字。" : "在纸面写字、加图或插入文字后再来查看。"))
+                                    : (notesOnly ? "点书写栏的图钉，就能在这一页手写或打字。" : "在纸面写字、加图或插入文字后再来查看。"))
                         }
                     }
                 }
@@ -546,27 +548,24 @@ extension BookShelf {
         GeometryReader { space in
             let wide = space.size.width >= 708
             let visible = books
-            let recent = store.library.recentBooks
             ScrollView {
                 VStack(alignment: .leading, spacing: wide ? 20 : 13) {
-                    deskTitle.padding(.top, wide ? 22 : 12)
+                    HStack(spacing: wide ? 22 : 8) {
+                        if wide && !finding { collectionPicker }
+                        if !finding { collectionActions }
+                        Spacer(minLength: 0)
+                        deskActions
+                    }.padding(.top, wide ? 20 : 10)
                     if finding && !archived {
                         StudySearch(text: $search, prompt: "书名、学科或学校", focusOnOpen: true)
-                        Text("全部本子  ·  \(visible.count)").font(.headline)
-                    } else if !archived {
-                        if !recent.isEmpty {
-                            VStack(alignment: .leading, spacing: 10) {
-                                Text("最近学习").font(.headline)
-                                MoreRecent(books: recent)
-                            }.padding(.bottom, 4)
-                        }
+                    } else if !wide {
+                        collectionPicker
                     }
-                    if !finding { collectionBar }
                     if visible.isEmpty && finding {
                         ContentUnavailableView.search(text: search)
                     } else if visible.isEmpty {
                         ContentUnavailableView {
-                            Label(draft ? "还没有草稿纸" : "还没有笔记本", systemImage: draft ? "doc" : "book.closed")
+                            Label(allBooks ? "还没有本子" : (draft ? "还没有草稿纸" : "还没有笔记本"), systemImage: "book.closed")
                         } description: {
                             if archived {
                                 Text("这里没有旧版收藏。")
@@ -577,14 +576,14 @@ extension BookShelf {
                             }
                         }
                     } else {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 282), spacing: 26)], spacing: 0) {
+                        LazyVStack(spacing: 0) {
                             ForEach(visible) { book in
                                 HStack(spacing: 3) {
                                     Button {
                                         store.resume(book)
                                     } label: {
                                         HStack(spacing: 15) {
-                                            NotebookMark(book: book)
+                                            NotebookMark(book: book, height: 76)
                                             VStack(alignment: .leading, spacing: 7) {
                                                 Text(book.displayTitle).font(.headline).lineLimit(2)
                                                     .multilineTextAlignment(.leading)
@@ -600,7 +599,9 @@ extension BookShelf {
                                             }
                                             Spacer(minLength: 0)
                                         }.contentShape(Rectangle())
-                                    }.buttonStyle(ShelfPress()).accessibilityIdentifier(book.draft ? "desk.draft" : "desk.notebook")
+                                    }.buttonStyle(ShelfPress()).accessibilityIdentifier(
+                                        allBooks && book.source != nil ? "desk.material" : (book.draft ? "desk.draft" : "desk.notebook")
+                                    )
                                     Button { editing = book } label: {
                                         Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
                                     }.buttonStyle(.plain)
@@ -633,42 +634,47 @@ extension BookShelf {
         editing = Book(name: "", draft: draft, subject: subject, pages: [Leaf(paper: page)])
     }
 
-    private var deskTitle: some View {
-        HStack(spacing: 4) {
-            Text("书桌").font(.largeTitle.bold()).lineLimit(1).minimumScaleFactor(0.65)
-            Spacer()
-            HStack(spacing: 16) {
-                if !archived {
-                    Button {
-                        search = ""
-                        finding.toggle()
-                    } label: {
-                        Image(systemName: finding ? "xmark" : "magnifyingglass").frame(width: 22, height: 22)
-                    }.accessibilityIdentifier("desk.find")
-                        .accessibilityLabel(finding ? "结束查找" : "查找").keyboardShortcut("f", modifiers: .command)
-                }
-                Menu {
-                    Button("制作答题卡", systemImage: "list.clipboard") { making = true }
-                    Button("学习计时", systemImage: "timer") { timer = true }
-                    Button("完整备份", systemImage: "externaldrive.badge.plus") { store.export(nil) }
-                } label: { Image(systemName: "ellipsis").frame(width: 22, height: 22) }
-                    .accessibilityLabel("更多").accessibilityIdentifier("desk.more")
-                if let openSettings {
-                    Button(action: openSettings) {
-                        Image(systemName: "gearshape").frame(width: 22, height: 22)
-                    }.accessibilityLabel("设置").accessibilityIdentifier("desk.settings")
-                }
-            }.modifier(DeskButtons()).fixedSize()
-        }
+    private var deskActions: some View {
+        HStack(spacing: 16) {
+            if !archived {
+                Button {
+                    search = ""
+                    finding.toggle()
+                } label: {
+                    Image(systemName: finding ? "xmark" : "magnifyingglass").frame(width: 22, height: 22)
+                }.accessibilityIdentifier("desk.find")
+                    .accessibilityLabel(finding ? "结束查找" : "查找").keyboardShortcut("f", modifiers: .command)
+            }
+            Menu {
+                Button("制作答题卡", systemImage: "list.clipboard") { making = true }
+                Button("学习计时", systemImage: "timer") { timer = true }
+                Button("完整备份", systemImage: "externaldrive.badge.plus") { store.export(nil) }
+            } label: { Image(systemName: "ellipsis").frame(width: 22, height: 22) }
+                .accessibilityLabel("更多").accessibilityIdentifier("desk.more")
+            if let openSettings {
+                Button(action: openSettings) {
+                    Image(systemName: "gearshape").frame(width: 22, height: 22)
+                }.accessibilityLabel("设置").accessibilityIdentifier("desk.settings")
+            }
+        }.modifier(DeskButtons()).fixedSize()
     }
 
-    private var collectionBar: some View {
-        HStack(spacing: 5) {
-            Picker("本子类型", selection: $draft) {
-                Text("草稿纸").tag(true)
-                Text("笔记本").tag(false)
-            }.pickerStyle(.segmented).frame(maxWidth: 226).accessibilityIdentifier("desk.collection")
-            Spacer(minLength: 0)
+    private var collectionPicker: some View {
+        Picker("本子类型", selection: Binding<Bool?>(
+            get: { allBooks ? nil : draft },
+            set: { choice in
+                allBooks = choice == nil
+                if let choice { draft = choice }
+            }
+        )) {
+            Text("全部").tag(nil as Bool?)
+            Text("草稿纸").tag(Optional(true))
+            Text("笔记本").tag(Optional(false))
+        }.pickerStyle(.segmented).frame(maxWidth: 276).accessibilityIdentifier("desk.collection")
+    }
+
+    private var collectionActions: some View {
+        HStack(spacing: 8) {
             Menu {
                 Picker("学科", selection: $subject) {
                     Text("全部学科").tag(nil as Subject?)
@@ -679,10 +685,19 @@ extension BookShelf {
                     .frame(width: 44, height: 44)
             }.buttonStyle(IconPress()).accessibilityLabel(subject?.rawValue ?? "筛选学科")
             if !archived {
-                Button(action: newBook) {
-                    Image(systemName: "plus").font(.title3).frame(width: 44, height: 44)
-                }.buttonStyle(WritingKey())
-                    .accessibilityIdentifier("desk.create").accessibilityLabel("新建")
+                if allBooks {
+                    Menu {
+                        Button("草稿纸", systemImage: "doc") { draft = true; newBook() }
+                        Button("笔记本", systemImage: "book.closed") { draft = false; newBook() }
+                    } label: {
+                        Image(systemName: "plus").font(.title3).frame(width: 44, height: 44)
+                    }.buttonStyle(WritingKey()).accessibilityIdentifier("desk.create").accessibilityLabel("新建")
+                } else {
+                    Button(action: newBook) {
+                        Image(systemName: "plus").font(.title3).frame(width: 44, height: 44)
+                    }.buttonStyle(WritingKey())
+                        .accessibilityIdentifier("desk.create").accessibilityLabel("新建")
+                }
             }
         }
     }

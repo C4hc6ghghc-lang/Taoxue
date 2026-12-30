@@ -176,32 +176,3 @@ private struct NewPaperMark: View {
         }.clipShape(RoundedRectangle(cornerRadius: 4)).shadow(color: .black.opacity(0.12), radius: 6, y: 3)
     }
 }
-
-struct MoreRecent: View {
-    let books: [Book]
-    @EnvironmentObject private var store: Store
-    @Environment(\.palette) private var colors
-    var body: some View {
-        ScrollView(.horizontal) {
-            LazyHStack(spacing: 12) {
-                ForEach(books) { book in
-                    Button {
-                        store.resume(book)
-                    } label: {
-                        HStack(spacing: 10) {
-                            NotebookMark(book: book, height: 44)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(book.displayTitle).font(.subheadline.weight(.semibold)).truncationMode(
-                                    .middle)
-                                Text(book.positionLabel).font(.caption.monospacedDigit()).foregroundStyle(
-                                    colors.ink.opacity(0.65))
-                            }.lineLimit(1).minimumScaleFactor(0.85).frame(maxWidth: 168, alignment: .leading)
-                        }.padding(.vertical, 8).padding(.horizontal, 11).background(
-                            colors.bar, in: RoundedRectangle(cornerRadius: 14)
-                        ).contentShape(Rectangle())
-                    }.buttonStyle(ShelfPress()).accessibilityIdentifier(book.source == nil ? "desk.resume" : "desk.recent")
-                }
-            }
-        }.frame(height: 64).scrollIndicators(.hidden)
-    }
-}

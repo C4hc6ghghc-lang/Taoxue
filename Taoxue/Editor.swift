@@ -29,10 +29,7 @@ struct Editor: View {
     @State var writingSize = CGSize.zero
     @State var draftRequest: DraftRequest?
     @State var memo: PageAddress?
-    @State var noteSpace = NoteSpace()
-    @State var marginControls: UUID?
-    @State var openText = false
-    @AppStorage("memo.dock.fraction") var noteFraction = 0.45
+    @Environment(\.accessibilityReduceMotion) private var reduceNoteMotion
     @State var quietWriting = false
     @AppStorage("writing.floating") private var preferFloating = false
     @State var floating = false
@@ -92,17 +89,21 @@ struct Editor: View {
         GeometryReader { workspace in
             let paneSize = max(286, min(workspace.size.width - 340, workspace.size.width * paneWidth))
             HStack(spacing: 0) {
-                if library && useSidebar && !(memo != nil && noteSpace.full) && style == .simple {
+                if library && useSidebar && style == .simple {
                     pane.frame(width: paneSize)
                     paneDivider(total: workspace.size.width)
                 }
                 writingArea
-                if library && useSidebar && !(memo != nil && noteSpace.full) && style == .classic {
+                if library && useSidebar && style == .classic {
                     paneDivider(total: workspace.size.width)
                     pane.frame(width: paneSize)
                 }
             }
-        }.background(colors.page.ignoresSafeArea())
+        }
+        .background(colors.page.ignoresSafeArea())
+        .ignoresSafeArea(.keyboard, edges: memo == nil ? [] : .bottom)
+        .allowsHitTesting(memo == nil).accessibilityHidden(memo != nil)
+        .overlay { noteLayer }
         .themed(colors).readingTint(.whole)
             .environment(\.taoStyle, style)
     }
@@ -200,10 +201,8 @@ struct Editor: View {
             .onChange(of: tools.pencilOnly) { _, v in if tablet { pencilOnlyOnPad = v } }
             .onChange(of: leaf.id) { _, next in
                 if let memo, memo.bookID == book.id && memo.id != next { self.memo = nil }
-                if marginControls != next { marginControls = nil }
             }
             .onChange(of: memo?.id) { _, _ in
-                noteSpace = NoteSpace()
                 if memo != nil { tray.close() }
             }
     }
@@ -212,7 +211,6 @@ struct Editor: View {
         pageEvents
             .onChange(of: style) { _, _ in
                 quietWriting = false
-                marginControls = nil
                 solo = nil
                 tray.close()
                 startWidth = nil
@@ -221,15 +219,9 @@ struct Editor: View {
             .onChange(of: active) { _, slot in
                 pace.reset()
                 tray.focusChanged(to: slot)
-                if slot != .main { marginControls = nil }
-            }
-            .onChange(of: tray.quickInk) { _, active in if active { marginControls = nil } }
-            .onChange(of: tray.category) { _, category in
-                if category != nil { marginControls = nil }
             }
             .onChange(of: quietWriting) { old, quiet in
                 pace.reset(pause: old && !quiet)
-                if quiet { marginControls = nil }
             }
     }
 
@@ -248,39 +240,26 @@ struct Editor: View {
             }
     }
 
+    // Keep every pane mounted at its original size throughout the turn.
+    // Avoid constructing a PencilKit canvas for a closed note.
+    private var noteLayer: some View {
+        ZStack {
+            if let memo {
+                PageNotePanel(address: memo, initialTools: tools, close: closeNote)
+                    .id(memo.id).transition(reduceNoteMotion ? AnyTransition.opacity : .noteTurn)
+            }
+        }
+    }
+
     var writingArea: some View {
         GeometryReader { box in
-            let full = memo != nil && noteSpace.full
             VStack(spacing: 0) {
                 editorBar(width: box.size.width, height: box.size.height)
-                    .frame(height: full ? 0 : nil).opacity(full ? 0 : 1)
-                    .allowsHitTesting(!full).accessibilityHidden(full)
                 SaveWarning(feedback: store.saveFeedback) { store.flush() }
-                if !full { Divider() }
+                Divider()
                 GeometryReader { area in
-                    let dock = memo != nil && style == .simple
-                    let reserved =
-                        dock
-                        ? noteSpace.height(area.size.height, saved: noteFraction, stacked: stacked && desk.open)
-                        : 0
-                    let writingHeight = full ? area.size.height : max(1, area.size.height - reserved)
-                    let pageSize = CGSize(width: area.size.width, height: writingHeight)
-                    ZStack(alignment: .bottom) {
-                        stage(in: pageSize)
-                            .overlay { if usesFloatingBar && !full { floatingTools(in: pageSize) } }
-                            .frame(maxHeight: .infinity, alignment: .top)
-                            .allowsHitTesting(!full).accessibilityHidden(full)
-                        if let memo {
-                            let available = dock ? CGSize(width: area.size.width, height: reserved) : area.size
-                            PageNotePanel(
-                                address: memo, initialTools: tools, available: available,
-                                totalHeight: area.size.height, space: $noteSpace, savedFraction: $noteFraction,
-                                startText: openText, attach: memo.bookID == book.id ? { joinMargin() } : nil
-                            ) {
-                                self.memo = nil
-                            }.id(memo.id)
-                        }
-                    }
+                    stage(in: area.size)
+                        .overlay { if usesFloatingBar { floatingTools(in: area.size) } }
                 }
             }
         }.frame(maxWidth: .infinity)
@@ -290,7 +269,7 @@ struct Editor: View {
     // redraw on each stroke. Check the live session again when the pen rests.
     private var canImmerse: Bool {
         automatic && style == .simple && !quietWriting && phase == .active && tools.mode.canWrite
-            && memo == nil && !changingMargin && !tray.quickInk && tray.category == nil
+            && memo == nil && !tray.quickInk && tray.category == nil
             && !photoPicker && clear == nil && pdfRequest == nil && pdfDelivery == nil
             && !settings && !library && !timer && !switching
             && directory == nil && typing == nil && editPaper == nil && draftRequest == nil
@@ -419,91 +398,27 @@ struct Editor: View {
         holder.wrappedValue.pages[index] = holder.wrappedValue.pages[index].cleared
         store.flush()
     }
-    var attached: Bool { leaf.memo?.visibleJoin != nil }
-    var changingMargin: Bool { marginControls == leaf.id && attached }
-    func onlyText(_ note: PageMemo?) -> Bool {
-        guard let note, !note.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
-        if let pending = store.pendingInk(note.id) { return pending.strokes.isEmpty }
-        return note.ink == nil
+    // When a draft is isolated the page number and the pin both refer to it.
+    // In split view the pin belongs to the textbook, regardless of pencil focus.
+    var pinBook: Book {
+        if let solo, solo != .main, let draft = bindingFor(solo) { return draft.wrappedValue }
+        return book
     }
     func toggleNote() {
-        if solo != nil && solo != .main { solo = nil }
-        tray.close()
-        if memo != nil {
-            memo = nil
-        } else if changingMargin {
-            foldMargin()
-        } else if !attached && onlyText(leaf.memo) {
-            openDock(text: true)
-        } else {
-            joinMargin()
-        }
+        if memo == nil { openSavedNote(PageAddress(pinBook)) } else { closeNote() }
     }
-    func joinMargin(_ width: MarginWidth? = nil, left: Bool? = nil) {
-        tray.close()
-        activate(.main)
-        if solo != nil && solo != .main { solo = nil }
-        link.board?.finishText()
-        let page = leaf
-        var note = page.memo ?? PageMemo()
-        let old = note.join
-        let measure = width ?? old?.width ?? .half
-        let side = left ?? old?.left ?? false
-        let live = link.board?.flow?.visibleMargins.values.first(where: { $0.backdrop.page.id == note.id })
-        let oldSize = note.sheet.paper.size
-        let savedBox = note.ink == nil ? CGRect.null : CGRect(origin: .zero, size: oldSize)
-        let ink = live?.ink.drawing.bounds ?? store.pendingInk(note.id)?.bounds ?? savedBox
-        if let old, old.valid, old.width == measure {
-            note.join = old.fitted(to: page.paper.size)
-            note.join?.left = side
-            note.join?.folded = false
-        } else {
-            let proposed = NoteJoin(page.paper.size, width: measure, left: side, preserving: ink)
-            guard proposed.valid else {
-                store.error = "当前笔迹超出这种接纸的可用范围，请选择更宽的接纸。"
-                return
-            }
-            note.join = proposed
-        }
-        if page.memo != note {
-            book.pages[book.current].memo = note
-            book.readingPoint = nil
-        }
-        memo = nil
-        marginControls = page.id
-        if !tools.mode.canWrite && tools.mode != .eraser { choose(lastWriter) }
-    }
-    func foldMargin() {
-        marginControls = nil
-        guard attached else { return }
-        let address = PageAddress(book)
-        link.board?.flow?.visibleMargins.values.forEach { $0.cancelCleanup() }
-        book.pages[book.current].memo?.join?.folded = true
-        book.readingPoint = nil
-        store.flush()
-        if let note = store.memo(at: address), !note.hasContent, store.lastSaveOK,
-            store.pendingInk(note.id) == nil
-        {
-            book.pages[book.current].memo = nil
-        }
-    }
-    func openDock(text: Bool = false) {
-        foldMargin()
-        tray.close()
-        recordPositions()
-        openText = text
-        memo = PageAddress(book)
+    func closeNote() {
+        withAnimation(reduceNoteMotion ? .easeOut(duration: 0.14) : .smooth(duration: 0.31)) { memo = nil }
     }
     func openSavedNote(_ address: PageAddress) {
-        if address.bookID == book.id, let n = address.resolve(in: book) {
-            book.current = n
-            if onlyText(leaf.memo) && !attached {
-                openDock(text: true)
-            } else {
-                joinMargin()
-            }
-        } else {
-            openText = onlyText(store.memo(at: address))
+        guard let target = store.book(address.bookID)?.wrappedValue,
+            let n = address.resolve(in: target) else { return }
+        tray.close()
+        recordPositions()
+        store.flush()
+        guard store.lastSaveOK else { return }
+        if address.bookID == book.id && n != book.current { book.current = n }
+        withAnimation(reduceNoteMotion ? .easeOut(duration: 0.14) : .smooth(duration: 0.39)) {
             memo = address
         }
     }

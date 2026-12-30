@@ -179,9 +179,6 @@ import UIKit
         var next = library
         let prior = next.books[i].pages[j].memo
         next.books[i].pages[j].memo = nil
-        if prior?.visibleJoin != nil, next.books[i].readingPoint?.page == address.id {
-            next.books[i].readingPoint = nil
-        }
         do {
             let batch = try ShelfCheckpoint.prepare(next, changes: [], from: base)
             try accept(batch, replace: true)

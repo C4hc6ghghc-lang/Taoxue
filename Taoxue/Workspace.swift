@@ -318,22 +318,14 @@ struct NoteJoin: Codable, Equatable {
     }
 }
 
-// One row, one zoom scale, two independent ink histories. Neither cell has
-// horizontal padding. The two frames share an exact cut, leaving only
-// vertical room for the boundary between successive pages.
+// A note never participates in the reader's layout. In particular, old books
+// can have an unfolded NoteJoin, which only describes the original ink space.
 struct PageSpread {
     static let width: CGFloat = 800
     let original: CGRect
-    let margin: CGRect?
     init(_ page: Leaf, top: CGFloat) {
-        let join = page.memo?.visibleJoin
-        let body = Self.width / (1 + (join?.width.factor ?? 0))
-        let height = body * CGFloat(page.paper.height / page.paper.width) + 6
-        let cut = join?.left == true ? Self.width - body : body
-        let left = CGRect(x: 0, y: top, width: cut, height: height)
-        let right = CGRect(x: cut, y: top, width: Self.width - cut, height: height)
-        original = join?.left == true ? right : left
-        margin = join == nil ? nil : (join?.left == true ? left : right)
+        let height = Self.width * CGFloat(page.paper.height / page.paper.width) + 6
+        original = CGRect(x: 0, y: top, width: Self.width, height: height)
     }
 }
 

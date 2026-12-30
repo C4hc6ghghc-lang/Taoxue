@@ -42,8 +42,8 @@
             defer { try? FileManager.default.removeItem(at: Disk.url(path)) }
             var duplicate = input.pages[155]
             duplicate.memo?.text = text + "\nTXEND"
+            duplicate.memo?.join = NoteJoin(duplicate.paper.size, width: .half, left: true)
             duplicate.memo?.join?.folded = true
-            duplicate.memo?.join?.left = true
             duplicate.ink = path
             copy.pages[155] = duplicate
             let withNotes = try StudyPDF.write(

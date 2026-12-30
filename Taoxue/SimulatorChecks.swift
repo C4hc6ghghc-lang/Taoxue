@@ -18,10 +18,10 @@
             let effective = speed ?? PaperPan.initial
             precondition(effective == (speed == nil ? 6.0 : 3.25), "Old speed changed")
             let report = FileManager.default.temporaryDirectory.appendingPathComponent("upgrade-rate")
-            try! Data("2.6.1 preference present \(speed != nil), effective speed \(effective)\n".utf8).write(to: report)
+            try! Data("2.7 preference present \(speed != nil), effective speed \(effective)\n".utf8).write(to: report)
             guard let book = library.books.first, let page = book.pages.first, let ink = page.ink,
                 let file = library.files.first, let link = page.objects.first
-            else { fatalError("2.6.1 data missing") }
+            else { fatalError("2.7 data missing") }
             upgradeStage("Index loaded")
             precondition(book.name == "数学笔记" && link.reference == file.id && link.page == 1)
             precondition(PDFDocument(url: Disk.url(file.preview))?.pageCount == 2)

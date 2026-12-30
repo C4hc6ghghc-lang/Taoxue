@@ -39,12 +39,18 @@ final class OpeningTests: XCTestCase {
             XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label == '撤销'")).firstMatch.waitForExistence(timeout: 5))
             XCTAssertFalse(app.buttons["desk.settings"].exists)
             XCTAssertFalse(app.buttons["settings.done"].exists)
-            if title == "首页最近教材" {
+            if title == "书桌教材" {
                 let writing = app.buttons.matching(NSPredicate(format: "label == '书写工具'")).firstMatch
                 func control(_ label: String, _ id: String) -> XCUIElement {
                     app.descendants(matching: .any).matching(NSPredicate(
                         format: "label == %@ OR identifier == %@", label, id)).firstMatch
                 }
+                tap(app.buttons["memo.pin"].firstMatch, "图钉打开本页笔记")
+                let close = app.buttons["memo.close"].firstMatch
+                XCTAssertTrue(close.waitForExistence(timeout: 6))
+                capture("pin")
+                tap(close, "收起回到原页")
+                XCTAssertTrue(back.waitForExistence(timeout: 6))
                 print("Opening path: 首页偏好启用悬浮")
                 let handle = control("移动工具栏", "writing.handle")
                 XCTAssertTrue(handle.waitForExistence(timeout: 5))
@@ -161,7 +167,8 @@ final class OpeningTests: XCTestCase {
         XCTAssertTrue(glass.waitForExistence(timeout: 6))
         tap(done, "从二级页关闭设置")
         XCUIDevice.shared.orientation = .portrait
-        openAndReturn(app.buttons["desk.recent"].firstMatch, "首页最近教材")
+        XCTAssertFalse(app.staticTexts["最近学习"].exists)
+        openAndReturn(app.buttons["desk.material"].firstMatch, "书桌教材")
         openAndReturn(app.buttons["desk.draft"].firstMatch, "草稿")
         tap(app.buttons["笔记本"].firstMatch, "笔记本分段")
         openAndReturn(app.buttons["desk.notebook"].firstMatch, "笔记本")

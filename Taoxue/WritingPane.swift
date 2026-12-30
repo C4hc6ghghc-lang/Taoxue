@@ -31,7 +31,7 @@ struct WritingPane: View {
             open: open, edit: edit, failure: { store.error = $0.localizedDescription },
             activated: activate, strokeContact: strokeContact, pending: store.pendingInk(leaf.id), edge: edge)
         Group {
-            if continuous || leaf.memo?.visibleJoin != nil {
+            if continuous {
                 FlowCanvas(
                     host: host, book: value, singlePage: !continuous, edge: edge, resizing: resizing, store: store,
                     select: { n in

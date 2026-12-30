@@ -180,24 +180,6 @@ struct PaperTiles: Equatable {
     }
 }
 
-// The note has its own height on this device. Its open/closed state belongs to the
-// current page and is deliberately independent of both the textbook and the drafts.
-struct NoteSpace: Equatable {
-    var full = false
-    var dragFraction: CGFloat?
-    func ratio(_ saved: Double) -> CGFloat { min(0.86, max(0.18, dragFraction ?? CGFloat(saved))) }
-    func height(_ available: CGFloat, saved: Double, stacked: Bool) -> CGFloat {
-        guard available > 0 else { return 0 }
-        if full { return available }
-        let floor = min(218, available * 0.54)
-        let ceiling = max(floor, available - (stacked ? 156 : 88))
-        return min(ceiling, max(floor, available * ratio(saved)))
-    }
-    static func changed(start: CGFloat, translation: CGFloat, available: CGFloat) -> CGFloat {
-        min(0.86, max(0.18, start - translation / max(1, available)))
-    }
-}
-
 // Screen-only ruling. The unmodified path (density nil) is used by PDF and printing.
 struct PaperRuling {
     let density: CGFloat?

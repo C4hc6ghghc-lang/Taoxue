@@ -11,7 +11,6 @@ extension Editor {
             } else {
                 AnyView(classicBar(width: width))
             }
-            AnyView(marginBar(width: width))
         }
         .photosPicker(isPresented: $photoPicker, selection: $photo, matching: .images))
     }
@@ -101,21 +100,14 @@ extension Editor {
         }
     }
     var currentHasMemo: Bool {
-        if let note = leaf.memo {
+        if let note = pinBook.pages[pinBook.current].memo {
             return note.hasContent || store.pendingInk(note.id)?.strokes.isEmpty == false
         }
         return false
     }
     func workspaceActions(width: CGFloat) -> some View {
         shelf {
-            action(
-                width >= 410 ? "本页笔记" : "笔记", currentHasMemo ? "note.text" : "square.and.pencil",
-                selected: memo?.id == leaf.id || changingMargin, marked: currentHasMemo || attached
-            ) { toggleNote() }
-            .accessibilityLabel(currentHasMemo ? "打开本页已有笔记" : "本页笔记")
-            .contextMenu {
-                Button("查看这本书的笔记", systemImage: "note.text") { catalog(.main, notes: true) }
-            }
+            noteButton
             action(
                 desk.open ? "收起" : "草稿", desk.open ? "arrow.down.right.and.arrow.up.left" : "rectangle.split.2x1",
                 selected: desk.open, marked: !desk.open && desk.id(desk.primary) != nil

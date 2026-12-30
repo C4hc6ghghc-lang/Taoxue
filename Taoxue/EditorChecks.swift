@@ -215,28 +215,17 @@
             await settle(250)
         }
         @MainActor private func checkNoteSpace(_ card: Board, window: UIWindow, id: UUID) async {
-            let old = card.bounds.height
+            precondition(card.bounds.height > window.bounds.height * 0.55, "the pinned sheet needs the full editor")
+            precondition(noteBoard(in: window, matching: id) === card)
             let history = card.ink.undoManager
-            noteSpace.dragFraction = 0.72
-            await settle(350)
-            precondition(card.bounds.height > old + 30, "dragging the upper edge should make room to write")
-            let enlarged = card.bounds.height
-            snapshot("note-tall")
-            noteSpace.full = true
-            await settle(400)
-            precondition(card.bounds.height > enlarged && noteBoard(in: window, matching: id) === card)
-            precondition(card.ink.undoManager === history && card.ink.drawing.strokes.count == 1)
             snapshot("note-full")
-            noteSpace.full = false
-            await settle(380)
-            precondition(abs(card.bounds.height - enlarged) < 2 && card.ink.undoManager === history)
             card.undoInk(redo: true)
             await settle(150)
             precondition(card.ink.drawing.strokes.count == 2)
             card.undoInk()
             await settle(170)
             precondition(card.ink.drawing.strokes.count == 1)
-            noteSpace.dragFraction = nil
+            precondition(card.ink.undoManager === history)
             await settle(300)
         }
 
@@ -245,7 +234,6 @@
             let history = draft.ink.undoManager
             let page = book.current
             tray.close()
-            marginControls = nil
             activate(.first)
             choose(.pen)
             store.library.preferences.look.paletteIndex = 1
@@ -349,89 +337,63 @@
             await settle()
         }
 
-        @MainActor private func checkJoinedPage(_ flow: PaperScroll, drawing: PKDrawing) async {
+        @MainActor private func checkPinnedPage(_ flow: PaperScroll) async {
             let source = leaf
+            let identity = leaf.memo!.id
             let pos = book.current
             let count = book.pages.count
-            let originalPaper = leaf.paper
-            let identity = leaf.memo!.id
-            let oldInk = link.board!.ink.drawing.strokes.count
-            toggleNote()
-            await settle(650)
-            guard let side = flow.visibleMargins[pos], let paper = link.board else {
-                fatalError("no attached paper")
-            }
-            precondition(changingMargin && leaf.memo?.visibleJoin?.width == .half)
-            precondition(side.frame.midX > paper.frame.midX && !side.isHidden)
-            precondition(side.ink.drawing.strokes.count == 1 && side.ink.undoManager !== paper.ink.undoManager)
-            func joined(_ a: Board, _ b: Board) -> Bool {
-                let one = a.backdrop.convert(a.backdrop.bounds, to: flow)
-                let two = b.backdrop.convert(b.backdrop.bounds, to: flow)
-                return abs(one.maxX - two.minX) < 1.2
-            }
-            precondition(joined(paper, side), "right margin gap")
-            snapshot("half")
-            let history = side.ink.undoManager
-            side.activatePage?()
-            side.replace(drawing)
-            await settle(180)
-            undo()
-            await settle(260)
-            precondition(
-                side.ink.drawing.strokes.count == 1 && paper.ink.drawing.strokes.count == oldInk,
-                "margin undo crossed documents")
-            joinMargin(.whole, left: true)
-            await settle(480)
-            precondition(side === flow.visibleMargins[pos] && side.frame.midX < paper.frame.midX, "fail to swap")
-            precondition(abs(side.frame.width - paper.frame.width) < 2)
-            precondition(joined(side, paper), "left margin gap")
-            snapshot("left")
-            joinMargin(.twice, left: false)
-            await settle(400)
-            precondition(
-                side.ink.undoManager === history && side.backdrop.doubleMargin
-                    && side.frame.width > paper.frame.width * 1.8)
-            precondition(joined(paper, side), "double margin gap")
-            snapshot("double")
-            flow.zoomMargin()
-            marginControls = nil
-            await settle(400)
-            precondition(!side.isHidden && side.ink.zoomScale > 0)
-            snapshot("zoom")
+            flow.zoomForWriting()
+            await settle(420)
+            guard let paper = link.board, let window = paper.window else { fatalError("No paper") }
+            let offset = flow.contentOffset
             let zoom = flow.zoomScale
-            toggleNote()
-            await settle(350)
-            precondition(abs(flow.zoomScale - zoom) < 0.01, "opening margin settings reset zoom")
-            marginControls = nil
-            flow.fitWidth()
+            let size = flow.contentSize
+            let start = paper.frame
+            for width in MarginWidth.allCases {
+                let old = NoteJoin(source.paper.size, width: width, left: width == .whole)
+                book.pages[pos].memo?.join = old
+                await settle(250)
+                toggleNote()
+                await settle(600)
+                guard let side = noteBoard(in: window, matching: identity) else {
+                    fatalError("Missing legacy ink canvas")
+                }
+                precondition(memo?.id == source.id && link.board === paper)
+                precondition(side.ink.drawing.strokes.count == 1 && side.ink.undoManager !== paper.ink.undoManager)
+                precondition(side.backdrop.page.paper.size == old.sheetSize)
+                precondition(flow.contentSize == size && flow.zoomScale == zoom && flow.contentOffset == offset)
+                snapshot(width == .half ? "half" : (width == .whole ? "left" : "double"))
+                toggleNote()
+                await settle(550)
+                precondition(memo == nil && paper.frame == start && link.board === paper)
+                precondition(flow.contentSize == size && flow.zoomScale == zoom && flow.contentOffset == offset)
+                precondition(noteBoard(in: window, matching: identity) == nil)
+            }
+            snapshot("zoom")
             checkpoint()
             let disk = try! Disk.load().books.first(where: { $0.id == book.id })!.pages[pos]
-            precondition(
-                disk.id == source.id && disk.memo?.id == identity && disk.memo?.visibleJoin?.width == .twice)
+            precondition(disk.id == source.id && disk.memo?.id == identity && disk.memo?.join?.width == .twice)
             verifyInk(disk.memo?.ink, 1)
+            flow.fitWidth()
             flow.jump(pos + 1)
             await settle()
             precondition(leaf.memo == nil && book.current == pos + 1)
+            toggleNote()
+            await settle(500)
+            closeNote()
+            await settle(500)
+            precondition(leaf.memo == nil, "opening a blank sheet created an empty note")
             flow.jump(pos)
             await settle()
-            precondition(leaf.memo?.id == identity && flow.visibleMargins[pos]?.ink.drawing.strokes.count == 1)
-            foldMargin()
-            await settle()
-            precondition(flow.visibleMargins[pos] == nil && leaf.memo?.join?.folded == true)
-            joinMargin(.half, left: false)
-            await settle()
-            precondition(leaf.memo?.id == identity && flow.visibleMargins[pos]?.ink.drawing.strokes.count == 1)
-            openDock(text: true)
-            await settle()
-            precondition(
-                memo?.pageID == source.id && flow.visibleMargins[pos] == nil
-                    && leaf.memo?.text == source.memo?.text)
+            openSavedNote(PageAddress(book))
+            await settle(600)
+            precondition(memo?.pageID == source.id && leaf.memo?.text == source.memo?.text)
             snapshot("text")
-            memo = nil
-            await settle()
-            precondition(
-                leaf.paper == originalPaper && leaf.objects == source.objects && book.pages.count == count)
+            closeNote()
+            await settle(510)
+            precondition(leaf.paper == source.paper && leaf.objects == source.objects && book.pages.count == count)
         }
+
         @MainActor func testSpread() async {
             guard let flow = link.board?.flow, book.pages.count == 1216 else { fatalError("No flow") }
             if tablet { precondition(allowsTwo, "iPad must exercise a wide layout") }
@@ -470,7 +432,7 @@
             let note = PageMemo()
             store.saveMemoText("易错点：先看清是导函数图像。横轴上方递增，下方递减，过零点后还要看有没有变号。", id: note.id, at: at156)
             store.stageMemo(one, id: note.id, at: at156)
-            openDock()
+            toggleNote()
             await settle(600)
             precondition(memo?.pageID == at156.pageID && leaf.memo?.text.isEmpty == false)
             guard let window = link.board?.window, let card = noteBoard(in: window, matching: note.id) else {
@@ -498,20 +460,18 @@
             let originalObjects = leaf.objects
             store.saveMemoText("待删笔记", id: temporaryID, at: otherPage)
             store.stageMemo(one, id: temporaryID, at: otherPage)
-            joinMargin()
             await settle(260)
             precondition(!store.removeMemo(note.id, at: otherPage), "stale deletion removed a newer note")
             precondition(store.removeMemo(temporaryID, at: otherPage), "memo delete refused")
-            marginControls = nil
             await settle(320)
             let reloaded = try! Disk.load().books.first(where: { $0.id == book.id })!
-            precondition(reloaded.pages[156].memo == nil && flow.visibleMargins[156] == nil)
+            precondition(reloaded.pages[156].memo == nil)
             precondition(reloaded.pages[156].objects == originalObjects && reloaded.pages[155].memo?.id == note.id)
             precondition(reloaded.pages[155].memo?.ink != nil && store.pendingInk(temporaryID) == nil)
             flow.jump(155)
             await settle()
             precondition(leaf.memo?.id == note.id)
-            await checkJoinedPage(flow, drawing: drawing)
+            await checkPinnedPage(flow)
             let request = DraftRequest(slot: .first, beside: false)
             attachDraft(original, new: false, left: true, request: request)
             await settle(550)
@@ -607,12 +567,13 @@
             await verifyLayouts(on: showing, draft: right, page: at156)
             let prefs = store.library.preferences.look
             store.library.preferences.look.tone = .sea
-            joinMargin(.half, left: true)
+            toggleNote()
             await settle(660)
-            precondition(firstLink.board === right && showing.visibleMargins[155]?.ink.drawing.strokes.count == 1)
+            precondition(firstLink.board === right && memo?.id == leaf.id)
             precondition(store.library.preferences.look.interfaceColors.selection == Palette().selection)
             snapshot("study")
-            marginControls = nil
+            closeNote()
+            await settle(510)
             tray.show(.writing, on: .main)
             await settle(450)
             snapshot("tint")
@@ -620,7 +581,6 @@
             await settle(480)
             snapshot("more")
             tray.close()
-            foldMargin()
             store.library.preferences.look = prefs
             await settle(570)
             showing.jump(155)
