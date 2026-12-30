@@ -148,9 +148,17 @@ final class OpeningTests: XCTestCase {
         tap(display, "侧栏内打开外观与显示")
         let glass = app.descendants(matching: .any).matching(NSPredicate(
             format: "identifier == 'settings.glass' OR label == '清透'")).firstMatch
-        XCTAssertTrue(glass.waitForExistence(timeout: 8))
+        if !glass.waitForExistence(timeout: 8) {
+            capture("failure")
+            print(app.debugDescription.prefix(6800))
+            XCTFail("Missing the glass style in the sidebar")
+            return
+        }
         print("Opening path: 玻璃设置 \(glass.frame)")
         capture("display")
+        tap(app.buttons["settings.back"].firstMatch, "侧栏返回分类")
+        tap(display, "再次打开显示设置")
+        XCTAssertTrue(glass.waitForExistence(timeout: 6))
         tap(done, "从二级页关闭设置")
         XCUIDevice.shared.orientation = .portrait
         openAndReturn(app.buttons["desk.recent"].firstMatch, "首页最近教材")

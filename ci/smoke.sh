@@ -201,6 +201,11 @@ CHECK
     echo "Testing taps on $model (optimized Release)"
     # Only inspect the disposable runner's explicitly named test images.
     # No display polling or screenshot code goes into the shipping app.
+    copy_opening_images() {
+      for image in "$HOME/Library/Developer/CoreSimulator/Devices/$device/data/Containers/Data/Application"/*/tmp/taoxue-{sidebar,display,commands,failure}.png; do
+        if [[ -f "$image" ]]; then cp "$image" "$out/iPad-$(basename "$image")"; fi
+      done
+    }
     capture_touch() (
       name=$1
       apps="$HOME/Library/Developer/CoreSimulator/Devices/$device/data/Containers/Data/Application"
@@ -232,7 +237,8 @@ CHECK
       -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$tmp/Taps" \
       -parallel-testing-enabled NO -disableAutomaticPackageResolution test-without-building > "$tmp/taps.log" 2>&1; then
       grep -E "Opening path|error:|Test Case" "$tmp/taps.log" || true
-      tail -115 "$tmp/taps.log"
+      copy_opening_images
+      tail -165 "$tmp/taps.log"
       xcrun simctl spawn "$device" log show --last 70s --style compact --predicate 'process == "Taoxue" AND (messageType == error OR messageType == fault)' 2>/dev/null | tail -16 || true
       ls -t "$HOME"/Library/Logs/DiagnosticReports/Taoxue-*.ips 2>/dev/null | head -1 | while read -r crash; do
         grep -E 'exception|faultingThread|triggered' "$crash" | head -7 | cut -c1-3600
@@ -241,9 +247,7 @@ CHECK
       exit 1
     fi
     kill "$evidence_pid" "$dock_pid" "$slide_pid" 2>/dev/null || true
-    for image in "$HOME/Library/Developer/CoreSimulator/Devices/$device/data/Containers/Data/Application"/*/tmp/taoxue-{sidebar,display,commands}.png; do
-      if [[ -f "$image" ]]; then cp "$image" "$out/iPad-$(basename "$image")"; fi
-    done
+    copy_opening_images
     grep -E 'Opening path|Test Case|TEST SUCCEEDED' "$tmp/taps.log" || true
     echo "Release UI OK: desk, recent, annotation notebook, organize, reader, resume and return"
   fi

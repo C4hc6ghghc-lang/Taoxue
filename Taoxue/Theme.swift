@@ -159,7 +159,7 @@ private enum SettingPage: String, CaseIterable {
 struct StudySettings: View {
     @EnvironmentObject private var store: Store
     let close: () -> Void
-    @State private var path: [SettingPage] = []
+    @State private var section: SettingPage?
     @State private var search = ""
     @AppStorage(InterfaceStyle.key) private var layout = InterfaceStyle.simple
     @AppStorage(GlassAppearance.key) private var glassAppearance = GlassAppearance.clear
@@ -174,34 +174,60 @@ struct StudySettings: View {
     @AppStorage("library.presentation.v2") private var library = "auto"
     let backup: () -> Void
 
+    // Keep this small column independent of the tab and its navigation links.
+    // Category taps select the form directly. Its stack handles nested pickers.
     var body: some View {
-        NavigationStack(path: $path) {
-            List {
-                ForEach(SettingPage.allCases.filter { search.isEmpty ||
-                    ($0.rawValue + " " + $0.details.1).localizedStandardContains(search)
-                }, id: \.self) { page in
-                    NavigationLink(value: page) {
-                        Label(page.rawValue, systemImage: page.details.0).frame(minHeight: 36)
-                    }.accessibilityIdentifier("settings." + page.details.0)
+        Group {
+            if let section {
+                NavigationStack {
+                    destination(section)
+                        .navigationTitle(section.rawValue)
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .topBarLeading) {
+                                Button { self.section = nil } label: {
+                                    Image(systemName: "chevron.left")
+                                }.accessibilityLabel("返回设置").accessibilityIdentifier("settings.back")
+                            }
+                            done
+                        }
                 }
-            }
-            .listStyle(.insetGrouped)
-            .navigationTitle("设置")
-            .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索设置")
-            .toolbar { done }
-            .navigationDestination(for: SettingPage.self) { page in
-                destination(page).navigationTitle(page.rawValue)
-                    .navigationBarTitleDisplayMode(.inline).toolbar { done }
+            } else {
+                NavigationStack {
+                    categories.navigationTitle("设置")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索设置")
+                        .toolbar { done }
+                }
             }
         }.buttonStyle(.automatic).tint(Color.primary)
             .accessibilityAddTraits(.isModal)
             .accessibilityAction(.escape) { close() }
             #if DEBUG && targetEnvironment(simulator)
             .onAppear {
-                if ProcessInfo.processInfo.arguments.contains("-showLayout") { path = [.layout] }
+                if ProcessInfo.processInfo.arguments.contains("-showLayout") { section = .layout }
             }
             #endif
+    }
+
+    private var categories: some View {
+        let matches = SettingPage.allCases.filter { search.isEmpty ||
+            ($0.rawValue + " " + $0.details.1).localizedStandardContains(search)
+        }
+        return List {
+            ForEach(matches, id: \.self) { page in
+                Button { section = page } label: {
+                    HStack {
+                        Label(page.rawValue, systemImage: page.details.0)
+                        Spacer(minLength: 2)
+                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
+                            .foregroundStyle(.tertiary).accessibilityHidden(true)
+                    }.frame(minHeight: 36).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                    .accessibilityIdentifier("settings." + page.details.0)
+            }
+        }.listStyle(.insetGrouped)
+            .overlay { if matches.isEmpty { ContentUnavailableView.search(text: search) } }
     }
 
     @ToolbarContentBuilder private var done: some ToolbarContent {

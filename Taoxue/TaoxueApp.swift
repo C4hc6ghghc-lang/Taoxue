@@ -314,11 +314,6 @@ private struct StudyHome: View {
                     .accessibilityHidden(true)
             }
             if simple && !settingsOpen && store.writingID == nil { dock(vertical: vertical) }
-            if settingsOpen && onDesk {
-                Color.black.opacity(0.13).ignoresSafeArea().onTapGesture { close() }
-                    .accessibilityHidden(true).transition(.opacity)
-                drawer(size)
-            }
         }.background(colors.page.ignoresSafeArea())
         .simultaneousGesture(DragGesture(minimumDistance: 8)
             .updating($touching) { _, held, _ in held = true }
@@ -327,7 +322,16 @@ private struct StudyHome: View {
             })
         .simultaneousGesture(TapGesture().onEnded { activity &+= 1 })
         .onChange(of: touching) { _, held in if !held { activity &+= 1 } }
-        .onChange(of: vertical) { _, _ in wake() })
+        .onChange(of: vertical) { _, _ in wake() }
+        .overlay(alignment: .leading) {
+            if settingsOpen && onDesk {
+                ZStack(alignment: .leading) {
+                    Color.black.opacity(0.13).ignoresSafeArea().onTapGesture { close() }
+                        .accessibilityHidden(true)
+                    drawer(size)
+                }.transition(.opacity)
+            }
+        })
     }
 
     var body: some View {
