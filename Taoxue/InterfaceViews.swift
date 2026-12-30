@@ -277,8 +277,8 @@ private final class DockView: UIView {
         badge.frame = CGRect(x: origin.maxX - width + 2, y: origin.minY, width: width, height: 16)
     }
 
-    // Once the pan recognizer takes over from UIButton, move a single real
-    // optical surface over the glyphs. Never put one glass layer over another.
+    // During a slide only the background passes through the optical surface.
+    // Keep the plain button glyphs and badges above it so every target stays legible.
     @objc private func slide(_ pan: UIPanGestureRecognizer) {
         let pt = pan.location(in: self)
         let axis = (vertical ? pt.y : pt.x) + gap / 2
@@ -295,7 +295,7 @@ private final class DockView: UIView {
                     let surface = UIVisualEffectView(effect: effect)
                     surface.isUserInteractionEnabled = false
                     surface.cornerConfiguration = .capsule()
-                    addSubview(surface)
+                    insertSubview(surface, aboveSubview: shade)
                     lens = surface
                 }
             }
@@ -307,7 +307,9 @@ private final class DockView: UIView {
             var rect = buttons[index].frame
             let offset = track.position(axis) * track.step
             if vertical { rect.origin.y = offset } else { rect.origin.x = offset }
-            positionShade(under: valid ? rect : .zero, held: true)
+            // The neutral selection sits on a key. Glass follows the finger
+            // continuously across its edges, including the space between keys.
+            positionShade(under: valid ? buttons[index].frame : .zero, held: true)
             lens?.frame = rect
             lens?.isHidden = !valid
         default:

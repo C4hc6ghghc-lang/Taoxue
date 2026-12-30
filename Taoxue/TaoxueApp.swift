@@ -287,7 +287,10 @@ private struct StudyHome: View {
         }
         .frame(width: width, height: size.height)
         .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea(.container, edges: .vertical))
-        .overlay(alignment: .trailing) { Divider().ignoresSafeArea(.container, edges: .vertical) }
+        .overlay(alignment: .trailing) {
+            Rectangle().fill(Color(uiColor: .separator)).frame(width: 0.5)
+                .ignoresSafeArea(.container, edges: .vertical).allowsHitTesting(false)
+        }
         .shadow(color: .black.opacity(0.08), radius: 14, x: 4)
         .transition(.move(edge: .leading)))
     }
