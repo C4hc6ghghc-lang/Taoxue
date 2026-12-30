@@ -65,6 +65,7 @@ run_screen() {
   if [[ "$marker" != "-" ]]; then
     local attempts=110
     if [[ "$marker" == share-verified ]]; then attempts=155; fi
+    if [[ "$marker" == flow-verified ]]; then attempts=270; fi
     for ((i=0; i<attempts; i++)); do
       if ! kill -0 "$pid" 2>/dev/null; then
         echo "Stopped while waiting for $marker"
@@ -153,7 +154,7 @@ CHECK
   done
   test -s "$out/$label-workspace-note.png"
   echo "Toolbar OK: cross-pane undo, pen events, floating and immersive layout, restored canvas ($model)"
-  for part in floating immersive ink return half left double zoom text study tint more note-full solo quiet detail textbook; do
+  for part in before-turn floating immersive ink return half left double zoom text study tint more note-full solo quiet detail textbook; do
     test -s "$out/$label-workspace-$part.png"
   done
   if [[ "$label" == "iPad" ]]; then

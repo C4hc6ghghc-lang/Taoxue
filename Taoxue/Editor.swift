@@ -245,7 +245,13 @@ struct Editor: View {
     private var noteLayer: some View {
         ZStack {
             if let memo {
-                PageNotePanel(address: memo, initialTools: tools, close: closeNote)
+                let saved = store.memo(at: memo)
+                let written = saved.map { note in
+                    if let pending = store.pendingInk(note.id) { return !pending.strokes.isEmpty }
+                    return note.ink != nil
+                } ?? false
+                PageNotePanel(address: memo, initialTools: tools,
+                              hasText: saved?.text.isEmpty == false, hasWriting: written, close: closeNote)
                     .id(memo.id).transition(reduceNoteMotion ? AnyTransition.opacity : .noteTurn)
             }
         }
@@ -407,9 +413,24 @@ struct Editor: View {
     func toggleNote() {
         if memo == nil { openSavedNote(PageAddress(pinBook)) } else { closeNote() }
     }
-    func closeNote() {
-        withAnimation(reduceNoteMotion ? .easeOut(duration: 0.14) : .smooth(duration: 0.31)) { memo = nil }
+    #if DEBUG && targetEnvironment(simulator)
+        @State var turningNote = false
+    #endif
+
+    private func turnNote(to target: PageAddress?) {
+        let duration = reduceNoteMotion ? 0.14 : (target == nil ? 0.24 : 0.34)
+        #if DEBUG && targetEnvironment(simulator)
+            turningNote = true
+        #endif
+        withAnimation(.easeInOut(duration: duration), completionCriteria: .removed) {
+            memo = target
+        } completion: {
+            #if DEBUG && targetEnvironment(simulator)
+                turningNote = false
+            #endif
+        }
     }
+    func closeNote() { turnNote(to: nil) }
     func openSavedNote(_ address: PageAddress) {
         guard let target = store.book(address.bookID)?.wrappedValue,
             let n = address.resolve(in: target) else { return }
@@ -418,9 +439,7 @@ struct Editor: View {
         store.flush()
         guard store.lastSaveOK else { return }
         if address.bookID == book.id && n != book.current { book.current = n }
-        withAnimation(reduceNoteMotion ? .easeOut(duration: 0.14) : .smooth(duration: 0.39)) {
-            memo = address
-        }
+        turnNote(to: address)
     }
     func openPenSettings() {
         tray.close()

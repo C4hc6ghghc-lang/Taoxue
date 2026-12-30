@@ -337,6 +337,16 @@
             await settle()
         }
 
+        // Wait for SwiftUI to finish the removal transaction before looking
+        // for stale canvases. Simulator wall time and animation time can differ.
+        @MainActor private func waitForTurn() async {
+            for _ in 0..<100 {
+                await settle(100)
+                if !turningNote { break }
+            }
+            precondition(!turningNote, "Page turn did not finish")
+            await settle(200)
+        }
         @MainActor private func checkPinnedPage(_ flow: PaperScroll) async {
             let source = leaf
             let identity = leaf.memo!.id
@@ -345,6 +355,7 @@
             flow.zoomForWriting()
             await settle(420)
             guard let paper = link.board, let window = paper.window else { fatalError("No paper") }
+            snapshot("before-turn")
             let offset = flow.contentOffset
             let zoom = flow.zoomScale
             let size = flow.contentSize
@@ -354,7 +365,7 @@
                 book.pages[pos].memo?.join = old
                 await settle(250)
                 toggleNote()
-                await settle(600)
+                await waitForTurn()
                 guard let side = noteBoard(in: window, matching: identity) else {
                     fatalError("Missing legacy ink canvas")
                 }
@@ -364,10 +375,14 @@
                 precondition(flow.contentSize == size && flow.zoomScale == zoom && flow.contentOffset == offset)
                 snapshot(width == .half ? "half" : (width == .whole ? "left" : "double"))
                 toggleNote()
-                await settle(550)
+                await waitForTurn()
                 precondition(memo == nil && paper.frame == start && link.board === paper)
                 precondition(flow.contentSize == size && flow.zoomScale == zoom && flow.contentOffset == offset)
-                precondition(noteBoard(in: window, matching: identity) == nil)
+                for _ in 0..<30 {
+                    if noteBoard(in: window, matching: identity) == nil { break }
+                    await settle(100)
+                }
+                precondition(noteBoard(in: window, matching: identity) == nil, "stale canvas after removal")
             }
             snapshot("zoom")
             checkpoint()
@@ -379,18 +394,18 @@
             await settle()
             precondition(leaf.memo == nil && book.current == pos + 1)
             toggleNote()
-            await settle(500)
+            await waitForTurn()
             closeNote()
-            await settle(500)
+            await waitForTurn()
             precondition(leaf.memo == nil, "opening a blank sheet created an empty note")
             flow.jump(pos)
             await settle()
             openSavedNote(PageAddress(book))
-            await settle(600)
+            await waitForTurn()
             precondition(memo?.pageID == source.id && leaf.memo?.text == source.memo?.text)
             snapshot("text")
             closeNote()
-            await settle(510)
+            await waitForTurn()
             precondition(leaf.paper == source.paper && leaf.objects == source.objects && book.pages.count == count)
         }
 
@@ -433,7 +448,7 @@
             store.saveMemoText("易错点：先看清是导函数图像。横轴上方递增，下方递减，过零点后还要看有没有变号。", id: note.id, at: at156)
             store.stageMemo(one, id: note.id, at: at156)
             toggleNote()
-            await settle(600)
+            await waitForTurn()
             precondition(memo?.pageID == at156.pageID && leaf.memo?.text.isEmpty == false)
             guard let window = link.board?.window, let card = noteBoard(in: window, matching: note.id) else {
                 fatalError("No note canvas")
@@ -568,12 +583,12 @@
             let prefs = store.library.preferences.look
             store.library.preferences.look.tone = .sea
             toggleNote()
-            await settle(660)
+            await waitForTurn()
             precondition(firstLink.board === right && memo?.id == leaf.id)
             precondition(store.library.preferences.look.interfaceColors.selection == Palette().selection)
             snapshot("study")
             closeNote()
-            await settle(510)
+            await waitForTurn()
             tray.show(.writing, on: .main)
             await settle(450)
             snapshot("tint")

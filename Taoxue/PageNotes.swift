@@ -74,23 +74,20 @@ struct DeletePageNote: View {
 
 // Turn the live sheet around its upper edge, without rasterizing the canvas
 // or running a display link after the transition finishes.
-private struct PaperTurn: AnimatableModifier {
-    var amount: Double
-    var animatableData: Double {
-        get { amount }
-        set { amount = newValue }
-    }
+private struct PaperTurn: ViewModifier {
+    let folded: Bool
     func body(content: Content) -> some View {
+        // Animate the transform itself, keeping PencilKit out of per-frame body updates.
         content
-            .rotation3DEffect(.degrees(-78 * amount), axis: (x: 1, y: 0.1, z: 0),
-                              anchor: .topTrailing, perspective: 0.54)
-            .opacity(min(1, max(0, (1 - amount) * 3.5)))
+            .rotation3DEffect(.degrees(folded ? -68 : 0), axis: (x: 1, y: 0.08, z: 0),
+                              anchor: .topTrailing, perspective: 0.5)
+            .opacity(folded ? 0 : 1)
     }
 }
 
 extension AnyTransition {
     static var noteTurn: AnyTransition {
-        .modifier(active: PaperTurn(amount: 1), identity: PaperTurn(amount: 0))
+        .modifier(active: PaperTurn(folded: true), identity: PaperTurn(folded: false))
     }
 }
 
@@ -107,11 +104,12 @@ struct PageNotePanel: View {
     @State private var paletteOpen = false
     @FocusState private var typing: Bool
     private enum Mode: Hashable { case text, both, ink }
-    @State private var mode: Mode = .ink
+    @State private var mode: Mode
     let address: PageAddress
     let close: () -> Void
 
-    init(address: PageAddress, initialTools: Tools, close: @escaping () -> Void) {
+    init(address: PageAddress, initialTools: Tools, hasText: Bool, hasWriting: Bool, close: @escaping () -> Void) {
+        _mode = State(initialValue: hasText ? (hasWriting ? .both : .text) : .ink)
         self.address = address
         self.close = close
         var chosen = initialTools
@@ -146,7 +144,6 @@ struct PageNotePanel: View {
         .background(colors.page.ignoresSafeArea())
         .accessibilityAddTraits(.isModal)
         .onAppear {
-            if !note.text.isEmpty { mode = hasInk ? .both : .text }
             if !reduceMotion { pinned = true }
         }
         .onDisappear { store.flush() }
