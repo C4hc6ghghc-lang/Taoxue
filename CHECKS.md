@@ -1,3 +1,16 @@
+# 涛学 2.8（57）验证
+
+[构建记录](https://github.com/C4hc6ghghc-lang/Taoxue/actions/runs/52873630672) · [构建代码](https://github.com/C4hc6ghghc-lang/Taoxue/commit/acf76858edfdfd00fe574d4fc7f68ee9f7c274cc) · [简约书桌](docs/2.8/iPad-recent.png) · [笔记纸](docs/2.8/iPad-workspace-note.png)
+
+- iPad 和 iPhone 模拟器从 2.7（50）覆盖升级，检查原书、PDF、偏好、PencilKit 笔迹和旧笔记。iPad 发布版实测书桌打开教材、点图钉打开和收起笔记、分栏与翻页条。
+- 241 项核心检查通过。其中覆盖 192 组不同纸型、旧接纸方向与尺寸、折叠状态及缩放倍率。模拟器在 1216 页教材上检查笔记开合前后的页面尺寸、缩放值、滚动偏移和画布身份，以及相邻页和笔记撤销记录的独立性。
+- 11 项导出检查通过。构建包未签名，应用标识为 <code>com.taoxue.study</code>。与 2.7 对比，Info.plist 仅版本号和构建号变化。模拟器结果不包含用户证书重签、真机覆盖或真实 Apple Pencil 手感。
+
+| 文件 | 字节数 | SHA-256 |
+| --- | ---: | --- |
+| TX28.ipa | 22832635 | <code>cf8b3ce248d64e996b629fcd4f5b13b25d27f3d12713b6b30f53fa5fc15317f6</code> |
+| TX28.zip | 10960407 | <code>99c2fb3580011da749639be0bf03357bfb81e606e16584c07fcb78b474071b71</code> |
+
 # 涛学 2.7（50）验证
 
 [构建记录](https://github.com/C4hc6ghghc-lang/Taoxue/actions/runs/52701076010) · [构建代码](https://github.com/C4hc6ghghc-lang/Taoxue/commit/3bcd88da85b99c4da9d3a712c07951ae4b39707d) · [界面实测](docs/2.7/TX27-guide.pdf)
