@@ -13,7 +13,6 @@ extension Editor {
             }
             .buttonStyle(.plain)
             .padding(.horizontal, width < 380 ? 3 : 8).padding(.vertical, quietWriting ? 0 : 5)
-            .accessibilityIdentifier("editor.simple")
         )
     }
 

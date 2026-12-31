@@ -45,8 +45,8 @@ final class OpeningTests: XCTestCase {
                     app.descendants(matching: .any).matching(NSPredicate(
                         format: "label == %@ OR identifier == %@", label, id)).firstMatch
                 }
-                tap(app.buttons["memo.pin"].firstMatch, "图钉打开本页笔记")
-                let close = app.buttons["memo.close"].firstMatch
+                tap(control("打开本页已有笔记", "memo.pin"), "图钉打开本页笔记")
+                let close = control("收起本页笔记", "memo.close")
                 XCTAssertTrue(close.waitForExistence(timeout: 6))
                 capture("pin")
                 tap(close, "收起回到原页")
